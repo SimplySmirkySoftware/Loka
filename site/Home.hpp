@@ -49,7 +49,7 @@ namespace loka_site
               | doc::Row | "Classic Mac OS / Toolbox" | "active"
               | "Retro68 targets System 7 or later on 68k and PowerPC."
 
-              | doc::Row | "macOS / Cocoa" | "active" | "Mac OS X 10.4 Tiger or newer. On PowerPC, G3 or newer."
+              | doc::Row | "macOS / Cocoa" | "active" | "Targets Mac OS X 10.4 Tiger or newer. On PowerPC, G3 or newer."
 
               | doc::Row | "Modern Windows" | "active" | "Native Win32 UI"
 
