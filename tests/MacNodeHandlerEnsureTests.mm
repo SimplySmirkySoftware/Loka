@@ -4876,7 +4876,10 @@ void testMacTextPresentationTranslatedOrigin()
   const CGAffineTransform drawn = submitted.foregroundTransform;
   if (std::fabs(std::fabs(drawn.a) - scale) > 0.01 || std::fabs(std::fabs(drawn.d) - scale) > 0.01)
     std::printf("[skip] %s: the display's transform does not reach device pixels (a=%g, d=%g, scale %g)\n",
-                __func__, drawn.a, drawn.d, scale);
+                __func__,
+                drawn.a,
+                drawn.d,
+                scale);
   else
   {
     const CGPoint corner = CGPointApplyAffineTransform(NSPointToCGPoint(glyph), drawn);
