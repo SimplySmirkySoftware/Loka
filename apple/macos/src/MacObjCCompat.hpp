@@ -10,6 +10,8 @@
 #define LOKA_MAC_HAS_CALAYER 0
 #endif
 #include <float.h>
+// Tiger has no <objc/message.h>; this header declares objc_msgSend on every supported SDK.
+#include <objc/objc-runtime.h>
 
 #if !defined(__OBJC2__) || !__OBJC2__
 #ifndef NSINTEGER_DEFINED
@@ -157,15 +159,27 @@ inline id MacLateBoundLayer(NSView *view)
 @interface NSView (LokaSubviewsCompat)
 - (void)setSubviews:(NSArray *)views;
 @end
-#if !defined(MAC_OS_X_VERSION_MAX_ALLOWED) || MAC_OS_X_VERSION_MAX_ALLOWED < 1060
-@interface NSView (LokaLayerRedrawCompat)
-- (void)setLayerContentsRedrawPolicy:(NSInteger)policy;
-- (NSInteger)layerContentsRedrawPolicy;
-@end
-#define LOKA_MAC_LAYER_REDRAW_DURING_VIEW_RESIZE ((NSInteger)2)
-#else
-#define LOKA_MAC_LAYER_REDRAW_DURING_VIEW_RESIZE NSViewLayerContentsRedrawDuringViewResize
-#endif
+// The layer redraw policy (10.6+) travels as its NSInteger enum ABI through one typed send. A version
+// guard cannot choose the spelling: the mixed headers documented for NSWindow can pair a newer
+// AvailabilityMacros.h with an NSView.h that has no NSViewLayerContentsRedrawPolicy (#1882).
+const NSInteger kMacLayerRedrawDuringViewResize = 2;
+
+/** Once per attributed-text leaf init. Hosts without the setter (Tiger, Leopard) keep their own redraw. */
+inline void MacSetLayerRedrawDuringViewResize(NSView *view)
+{
+  if ([view respondsToSelector:@selector(setLayerContentsRedrawPolicy:)])
+    ((void (*)(id, SEL, NSInteger))objc_msgSend)(
+        view, @selector(setLayerContentsRedrawPolicy:), kMacLayerRedrawDuringViewResize);
+}
+
+/** One read of the view's redraw policy; declines where the host has no getter. */
+inline bool MacQueryLayerRedrawPolicy(NSView *view, NSInteger &out)
+{
+  if (![view respondsToSelector:@selector(layerContentsRedrawPolicy)])
+    return false;
+  out = ((NSInteger(*)(id, SEL))objc_msgSend)(view, @selector(layerContentsRedrawPolicy));
+  return true;
+}
 // Public in the macOS 14 SDK, answered by NSView since 10.9.
 @interface NSView (LokaBoundsClipCompat)
 - (void)setClipsToBounds:(BOOL)flag;

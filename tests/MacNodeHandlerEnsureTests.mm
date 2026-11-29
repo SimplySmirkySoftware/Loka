@@ -3474,8 +3474,9 @@ void testMacAttributedTextWindow()
         [window displayIfNeeded];
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         LOKA_VERIFY(layerPaints);
-        if ([view respondsToSelector:@selector(layerContentsRedrawPolicy)])
-          LOKA_VERIFY([view layerContentsRedrawPolicy] == LOKA_MAC_LAYER_REDRAW_DURING_VIEW_RESIZE);
+        NSInteger policy = -1;
+        if (MacQueryLayerRedrawPolicy(view, policy))
+          LOKA_VERIFY(policy == kMacLayerRedrawDuringViewResize);
         else
           std::printf("[skip] attributed resize: redraw policy getter unavailable\n");
         VerifyTextKitWidth(view, 80);
