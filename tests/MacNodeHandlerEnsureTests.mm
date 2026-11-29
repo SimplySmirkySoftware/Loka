@@ -3059,7 +3059,10 @@ namespace
   {
     ++submitted.foregrounds;
     submitted.foreground = range;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     submitted.foregroundTransform = CGContextGetCTM((CGContextRef)[[NSGraphicsContext currentContext] graphicsPort]);
+#pragma clang diagnostic pop
     ((void (*)(id, SEL, NSRange, NSPoint))drawInk)(self, cmd, range, origin);
   }
   void RecordBackground(id self, SEL cmd, NSRange range, NSPoint origin)
