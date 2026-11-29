@@ -4870,9 +4870,18 @@ void testMacTextPresentationTranslatedOrigin()
   // device pixel. Measured on 10.9.5: a 10.6-SDK link without the rail's correction lands at
   // (-origin.x, height - origin.y) * scale, and the correction wrongly applied to a 10.9 link at
   // (origin.x, height - origin.y) * scale (#1907).
+  // Where the transform stops short of device pixels (identity at the glyph call on macOS 26.6, whose
+  // window is one layer tree), the corner is not readable from it.
   const CGFloat scale = [window backingScaleFactor];
-  const CGPoint corner = CGPointApplyAffineTransform(NSPointToCGPoint(glyph), submitted.foregroundTransform);
-  LOKA_VERIFY(std::fabs(corner.x) < 0.01 && std::fabs(corner.y - NSHeight(frame) * scale) < 0.01);
+  const CGAffineTransform drawn = submitted.foregroundTransform;
+  if (std::fabs(std::fabs(drawn.a) - scale) > 0.01 || std::fabs(std::fabs(drawn.d) - scale) > 0.01)
+    std::printf("[skip] %s: the display's transform does not reach device pixels (a=%g, d=%g, scale %g)\n",
+                __func__, drawn.a, drawn.d, scale);
+  else
+  {
+    const CGPoint corner = CGPointApplyAffineTransform(NSPointToCGPoint(glyph), drawn);
+    LOKA_VERIFY(std::fabs(corner.x) < 0.01 && std::fabs(corner.y - NSHeight(frame) * scale) < 0.01);
+  }
   LOKA_VERIFY(![view wantsUpdateLayer]);
   layout.expect(glyph, MAC_HIT_SOURCE);
   layout.checked(glyph, MAC_HIT_REFUSED);
