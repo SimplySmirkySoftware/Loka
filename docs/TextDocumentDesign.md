@@ -291,11 +291,12 @@ documented behavior that no Loka probe has observed yet.
     when the call returns.
   - `[[view inputContext] discardMarkedText]` changes neither the body nor
     the marked text.
-  - `unmarkText` does not call `discardMarkedText`: the input method keeps
-    its own composition. With a real Japanese input method that composition
-    comes back when the view is focused again and inserts the same text a
-    second time (owner hand check, 4m-3). So the macOS `commitMarkedText` also
-    discards, as `settleTextComposition` does.
+  - `unmarkText` does not call `discardMarkedText`, so the input method
+    keeps its own composition. With a real Japanese input method that
+    composition came back when the view was focused again and inserted the
+    same text a second time (owner hand check, 4m-3). The macOS
+    `commitMarkedText` therefore uses the same unmark and input-context
+    discard sequence as `settleTextComposition`.
   - The storage delegate reports an edited range and a change in length for
     every change, Loka's own writes included.
   - `textDidChange:` fires for typing and for `unmarkText`. It does not fire
@@ -559,12 +560,14 @@ recognition follows the document view's delegate to its live row, checks view
 identity, then reads the linked context. Undo and redo use the same resolution,
 require editability and consult the row's undo manager on validation and again
 on execution. The document view inherits both native marking selectors. The
-kernel settles a mark before detachment, read-only attachment and read-only
-presentation. Command entry commits marked rows across the App's windows
-before dispatch. The storage delegate notes character edits for the outer
-publisher. While marked, replacement and splice report COMPOSING and a caret
-request stays pending. The owner's Japanese IME hand check supplies real-input
-evidence. Mac OS X 10.4–10.6 composition remains unqualified.
+kernel settles a surviving row's mark before detachment, read-only attachment
+and read-only presentation. During direct retirement, `TextDocument.cpp` may
+remove a still-marked view when discarding its row. Command entry commits
+marked rows across the App's windows before dispatch. The storage delegate
+notes character edits for the outer publisher. While marked, replacement and
+splice report COMPOSING and a caret request stays pending. The owner's
+Japanese IME hand check is recorded in the PR. Mac OS X 10.4–10.6 composition
+remains unqualified.
 
 ### Win32 store row and parking (4w-1)
 

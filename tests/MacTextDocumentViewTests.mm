@@ -525,6 +525,14 @@ namespace
   {
     ++*static_cast<unsigned *>(data);
   }
+  void expectHintCleared(const TextDocumentFact &settled, const TextDocumentFact &next, unsigned extraWrites)
+  {
+    TextPosition start, end;
+    LOKA_VERIFY(extraWrites == (settled.queryChangedRange(start, end) ? 1u : 0u));
+    LOKA_VERIFY(!next.queryChangedRange(start, end) && next.state() == settled.state()
+                && next.textRevision() == settled.textRevision() && next.caret() == settled.caret()
+                && next.selectionAnchor() == settled.selectionAnchor() && next.origin() == settled.origin());
+  }
   void markAndLeave(Fixture &f)
   {
     NSTextView *v = f.row().view();
@@ -756,8 +764,14 @@ void testMacTextViewCompositionTransitions()
     LOKA_VERIFY([f.phase notes] && f.row().pending());
     doc.fact()->bind(&countWrite, &writes, false);
     TransitionWitness witness(v, mode == READ_ONLY_ATTACH, mode == DESTROY_WINDOW);
-    if (mode == COMPATIBLE || mode == READ_ONLY_PROPS)
-      f.present(mode == READ_ONLY_PROPS);
+    if (mode == COMPATIBLE)
+    {
+      const unsigned characters = [f.phase characters], notes = [f.phase notes];
+      f.present(false);
+      LOKA_VERIFY([f.phase characters] == characters && [f.phase notes] == notes && f.row().pending());
+    }
+    else if (mode == READ_ONLY_PROPS)
+      f.present(true);
     else if (mode == HIDE_RETURN)
       f.show(false);
     else if (mode == REFUSED || mode == EVICTED)
@@ -818,15 +832,26 @@ void testMacTextViewCompositionTransitions()
       LOKA_VERIFY(NSEqualRanges([v markedRange], range) && NSEqualRanges([v selectedRange], selection));
     if (mode != DESTROY_WINDOW)
     {
-      if (mode != HIDE_RETURN)
+      if (mode == HIDE_RETURN)
+      {
+        // Hiding flushes the original edit, and a later completion inside that flush drops its
+        // changed-range hint (Tahoe 26.7.1: two writes before the next completion, none after).
+        LOKA_VERIFY(writes == 2);
+        const TextDocumentFact settled = doc.fact()->get();
+        f.app.reconcileAtCompletion();
+        expectHintCleared(settled, doc.fact()->get(), writes - 2);
+      }
+      else
+      {
         LOKA_VERIFY(f.row().pending() && [f.row().undoManager() canUndo]);
-      f.app.reconcileAtCompletion();
+        f.app.reconcileAtCompletion();
+        LOKA_VERIFY(writes == 1);
+      }
       if (mode == REFUSED || mode == EVICTED)
         LOKA_VERIFY(
             f.root().incomingAttachment.get().value()
             == (mode == REFUSED ? TextViewAttachment::VIEW_REFUSED_OCCUPIED : TextViewAttachment::VIEW_ATTACHED));
-      // Hide flushes its own completion; the next one only drops that write's changed-range hint.
-      LOKA_VERIFY(writes == (mode == HIDE_RETURN ? 2u : 1u) && doc.fact()->get().textRevision() == revision + 1);
+      LOKA_VERIFY(doc.fact()->get().textRevision() == revision + 1);
       LOKA_VERIFY(doc.fact()->get().state() == (survives ? TEXT_DOCUMENT_MARKED : TEXT_DOCUMENT_READY));
       std::printf("%s revision=%lu writes=%u selection=%s marked=%s body=%s\n",
                   names[mode],
@@ -1453,13 +1478,15 @@ void testMacTextViewCompositionCommands()
       panel = newPanel();
       other = panel;
       if (mode == 1)
+      {
+        LOKA_VERIFY(panel != nil);
         beginSheet(f.native(), panel);
+        LOKA_VERIFY([f.native() attachedSheet] == panel);
+      }
     }
-    bool key = mode == 1 ? [f.native() attachedSheet] == panel : loka::testing::MacRequestKeyWindow(other);
-    if (key)
+    if (mode == 1 || loka::testing::MacRequestKeyWindow(other))
     {
       LOKA_VERIFY((mode == 1 || ([other isKeyWindow] && ![f.native() isKeyWindow])) && [v markedRange].length);
-      LOKA_VERIFY(mode != 1 || [f.native() attachedSheet] == panel);
       TextDocument &doc = f.root().text;
       unsigned writes = 0;
       doc.fact()->bind(&countWrite, &writes, false);
@@ -1482,7 +1509,7 @@ void testMacTextViewCompositionCommands()
       unsigned edits = [f.phase characters];
       const TextDocumentFact settled = doc.fact()->get();
       // A second commit reads no edit; its only write may drop the changed-range hint of the first.
-      LOKA_VERIFY(f.app.commitTextInput() == TEXT_INPUT_SETTLED && writes <= 2 && edits == [f.phase characters]
+      LOKA_VERIFY(f.app.commitTextInput() == TEXT_INPUT_SETTLED && edits == [f.phase characters]
                   && notes == [f.phase notes]);
       if (discard)
       {
@@ -1490,10 +1517,7 @@ void testMacTextViewCompositionCommands()
         // One discard for the marked command; the unmarked second commit sends none.
         LOKA_VERIFY(commandDiscards == 1);
       }
-      TextPosition start, end;
-      LOKA_VERIFY(doc.fact()->get().state() == settled.state()
-                  && doc.fact()->get().textRevision() == settled.textRevision()
-                  && doc.fact()->get().caret() == settled.caret() && !doc.fact()->get().queryChangedRange(start, end));
+      expectHintCleared(settled, doc.fact()->get(), writes - 1);
       [f.phase finish];
       doc.fact()->unbind(&countWrite, &writes);
     }
@@ -1747,6 +1771,8 @@ namespace
       snapshot(handNames[which]);
       if (![window isKeyWindow] || [window firstResponder] != v || ![v hasMarkedText] || ![v markedRange].length)
       {
+        if (which == CLOSE)
+          std::puts("Compose in the document first, then press Close window again while the text is marked.");
         outcome(which, RETRY);
         return;
       }
@@ -1808,9 +1834,10 @@ namespace
         [v retain];
         const MacTextStore *retiring = &f_.row();
         observeStoreCalls(retiring);
-        f_.row().undoManager();
+        const bool liveManager = [[v delegate] undoManagerForTextView:v] != nil;
         const unsigned control = observedStoreCalls();
         observeStoreCalls(0);
+        std::fprintf(log_, "live delegate control calls=%u\n", control);
         [window performClose:nil];
         passed = ![window isVisible] && ![v hasMarkedText] && [[v string] isEqual:body]
                  && doc.fact()->get().state() == TEXT_DOCUMENT_READY;
@@ -1818,23 +1845,22 @@ namespace
         if (![window isVisible])
         {
           unbind();
-          f_.app.flush();
           observeStoreCalls(retiring);
-          unsigned nativeAttempts = 0;
-          ++nativeAttempts;
+          f_.app.flush();
+          const unsigned beforeSend = observedStoreCalls();
+          std::fprintf(log_, "after retirement flush, before synthetic send: lokaCalls=%u\n", beforeSend);
+          std::fflush(log_);
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
           [v insertText:@"synthetic late delivery"];
 #pragma clang diagnostic pop
-          unsigned calls = observedStoreCalls();
+          const unsigned afterSend = observedStoreCalls();
           observeStoreCalls(0);
           std::fprintf(log_,
-                       "synthetic post-retirement view=%p nativeAttempts=%u lokaCalls=%u\n",
+                       "synthetic post-retirement view=%p nativeAttempts=1 cumulativeLokaCalls=%u\n",
                        (void *)v,
-                       nativeAttempts,
-                       calls);
-          std::fprintf(log_, "live delegate control calls=%u\n", control);
-          passed = passed && control == 1 && ![v delegate] && calls == 0;
+                       afterSend);
+          passed = passed && liveManager && control == 1 && ![v delegate] && beforeSend == 0 && afterSend == 0;
         }
         [v release];
       }
