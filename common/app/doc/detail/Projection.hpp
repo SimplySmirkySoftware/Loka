@@ -130,7 +130,7 @@ namespace loka
           }
 
           /** Cost: collect and strictly validate each segment body and target once. */
-          bool collect(const AttributedString &content, bool heading)
+          bool collect(const AttributedString &content, bool heading, bool singleLine = false)
           {
             if (!content.valid())
               return false;
@@ -142,6 +142,8 @@ namespace loka
               const size_t first = this->bytes.size();
               std::string target;
               if (!CollectDocumentText(seg.text, this->bytes) || !CollectDocumentLine(seg.link.text(), target))
+                return false;
+              if (singleLine && this->bytes.find_first_of("\r\n", first) != std::string::npos)
                 return false;
               if (this->bytes.size() == first)
                 continue;

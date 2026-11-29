@@ -1082,3 +1082,111 @@ loka_compile_pin(document-tagged-direct-list
 loka_compile_pin(document-nested-parentheses
   REFUSES pins/refuses_document_nested_parentheses.cpp
   ACCEPTS pins/accepts_document_nested_parentheses.cpp)
+
+loka_compile_pin(document-table-bare
+  REFUSES pins/refuses_document_table_bare.cpp
+  ACCEPTS pins/accepts_document_table_bare.cpp)
+
+loka_compile_pin(document-table-bare-mark
+  REFUSES pins/refuses_document_table_bare_mark.cpp
+  ACCEPTS pins/accepts_document_table_bare_mark.cpp)
+
+loka_compile_pin(document-table-mark-only
+  REFUSES pins/refuses_document_table_mark_only.cpp
+  ACCEPTS pins/accepts_document_table_mark_only.cpp)
+
+loka_compile_pin(document-table-empty-first
+  REFUSES pins/refuses_document_table_empty_first.cpp
+  ACCEPTS pins/accepts_document_table_empty_first.cpp)
+
+loka_compile_pin(document-table-empty-middle
+  REFUSES pins/refuses_document_table_empty_middle.cpp
+  ACCEPTS pins/accepts_document_table_empty_middle.cpp)
+
+loka_compile_pin(document-table-empty-last
+  REFUSES pins/refuses_document_table_empty_last.cpp
+  ACCEPTS pins/accepts_document_table_empty_last.cpp)
+
+loka_compile_pin(document-table-ninth
+  REFUSES pins/refuses_document_table_ninth.cpp
+  ACCEPTS pins/accepts_document_table_ninth.cpp)
+
+loka_compile_pin(document-table-short-middle
+  REFUSES pins/refuses_document_table_short_middle.cpp
+  ACCEPTS pins/accepts_document_table_short_middle.cpp)
+
+loka_compile_pin(document-table-long-middle
+  REFUSES pins/refuses_document_table_long_middle.cpp
+  ACCEPTS pins/accepts_document_table_long_middle.cpp)
+
+loka_compile_pin(document-table-short-last
+  REFUSES pins/refuses_document_table_short_last.cpp
+  ACCEPTS pins/accepts_document_table_short_last.cpp)
+
+loka_compile_pin(document-table-long-last
+  REFUSES pins/refuses_document_table_long_last.cpp
+  ACCEPTS pins/accepts_document_table_long_last.cpp)
+
+loka_compile_pin(document-table-parentheses
+  REFUSES pins/refuses_document_table_parentheses.cpp
+  ACCEPTS pins/accepts_document_table_parentheses.cpp)
+
+loka_compile_pin(document-table-early-placement
+  REFUSES pins/refuses_document_table_early_placement.cpp
+  ACCEPTS pins/accepts_document_table_early_placement.cpp)
+
+loka_compile_pin(document-table-paragraph
+  REFUSES pins/refuses_document_table_paragraph.cpp
+  ACCEPTS pins/accepts_document_table_paragraph.cpp)
+
+loka_compile_pin(document-table-list
+  REFUSES pins/refuses_document_table_list.cpp
+  ACCEPTS pins/accepts_document_table_list.cpp)
+
+loka_compile_pin(document-table-integer
+  REFUSES pins/refuses_document_table_integer.cpp
+  ACCEPTS pins/accepts_document_table_integer.cpp)
+
+loka_compile_pin(document-table-zero
+  REFUSES pins/refuses_document_table_zero.cpp
+  ACCEPTS pins/accepts_document_table_zero.cpp)
+
+loka_compile_pin(document-table-null
+  REFUSES pins/refuses_document_table_null.cpp
+  ACCEPTS pins/accepts_document_table_null.cpp)
+
+loka_compile_pin(document-table-pointer
+  REFUSES pins/refuses_document_table_pointer.cpp
+  ACCEPTS pins/accepts_document_table_pointer.cpp)
+
+loka_compile_pin(document-table-early-tag
+  REFUSES pins/refuses_document_table_early_tag.cpp
+  ACCEPTS pins/accepts_document_table_early_tag.cpp)
+
+loka_compile_pin(document-table-short-tag
+  REFUSES pins/refuses_document_table_short_tag.cpp
+  ACCEPTS pins/accepts_document_table_short_tag.cpp)
+
+loka_compile_pin(document-table-old-row
+  REFUSES pins/refuses_document_table_old_row.cpp
+  ACCEPTS pins/accepts_document_table_old_row.cpp)
+
+loka_compile_pin(document-table-list-first
+  REFUSES pins/refuses_document_table_list_first.cpp
+  ACCEPTS pins/accepts_document_table_list_first.cpp)
+
+loka_compile_pin(document-table-table-first
+  REFUSES pins/refuses_document_table_table_first.cpp
+  ACCEPTS pins/accepts_document_table_table_first.cpp)
+
+loka_compile_pin(document-table-reader-enter
+  REFUSES pins/refuses_document_table_reader_enter.cpp
+  ACCEPTS pins/accepts_document_block_reader.cpp)
+
+loka_compile_pin(document-table-reader-leave
+  REFUSES pins/refuses_document_table_reader_leave.cpp
+  ACCEPTS pins/accepts_document_block_reader.cpp)
+
+loka_compile_pin(document-table-reader-read
+  REFUSES pins/refuses_document_table_reader_read.cpp
+  ACCEPTS pins/accepts_document_block_reader.cpp)
