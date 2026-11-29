@@ -3475,8 +3475,10 @@ void testMacAttributedTextWindow()
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         LOKA_VERIFY(layerPaints);
         NSInteger policy = -1;
+        // 2 is NSViewLayerContentsRedrawDuringViewResize in NSView.h (10.6+); the pin spells it independently
+        // of the constant the setter sends, so changing that constant fails here.
         if (MacQueryLayerRedrawPolicy(view, policy))
-          LOKA_VERIFY(policy == kMacLayerRedrawDuringViewResize);
+          LOKA_VERIFY(policy == 2);
         else
           std::printf("[skip] attributed resize: redraw policy getter unavailable\n");
         VerifyTextKitWidth(view, 80);
