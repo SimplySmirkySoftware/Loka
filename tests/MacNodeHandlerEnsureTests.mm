@@ -4870,11 +4870,11 @@ void testMacTextPresentationTranslatedOrigin()
   // device pixel. Measured on 10.9.5: a 10.6-SDK link without the rail's correction lands at
   // (-origin.x, height - origin.y) * scale, and the correction wrongly applied to a 10.9 link at
   // (origin.x, height - origin.y) * scale (#1907).
-  // Where the transform stops short of device pixels (identity at the glyph call on macOS 26.6, whose
-  // window is one layer tree), the corner is not readable from it.
+  // Only a flipped leaf-to-pixel transform (a = scale, d = -scale) tells where the corner lands. macOS 26.6,
+  // whose window is one layer tree, reports identity at the glyph call, which says nothing even at 1x.
   const CGFloat scale = [window backingScaleFactor];
   const CGAffineTransform drawn = submitted.foregroundTransform;
-  if (std::fabs(std::fabs(drawn.a) - scale) > 0.01 || std::fabs(std::fabs(drawn.d) - scale) > 0.01)
+  if (std::fabs(drawn.a - scale) > 0.01 || std::fabs(drawn.d + scale) > 0.01 || drawn.b != 0 || drawn.c != 0)
     std::printf("[skip] %s: the display's transform does not reach device pixels (a=%g, d=%g, scale %g)\n",
                 __func__,
                 drawn.a,
