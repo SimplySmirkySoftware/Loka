@@ -934,6 +934,26 @@ bool MacTestTextBudget(NSSize size, CGFloat scale)
   *out = chars;
   return MAC_HIT_SOURCE;
 }
+#if LOKA_MAC_HAS_CALAYER && (!defined(MAC_OS_X_VERSION_MAX_ALLOWED) || MAC_OS_X_VERSION_MAX_ALLOWED < 1080)
+/** Once per display pass, O(1), reading and writing only this leaf's own layer. AppKit on 10.9 running a
+    binary linked against the 10.6 SDK copies a translated bounds origin into the backing layer's bounds and
+    also applies it in the drawing transform, so x moves twice, y not at all, and the text leaves the leaf
+    (#1907). Keeping the layer's bounds at a zero origin leaves the view's own transform as the only one.
+    Measured with the 10.6 SDK (double) and the 10.9 SDK (single); no repository toolchain uses 10.7 or 10.8. */
+- (void)viewWillDraw
+{
+  [super viewWillDraw];
+  CALayer *layer = [self layer];
+  if (!layer || CGPointEqualToPoint([layer bounds].origin, CGPointZero))
+    return;
+  CGRect zeroed = [layer bounds];
+  zeroed.origin = CGPointZero;
+  [CATransaction begin];
+  [CATransaction setValue:(id)kCFBooleanTrue forKey:kCATransactionDisableActions];
+  [layer setBounds:zeroed];
+  [CATransaction commit];
+}
+#endif
 /** Once per native draw, paint this leaf's glyphs. Only installed W window draws walk its damage rects. */
 - (void)drawRect:(NSRect)dirty
 {
