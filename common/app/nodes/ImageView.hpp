@@ -196,11 +196,17 @@ namespace loka
         }
         return scene::Node::layout(controller, state);
       }
+      /** Every live image change requests layout. Source width can determine INTRINSIC
+          width, and aspect ratio can determine height. On Toolbox an attached ImageView
+          already refuses exact paint and ordinarily redraws the whole window. Inside a
+          Boundary that declared composited paint, layout can widen a partial redraw. */
       virtual void declareDirtySources(scene::DirtySourceRegistrar &registrar)
       {
         if (this->props.image_)
         {
-          registrar.markDirtyOnChange(this->props.image_, scene::NODE_DIRTY_PROPS);
+          registrar.markDirtyOnChange(
+              this->props.image_,
+              static_cast<scene::NodeDirtyFlags>(scene::NODE_DIRTY_PROPS | scene::NODE_DIRTY_LAYOUT));
         }
       }
     };

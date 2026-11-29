@@ -19,6 +19,7 @@
 #include "support/ScrollViewSeat.hpp"
 #include "support/TestVerify.hpp"
 #include "support/RailTextLayoutFixture.hpp"
+#include "support/LiveImageColumn.hpp"
 #include <cassert>
 #include <climits>
 #include <cstdio>
@@ -2449,6 +2450,42 @@ void testWin32ContainerGapColumnAndPassThrough()
       }
       LOKA_VERIFY(DestroyWindow(root));
     }
+}
+
+namespace
+{
+  void checkWin32ImageColumnFrames(Win32ScenePlatformController &controller, int height)
+  {
+    HWND root = controller.rootHwnd();
+    HWND image = FindWindowExW(root, NULL, L"LOKA_IMAGE_VIEW", NULL);
+    HWND following = FindWindowExW(root, NULL, L"STATIC", NULL);
+    LOKA_VERIFY(image && following);
+    const int inset = Win32SceneLayout::kRootInset;
+    const loka::win32::Win32DisplayScale &scale = controller.displayScale();
+    const RECT expected = scale.projectFrame(loka::core::Frame(inset, inset, 80, height)).r;
+    const RECT actual = childRectInParent(image, root);
+    LOKA_VERIFY(EqualRect(&actual, &expected));
+    LOKA_VERIFY(childRectInParent(following, root).top == scale.projectEdge(inset + height + 4));
+  }
+} // namespace
+
+void testWin32LiveImageColumnAspectRelayout()
+{
+  HWND root = attributedHost();
+  HBITMAP wide = CreateBitmap(40, 20, 1, 1, NULL);
+  HBITMAP square = CreateBitmap(40, 40, 1, 1, NULL);
+  {
+    Win32ScenePlatformController controller(root,
+                                            loka::win32::Win32DisplayScale(96, loka::win32::DefaultRailMetrics()));
+    typedef loka::core::resource::Image Image;
+    loka::testing::verifyLiveImageColumn(controller,
+                                         Image::FromNative(wide, 40, 20, 0, 0),
+                                         Image::FromNative(square, 40, 40, 0, 0),
+                                         checkWin32ImageColumnFrames);
+  }
+  LOKA_VERIFY(DeleteObject(square));
+  LOKA_VERIFY(DeleteObject(wide));
+  LOKA_VERIFY(DestroyWindow(root));
 }
 
 void testWin32ContainerGapNoSeats()
