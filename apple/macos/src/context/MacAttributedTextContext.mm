@@ -6,6 +6,7 @@
 #endif
 #if LOKA_MAC_HAS_CALAYER
 #include "../MacCardImage.hpp"
+#include <mach-o/dyld.h>
 #include <objc/message.h>
 #endif
 #include <cmath>
@@ -100,6 +101,16 @@ bool MacTextLayerCapable()
 namespace
 {
 #if LOKA_MAC_HAS_CALAYER
+  /** Once per display pass of a translated leaf; reads only the main executable's link record. AppKit picks
+      layer-backed geometry by the AppKit the executable linked, not by the SDK this static core compiled
+      against. 1187 is the 10.8 SDK's AppKit: measured on 10.9.5, a 10.6 link (1038) counts the origin twice
+      and a 10.9 link (1265) once; 10.7 (1138) and 10.8 are unmeasured, and no repository toolchain uses them. */
+  bool MacLinkedBeforeLayerGeometry()
+  {
+    const int32_t linked = NSVersionOfLinkTimeLibrary("AppKit");
+    return linked >= 0 && (linked >> 16) < 1187;
+  }
+
   /** Once per layer-capable view init. The same mixed headers documented for NSWindow can supply a newer
       AvailabilityMacros.h beside Leopard AppKit. Placement uses the NSInteger enum ABI; top-left is 11. */
   void SetTopLeftTextPlacement(NSView *view)
@@ -934,17 +945,17 @@ bool MacTestTextBudget(NSSize size, CGFloat scale)
   *out = chars;
   return MAC_HIT_SOURCE;
 }
-#if LOKA_MAC_HAS_CALAYER && (!defined(MAC_OS_X_VERSION_MAX_ALLOWED) || MAC_OS_X_VERSION_MAX_ALLOWED < 1080)
-/** Once per display pass, O(1), reading and writing only this leaf's own layer. AppKit on 10.9 running a
-    binary linked against the 10.6 SDK copies a translated bounds origin into the backing layer's bounds and
-    also applies it in the drawing transform, so x moves twice, y not at all, and the text leaves the leaf
-    (#1907). Keeping the layer's bounds at a zero origin leaves the view's own transform as the only one.
-    Measured with the 10.6 SDK (double) and the 10.9 SDK (single); no repository toolchain uses 10.7 or 10.8. */
+#if LOKA_MAC_HAS_CALAYER
+/** Once per display pass, O(1), reading and writing only this leaf's own layer. AppKit on 10.9 running an
+    executable linked against the 10.6 SDK copies a translated bounds origin into the backing layer's bounds
+    and also applies it in the drawing transform, so x moves twice, y not at all, and the text leaves the
+    leaf (#1907). Keeping the layer's bounds at a zero origin leaves the view's own transform as the only
+    one. Only that executable is changed: with a newer link the layer's origin is the one translation. */
 - (void)viewWillDraw
 {
   [super viewWillDraw];
   CALayer *layer = [self layer];
-  if (!layer || CGPointEqualToPoint([layer bounds].origin, CGPointZero))
+  if (!layer || CGPointEqualToPoint([layer bounds].origin, CGPointZero) || !MacLinkedBeforeLayerGeometry())
     return;
   CGRect zeroed = [layer bounds];
   zeroed.origin = CGPointZero;

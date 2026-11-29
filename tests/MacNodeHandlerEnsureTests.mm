@@ -3051,6 +3051,7 @@ namespace
   {
     NSRange background, foreground;
     unsigned backgrounds, foregrounds;
+    CGAffineTransform foregroundTransform;
   };
   SubmittedGlyphs submitted;
   IMP drawInk, drawBackground;
@@ -3058,6 +3059,7 @@ namespace
   {
     ++submitted.foregrounds;
     submitted.foreground = range;
+    submitted.foregroundTransform = CGContextGetCTM((CGContextRef)[[NSGraphicsContext currentContext] graphicsPort]);
     ((void (*)(id, SEL, NSRange, NSPoint))drawInk)(self, cmd, range, origin);
   }
   void RecordBackground(id self, SEL cmd, NSRange range, NSPoint origin)
@@ -4861,6 +4863,13 @@ void testMacTextPresentationTranslatedOrigin()
   layout.install(b);
   LOKA_VERIFY(NSEqualRects(frame, [view frame]) && NSEqualPoints([view bounds].origin, glyph));
   VerifyRedFallbackInk(layout);
+  // The ordinary display draws into the leaf's own layer, so the bounds origin is that layer's top-left
+  // device pixel. Measured on 10.9.5: a 10.6-SDK link without the rail's correction lands at
+  // (-origin.x, height - origin.y) * scale, and the correction wrongly applied to a 10.9 link at
+  // (origin.x, height - origin.y) * scale (#1907).
+  const CGFloat scale = [window backingScaleFactor];
+  const CGPoint corner = CGPointApplyAffineTransform(NSPointToCGPoint(glyph), submitted.foregroundTransform);
+  LOKA_VERIFY(std::fabs(corner.x) < 0.01 && std::fabs(corner.y - NSHeight(frame) * scale) < 0.01);
   LOKA_VERIFY(![view wantsUpdateLayer]);
   layout.expect(glyph, MAC_HIT_SOURCE);
   layout.checked(glyph, MAC_HIT_REFUSED);
