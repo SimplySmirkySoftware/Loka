@@ -12,6 +12,10 @@ Download the [map](<https://example.org/map>)
 2. Follow the signs.
    - Look for blue posts.
 
+| Trail | Distance |
+| --- | --- |
+| Ridge | 3 km |
+
 ***
 
 > <img src="map.svg" alt="Trail &amp; ridge" width="480" height="320">

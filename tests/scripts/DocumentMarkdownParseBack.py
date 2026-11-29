@@ -83,7 +83,7 @@ def expected_glyphs(glyphs):
 
 
 def markdown_parser(markdown_it):
-    parser = markdown_it.MarkdownIt("commonmark")
+    parser = markdown_it.MarkdownIt("commonmark").enable("table")
     parser.validateLink = lambda url: True
     parser.normalizeLink = parser.normalizeLinkText = lambda url: url
     return parser
@@ -119,6 +119,13 @@ def authored_forest(nodes, markdown):
                         else authored_list(tag, value, markdown))
             if children:
                 forest.append((tag, children))
+        elif tag == "table":
+            rows = [("tr", [("th" if index == 0 else "td", plain_glyphs(cell)) for cell in row])
+                    for index, row in enumerate(value)]
+            groups = [("thead", rows[:1])]
+            if rows[1:]:
+                groups.append(("tbody", rows[1:]))
+            forest.append(("table", groups))
         elif value or tag in ("h2", "pre", "hr"):
             if tag == "h2":
                 value = value.replace("\n", " ")

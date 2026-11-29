@@ -12,7 +12,11 @@ def html_projection(html5lib, source):
     fragment = html5lib.parseFragment(source, container="div", namespaceHTMLElements=False)
 
     def block_value(block):
-        if block.tag in ("ul", "ol", "blockquote"):
+        if block.tag == "tr":
+            if block.text or any(cell.tag not in ("th", "td") or cell.tail for cell in block):
+                raise ValueError("unexpected table row content")
+            return [(cell.tag, inline_glyphs(cell)) for cell in block]
+        if block.tag in ("ul", "ol", "blockquote", "table", "thead", "tbody"):
             return blocks(block, "\n")
         if block.tag == "hr":
             if block.attrib or block.text or len(block):

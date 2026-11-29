@@ -1380,3 +1380,57 @@ namespace loka
   } // namespace testing
 } // namespace loka
 #endif
+
+#ifdef TEST_BUILD
+namespace loka
+{
+  namespace app
+  {
+    namespace doc
+    {
+      namespace table_detail
+      {
+        namespace testing
+        {
+          namespace
+          {
+            unsigned rows, stores, refuseAt;
+            bool refuseAllocation;
+          } // namespace
+          void observeClones(unsigned refuseRow)
+          {
+            rows = stores = 0;
+            refuseAt = refuseRow;
+          }
+          unsigned rowClones()
+          {
+            return rows;
+          }
+          unsigned storeClones()
+          {
+            return stores;
+          }
+          bool refuseRowClone()
+          {
+            return ++rows == refuseAt;
+          }
+          void noteStoreClone()
+          {
+            ++stores;
+          }
+          void failDraftAllocation()
+          {
+            refuseAllocation = true;
+          }
+          bool refuseDraftAllocation()
+          {
+            bool refused = refuseAllocation;
+            refuseAllocation = false;
+            return refused;
+          }
+        } // namespace testing
+      } // namespace table_detail
+    } // namespace doc
+  } // namespace app
+} // namespace loka
+#endif
