@@ -525,6 +525,24 @@ namespace
   {
     ++*static_cast<unsigned *>(data);
   }
+  struct FactWriteRecorder
+  {
+    explicit FactWriteRecorder(const loka::core::State<TextDocumentFact> *from)
+        : source(from),
+          count(0)
+    {
+    }
+    const loka::core::State<TextDocumentFact> *source;
+    unsigned count;
+    TextDocumentFact facts[2];
+  };
+  void recordFactWrite(void *data)
+  {
+    FactWriteRecorder &record = *static_cast<FactWriteRecorder *>(data);
+    if (record.count < 2)
+      record.facts[record.count] = record.source->get();
+    ++record.count;
+  }
   void expectHintCleared(const TextDocumentFact &settled, const TextDocumentFact &next, unsigned extraWrites)
   {
     TextPosition start, end;
@@ -763,6 +781,7 @@ void testMacTextViewCompositionTransitions()
                 [f.phase notes]);
     LOKA_VERIFY([f.phase notes] && f.row().pending());
     doc.fact()->bind(&countWrite, &writes, false);
+    FactWriteRecorder record(doc.fact());
     TransitionWitness witness(v, mode == READ_ONLY_ATTACH, mode == DESTROY_WINDOW);
     if (mode == COMPATIBLE)
     {
@@ -773,7 +792,10 @@ void testMacTextViewCompositionTransitions()
     else if (mode == READ_ONLY_PROPS)
       f.present(true);
     else if (mode == HIDE_RETURN)
+    {
+      doc.fact()->bind(&recordFactWrite, &record, false);
       f.show(false);
+    }
     else if (mode == REFUSED || mode == EVICTED)
     {
       if (mode == EVICTED)
@@ -834,12 +856,14 @@ void testMacTextViewCompositionTransitions()
     {
       if (mode == HIDE_RETURN)
       {
-        // Hiding flushes the original edit, and a later completion inside that flush drops its
-        // changed-range hint (Tahoe 26.7.1: two writes before the next completion, none after).
-        LOKA_VERIFY(writes == 2);
-        const TextDocumentFact settled = doc.fact()->get();
+        // On Tahoe 26.7.1, hiding publishes the original edit with its changed-range hint first.
+        // The second write drops only that hint.
+        LOKA_VERIFY(record.count == 2);
+        TextPosition start, end;
+        LOKA_VERIFY(record.facts[0].queryChangedRange(start, end));
+        expectHintCleared(record.facts[0], record.facts[1], 1);
         f.app.reconcileAtCompletion();
-        expectHintCleared(settled, doc.fact()->get(), writes - 2);
+        LOKA_VERIFY(record.count == 2 && doc.fact()->get() == record.facts[1]);
       }
       else
       {
@@ -864,6 +888,7 @@ void testMacTextViewCompositionTransitions()
       {
         f.show(true);
         LOKA_VERIFY(f.ctx().store() == &f.row() && ![v hasMarkedText] && [[v string] isEqual:body]);
+        doc.fact()->unbind(&recordFactWrite, &record);
       }
       doc.fact()->unbind(&countWrite, &writes);
     }
@@ -1440,11 +1465,13 @@ namespace
 } // namespace
 namespace
 {
+  id commandContext = nil;
   unsigned commandDiscards = 0;
   IMP commandDiscardImpl = 0;
   void countCommandDiscard(id self, SEL cmd)
   {
-    ++commandDiscards;
+    if (self == commandContext)
+      ++commandDiscards;
     ((void (*)(id, SEL))commandDiscardImpl)(self, cmd);
   }
 } // namespace
@@ -1499,10 +1526,15 @@ void testMacTextViewCompositionCommands()
       Method discard = context ? class_getInstanceMethod([context class], @selector(discardMarkedText)) : 0;
       commandDiscards = 0;
       if (discard)
+      {
+        commandContext = context;
         commandDiscardImpl = method_setImplementation(discard, reinterpret_cast<IMP>(&countCommandDiscard));
+      }
       else
         std::printf("[skip] %s: input context unavailable on this OS\n", names[mode]);
       LOKA_VERIFY(runEditCommand(f, v) && writes == 1 && [f.phase characters] && [f.phase notes]);
+      if (discard)
+        LOKA_VERIFY(commandDiscards == 1);
       LOKA_VERIFY([[v string] isEqual:body] && revision + 1 == doc.fact()->get().textRevision());
       [body release];
       const unsigned notes = [f.phase notes];
@@ -1514,7 +1546,8 @@ void testMacTextViewCompositionCommands()
       if (discard)
       {
         method_setImplementation(discard, commandDiscardImpl);
-        // One discard for the marked command; the unmarked second commit sends none.
+        commandContext = nil;
+        // The unmarked second commit sends no further discard to the marked view's context.
         LOKA_VERIFY(commandDiscards == 1);
       }
       expectHintCleared(settled, doc.fact()->get(), writes - 1);
