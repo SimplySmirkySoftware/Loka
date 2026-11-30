@@ -8,6 +8,7 @@ namespace loka_site
 {
   namespace doc = loka::app::doc;
 
+  /** Cost: Home and Tour each build this fixed code sample once per mount. */
   inline doc::CodeBlockDefinition bmiSample()
   {
     return doc::CodeBlock("return F()\n"
@@ -19,6 +20,7 @@ namespace loka_site
                           "       << Text(bmiResult);");
   }
 
+  /** Cost: Home and Tour each build this table's header and four data rows once per mount. */
   inline doc::table_detail::Stage<3, 3> targetEnvironments()
   {
     return doc::Table() | doc::Row | "Platform" | "Status" | "Details"
