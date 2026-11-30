@@ -980,11 +980,20 @@ void testMacTextEditorPageGeometryFollowsReconciliation()
   LOKA_VERIFY(trace.size() == 1 && trace.at(0).count == 1);
   LOKA_VERIFY(trace.at(0).takes[0].kind() == Reply<EditorCommand>::GRANTED);
   LOKA_VERIFY([[f.view string] length] == 80 * 5 - 1);
+  // The page step is the row count the apply measured, less one row of overlap. The apply measured
+  // with the text at the top; paging has scrolled it since, and a scrolled viewport can hold a
+  // different number of rows. Measured on 10.9.5: the 10.9-SDK build (15-point rows) counts 6 rows
+  // at the top and 5 after the page, the 10.6-SDK build (17-point rows) 5 and 5, so measuring after
+  // the page matched only the first by coincidence. Measure at the top, as the apply did (#1746).
+  NSScrollView *scroll = [f.view enclosingScrollView];
+  [[scroll contentView] scrollToPoint:NSZeroPoint];
+  [scroll reflectScrolledClipView:[scroll contentView]];
   unsigned visible = 0;
   LOKA_VERIFY(Access::visibleLines(*f.context, visible) && visible > 2);
   const LineCursor after = f.cursor.state()->get();
-  LOKA_VERIFY(after.line == other.at(static_cast<unsigned short>(1 + visible)).id);
-  LOKA_VERIFY(after != LineCursor(other.at(3).id, 0));
+  LOKA_VERIFY(after.line == other.at(static_cast<unsigned short>(1 + visible - 1)).id);
+  // A stale two-row viewport steps one row (two less the overlap), from row 1 to row 2.
+  LOKA_VERIFY(after != LineCursor(other.at(2).id, 0));
 }
 
 void testMacTextEditorPageEmptyLine()

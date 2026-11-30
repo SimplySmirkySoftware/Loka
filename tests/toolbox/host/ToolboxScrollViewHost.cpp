@@ -88,13 +88,17 @@ short LayoutNode(loka::app::scene::Node *node, loka::app::scene::LayoutState &st
 #include "ToolboxStructurePresent.cpp"
 
 #include "ToolboxDirtyReplay.hpp"
+#include "ToolboxPaintDrawerType.hpp"
 #include "context/ToolboxPaintSupport.hpp"
 #include "app/scene/boundary/Boundary.hpp"
 #include "app/scene/projection/CollectPaintAnswers.hpp"
 namespace
 {
-  // Painting neighbors are outside these structure-routing pins.
   const ToolboxFullDrawReason kViewportPaintWidenReason = TOOLBOX_FULL_DRAW_PAINT_WIDENED_VIEWPORT_RENDER;
+#if defined(LOKA_HOST_ZSTACK_UNITS) && !defined(LOKA_HOST_UNICODE_EDITOR)
+#include "ToolboxPaintAnswers.hpp"
+#else
+  // Painting neighbors are outside the other structure-routing pins.
   struct ToolboxPaintAnswerSource
   {
     /** Exact damage may share a conservative, non-erasing destination only when true. */
@@ -103,6 +107,7 @@ namespace
     bool queryPaintAnswer(loka::app::scene::Node *, loka::app::scene::NodeContext *,
         const loka::app::scene::PaintQuery &, loka::app::scene::PaintAnswer &) { return false; }
   };
+#endif
   bool ContainsOnlyRectSurfacePainting(loka::app::scene::Node *, ToolboxScenePlatformController::RenderStats &)
   { return false; }
   bool CollectRectSurfaceDirtyRect(loka::app::scene::Node *, Rect &, ToolboxScenePlatformController::RenderStats &)
@@ -110,7 +115,7 @@ namespace
 #ifndef LOKA_HOST_ZSTACK_UNITS
   Rect BoundaryToRect(const loka::app::scene::BoundaryNode *, const Rect &fallback) { return fallback; }
 #endif
-}
+} // namespace
 #ifdef LOKA_HOST_ZSTACK_UNITS
 #include "ToolboxBatchUpdate.cpp"
 #endif

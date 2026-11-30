@@ -1370,6 +1370,92 @@ namespace
   };
 } // namespace
 
+namespace
+{
+  template <int Width, int Height>
+  class LiveImageRow : public loka::app::scene::BoundaryNodeFor<LiveImageRow<Width, Height> >
+  {
+  public:
+    typedef loka::core::resource::Image Picture;
+    loka::app::scene::NodeState<Picture> image;
+
+    explicit LiveImageRow(const loka::app::scene::BoundaryPropsFor<LiveImageRow> &props)
+        : loka::app::scene::BoundaryNodeFor<LiveImageRow>(props)
+    {
+      this->state(this->image, Picture::FromNative(this, 24, 12, 0, 0));
+    }
+
+    virtual void composeNode(loka::app::scene::NodeComposition &composition)
+    {
+      using namespace loka::app;
+      RowSeatTextDefinition following("Next");
+      following.setTestId("following");
+      composition.declare(Row().naturalWidth().gap(4)
+                          << ImageView()
+                                 .image(this->image.state())
+                                 .size(Width, Height)
+                                 .attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC))
+                          << following);
+    }
+  };
+
+  template <int Width, int Height> void verifyLiveImageRow()
+  {
+    using namespace loka::app::scene;
+    typedef LiveImageRow<Width, Height> Root;
+    typedef loka::dsl::testing::SceneTestAccess Access;
+    NullScenePlatformController controller;
+    RowTextSeatRecord following;
+    g_rowTextSeatRecord = &following;
+    Scene scene((Boundary<Root>()));
+    LOKA_VERIFY(scene.mount(&controller));
+    Access::updateAttached(scene, true);
+    Root *root = static_cast<Root *>(Access::rootBoundary(scene));
+    int initialX = 0;
+    for (int step = 0; step < 3; ++step)
+    {
+      const unsigned long before = controller.onChangeCallCount();
+      if (step)
+      {
+        const int width = step == 1 ? 60 : 24;
+        loka::core::StateTrackerGuard transaction(root->tracker());
+        root->image.set(Root::Picture::FromNative(root, width, width / 2, 0, 0));
+      }
+      for (int i = 0; scene.hasPendingInvalidation() && i < 12; ++i)
+        LOKA_VERIFY(scene.flushInvalidation());
+      LOKA_VERIFY(!scene.hasPendingInvalidation());
+      LOKA_VERIFY(following.calls > 0);
+      if (!step)
+        initialX = following.state.x;
+      else
+      {
+        if (!Width)
+          LOKA_VERIFY(following.state.x == initialX + (step == 1 ? 36 : 0));
+        LOKA_VERIFY(controller.onChangeCallCount() == before + 1);
+        LOKA_VERIFY(controller.lastOnChangeFlags() & NODE_DIRTY_LAYOUT);
+        LOKA_VERIFY(controller.lastOnChangeFlags() & NODE_DIRTY_PROPS);
+      }
+    }
+    Access::unmount(scene);
+    g_rowTextSeatRecord = 0;
+  }
+} // namespace
+
+void testLiveImageIntrinsicRowMovesSibling()
+{
+  verifyLiveImageRow<0, 0>();
+}
+
+void testLiveImageFixedHeightRowMovesSibling()
+{
+  verifyLiveImageRow<0, 12>();
+}
+
+void testLiveImageFixedSeatRelayout()
+{
+  verifyLiveImageRow<24, 12>();
+}
+
 void testMountedNullToolbarShrinksInsideFixedBoxes()
 {
   using namespace loka::app;

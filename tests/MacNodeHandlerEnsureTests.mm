@@ -10,6 +10,7 @@
 #include "support/MacRetirementProbe.hpp"
 #include "support/TestVerify.hpp"
 #include "support/RailTextLayoutFixture.hpp"
+#include "support/LiveImageColumn.hpp"
 #include "support/MacNativeRefusal.hpp"
 #include <algorithm>
 #include <cmath>
@@ -2314,6 +2315,43 @@ void testMacContainerGapColumnAndPassThrough()
       }
       [root release];
     }
+  [pool drain];
+}
+
+namespace
+{
+  void checkMacImageColumnFrames(MacScenePlatformController &controller, int height)
+  {
+    NSArray *children = [(NSView *)controller.rootView() subviews];
+    LOKA_VERIFY([children count] == 2);
+    NSView *image = [children objectAtIndex:0];
+    NSView *following = [children objectAtIndex:1];
+    LOKA_VERIFY([image isKindOfClass:NSClassFromString(@"LokaImageView")]);
+    const int inset = MacSceneLayout::kRootInset;
+    const loka::macos::MacProjection &projection = controller.projection();
+    LOKA_VERIFY(NSEqualRects([image frame], projection.projectFrame(loka::core::Frame(inset, inset, 80, height)).r));
+    LOKA_VERIFY(NSMinY([following frame]) == projection.projectEdge(inset + height + 4).pt);
+  }
+} // namespace
+
+void testMacLiveImageColumnAspectRelayout()
+{
+  NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+  [NSApplication sharedApplication];
+  NSView *root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+  NSImage *wide = [[NSImage alloc] initWithSize:NSMakeSize(40, 20)];
+  NSImage *square = [[NSImage alloc] initWithSize:NSMakeSize(40, 40)];
+  {
+    MacScenePlatformController controller(root, loka::macos::DefaultRailMetrics());
+    typedef loka::core::resource::Image Image;
+    loka::testing::verifyLiveImageColumn(controller,
+                                         Image::FromNative(wide, 40, 20, 0, 0),
+                                         Image::FromNative(square, 40, 40, 0, 0),
+                                         checkMacImageColumnFrames);
+  }
+  [square release];
+  [wide release];
+  [root release];
   [pool drain];
 }
 
