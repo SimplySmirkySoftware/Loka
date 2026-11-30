@@ -7,7 +7,6 @@
 #if LOKA_MAC_HAS_CALAYER
 #include "../MacCardImage.hpp"
 #include <mach-o/dyld.h>
-#include <objc/message.h>
 #endif
 #include <cmath>
 #include "../MacGround.hpp"
@@ -589,8 +588,7 @@ bool MacTestTextBudget(NSSize size, CGFloat scale)
 #endif
     if ([self respondsToSelector:@selector(setClipsToBounds:)])
       [self setClipsToBounds:YES];
-    if ([self respondsToSelector:@selector(setLayerContentsRedrawPolicy:)])
-      [self setLayerContentsRedrawPolicy:LOKA_MAC_LAYER_REDRAW_DURING_VIEW_RESIZE];
+    MacSetLayerRedrawDuringViewResize(self);
   }
   return self;
 }
