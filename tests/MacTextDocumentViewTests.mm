@@ -844,9 +844,13 @@ namespace
 {
   MacTextDocumentViewContext *removing = 0;
   unsigned removals = 0;
-  id refuseScrollInit(id scroll, SEL, NSRect)
+  IMP builtScrollInit = 0;
+  // A real initializer that fails releases an instance it has built. Releasing one that no
+  // initializer has run on reaches -[NSScrollView dealloc] with unbuilt state, which 10.9
+  // crashes on (#1888), so the stand-in builds the instance first and then refuses it.
+  id refuseScrollInit(id scroll, SEL cmd, NSRect frame)
   {
-    [scroll release];
+    [reinterpret_cast<id (*)(id, SEL, NSRect)>(builtScrollInit)(scroll, cmd, frame) release];
     return nil;
   }
 } // namespace
@@ -873,6 +877,7 @@ void testMacTextViewLifecycle()
     LOKA_VERIFY(!refused.refusalCount() && f.ctx().store() == &f.row());
     unsigned claims = loka::app::testing::TextDocumentAccess::claimCount(f.window->scene()->textDocuments());
     Method init = class_getInstanceMethod([NSScrollView class], @selector(initWithFrame:));
+    builtScrollInit = method_getImplementation(init);
     IMP normal = method_setImplementation(init, reinterpret_cast<IMP>(&refuseScrollInit));
     MacTextDocumentViewContext *failed = f.rail().createTextViewContext(f.node(), f.rail().projectionParentView());
     method_setImplementation(init, normal);
