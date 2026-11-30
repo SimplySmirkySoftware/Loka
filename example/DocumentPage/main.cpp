@@ -1,4 +1,5 @@
 #include "app/doc/List.hpp"
+#include "app/doc/Table.hpp"
 #include "app/doc/Image.hpp"
 #include "app/doc/Quote.hpp"
 #include "app/doc/CodeBlock.hpp"
@@ -47,7 +48,7 @@ namespace
                    << (doc::NumberedList()
                        << (doc::Item("Find the trail.") << doc::CodeBlock("survey --offline"))
                        << (doc::Item("Follow the signs.") << (doc::List() << doc::Item("Look for blue posts."))))
-                   << doc::Rule()
+                   << (doc::Table() | doc::Row | "Trail" | "Distance" | doc::Row | "Ridge" | "3 km") << doc::Rule()
                    << (Show(*this->showNotes_.state())
                        << (doc::Quote() << doc::Image("map.svg", "Trail & ridge", doc::ImageSize(480, 320))
                                         << doc::Paragraph("Record the trail conditions."))));

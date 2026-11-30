@@ -4,6 +4,7 @@
 #include "app/doc/detail/Projection.hpp"
 #include "app/doc/List.hpp"
 #include "app/doc/Quote.hpp"
+#include "app/doc/Table.hpp"
 
 namespace loka
 {
@@ -100,6 +101,62 @@ namespace loka
           };
           Frame frames[MaxDepth + 1];
           unsigned depth;
+          /** One export owns the current table's section and accepted width. Outside a
+              table the section is NoTable. Inside, width zero means the header is pending.
+              A positive width means we have rows. The section then identifies the
+              first body row and the closing tags without retaining a reader argument. */
+          class TableProgress
+          {
+            enum Section
+            {
+              NoTable,
+              Head,
+              Body
+            };
+            Section section_;
+            unsigned width_;
+            TableProgress(Section section, unsigned width)
+                : section_(section),
+                  width_(width)
+            {
+            }
+
+          public:
+            TableProgress()
+                : section_(NoTable),
+                  width_(0)
+            {
+            }
+            static TableProgress needHeader()
+            {
+              return TableProgress(Head, 0);
+            }
+            bool outside() const
+            {
+              return this->section_ == NoTable;
+            }
+            bool hasRows() const
+            {
+              return this->width_ != 0;
+            }
+            bool headerOnly() const
+            {
+              return this->hasRows() && this->section_ == Head;
+            }
+            bool accepts(const RowProps &row) const
+            {
+              if (this->outside())
+                return false;
+              if (this->hasRows())
+                return !row.header() && row.width() == this->width_;
+              return row.header() && row.width() >= 1 && row.width() <= table_detail::MaximumColumns;
+            }
+            TableProgress withRow(const RowProps &row) const
+            {
+              return row.header() ? TableProgress(Head, row.width()) : TableProgress(Body, this->width_);
+            }
+          };
+          TableProgress table_;
           /** Cost: each explicit exit starts with a single empty root. */
           ContainerWriter()
               : depth(0)
@@ -110,13 +167,13 @@ namespace loka
           bool acceptsBlock() const
           {
             const Kind parent = this->frames[this->depth].kind;
-            return parent == ROOT || parent == QUOTE;
+            return this->table_.outside() && (parent == ROOT || parent == QUOTE);
           }
 
           bool acceptsListOrCodeBlock() const
           {
             const Frame &frame = this->frames[this->depth];
-            return this->acceptsBlock() || (frame.kind == NESTED_ITEM && !frame.needsHead());
+            return this->acceptsBlock() || (this->table_.outside() && frame.kind == NESTED_ITEM && !frame.needsHead());
           }
 
           /** Open the ancestors of a visible leaf, outside in. A pending shell opens with its owned head. */
@@ -144,13 +201,40 @@ namespace loka
             this->beginLeaf(this->depth, false);
           }
 
+          virtual bool enter(const TableProps &)
+          {
+            if (!this->acceptsBlock())
+              return false;
+            this->table_ = TableProgress::needHeader();
+            return true;
+          }
+          virtual bool read(const RowProps &p)
+          {
+            if (!this->table_.accepts(p))
+              return false;
+            if (p.header())
+              this->beginLeaf();
+            if (!static_cast<Writer &>(*this).tableRow(p, this->table_.headerOnly()))
+              return false;
+            this->table_ = this->table_.withRow(p);
+            return true;
+          }
+          virtual bool leave(const TableProps &)
+          {
+            if (!this->table_.hasRows())
+              return false;
+            static_cast<Writer &>(*this).endTable(this->table_.headerOnly());
+            this->table_ = TableProgress();
+            return true;
+          }
+
           using BlockReader::read;
           /** One projection per accepted item. Shells retain the spelling until a child emits or the shell ends. */
           bool readItem(const AttributedString &content, const NumberedItemProps *numbered)
           {
             Frame &parent = this->frames[this->depth];
             const bool nested = parent.kind == NESTED_ITEM;
-            if (nested && !parent.needsHead())
+            if (!this->table_.outside() || (nested && !parent.needsHead()))
               return false;
             const unsigned level = nested ? this->depth - 1 : this->depth;
             Frame &list = this->frames[level];
@@ -206,7 +290,7 @@ namespace loka
             const bool admitted = kind == NESTED_ITEM ? parent.isList()
                                   : kind == QUOTE     ? this->acceptsBlock()
                                                       : this->acceptsListOrCodeBlock();
-            if (!admitted || this->depth == MaxDepth)
+            if (!this->table_.outside() || !admitted || this->depth == MaxDepth)
               return false;
             this->frames[++this->depth].reset(kind);
             return true;
@@ -215,7 +299,7 @@ namespace loka
           bool pop(Kind kind)
           {
             Frame &frame = this->frames[this->depth];
-            if (frame.kind != kind || frame.needsHead())
+            if (!this->table_.outside() || frame.kind != kind || frame.needsHead())
               return false;
             Writer &writer = static_cast<Writer &>(*this);
             --this->depth;

@@ -18,6 +18,8 @@ namespace loka
       struct HeadingProps;
       struct ParagraphProps;
       struct RuleProps;
+      struct TableProps;
+      struct RowProps;
       struct ImageProps;
       struct CodeBlockProps;
 
@@ -40,6 +42,10 @@ namespace loka
 
         /** Borrow the fixed input once per visited thematic break. */
         virtual bool read(const RuleProps &) = 0;
+        /** Visit one table and borrow each completed row during the synchronous walk. */
+        virtual bool enter(const TableProps &) = 0;
+        virtual bool read(const RowProps &) = 0;
+        virtual bool leave(const TableProps &) = 0;
 
         /** Cost: one borrowed input per visited item. */
         virtual bool read(const ItemProps &) = 0;

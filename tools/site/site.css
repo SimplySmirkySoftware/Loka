@@ -45,8 +45,32 @@ code {
   font-family: ui-monospace, monospace;
 }
 
+table {
+  width: 100%;
+  margin: 1.25em 0;
+  border-collapse: collapse;
+}
+
+th, td {
+  padding: 0.45em 0.65em 0.45em 0;
+  text-align: left;
+  text-align: start;
+  vertical-align: top;
+  border-bottom: 1px solid #9a8050;
+}
+
+th {
+  border-bottom-width: 2px;
+  font-weight: 600;
+}
+
+th:last-child, td:last-child {
+  padding-right: 0;
+}
+
 @media (prefers-color-scheme: dark) {
   body { background: #192321; color: #ebe8dc; }
   a { color: #90d7c5; }
   pre { background: #253330; }
+  th, td { border-bottom-color: #70847e; }
 }

@@ -1253,6 +1253,10 @@ namespace loka
       // Type-erased base for node definitions.
       struct NodeDefinitionBase LOKA_AUDITED(NodeDefinitionBase)
       {
+#ifdef LOKA_LIFECYCLE_AUDIT
+      protected:
+        using core::LifecycleAudited<core::LifecycleAuditTag_NodeDefinitionBase>::reclassifyLifecycleAudit;
+#endif
       public:
         typedef void (*CleanupHook)(NodeDefinitionBase *, void *);
 

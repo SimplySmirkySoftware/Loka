@@ -1276,6 +1276,7 @@ namespace loka
 
 #if defined(TEST_BUILD) && defined(__APPLE__)
 #include "../apple/macos/src/text/MacTextStore.hpp"
+#include "support/MacCompositionProbe.hpp"
 namespace loka
 {
   namespace macos
@@ -1312,6 +1313,20 @@ namespace loka
         --viewPreparationFailures;
         return true;
       }
+      namespace
+      {
+        struct CharacterObserver
+        {
+          const MacTextStore *row;
+          void (*callback)(void *);
+          void *context;
+        } nextEdit = {};
+      } // namespace
+      void onNextCharacterEdit(const MacTextStore *row, void (*callback)(void *), void *context)
+      {
+        CharacterObserver observer = {row, callback, context};
+        nextEdit = observer;
+      }
       void observeStoreCalls(const MacTextStore *row, StoreCallObserver observer)
       {
         storeCallObserver = observer;
@@ -1324,6 +1339,12 @@ namespace loka
       }
       void recordStoreCall(const MacTextStore *row, StoreCall call)
       {
+        if (call == NOTE_EDIT && row == nextEdit.row && nextEdit.callback)
+        {
+          CharacterObserver observer = nextEdit;
+          nextEdit = CharacterObserver();
+          observer.callback(observer.context);
+        }
         if (storeCallObserver)
           storeCallObserver(row, call);
         if (row == observedRow)
@@ -1378,5 +1399,59 @@ namespace loka
       return true;
     }
   } // namespace testing
+} // namespace loka
+#endif
+
+#ifdef TEST_BUILD
+namespace loka
+{
+  namespace app
+  {
+    namespace doc
+    {
+      namespace table_detail
+      {
+        namespace testing
+        {
+          namespace
+          {
+            unsigned rows, stores, refuseAt;
+            bool refuseAllocation;
+          } // namespace
+          void observeClones(unsigned refuseRow)
+          {
+            rows = stores = 0;
+            refuseAt = refuseRow;
+          }
+          unsigned rowClones()
+          {
+            return rows;
+          }
+          unsigned storeClones()
+          {
+            return stores;
+          }
+          bool refuseRowClone()
+          {
+            return ++rows == refuseAt;
+          }
+          void noteStoreClone()
+          {
+            ++stores;
+          }
+          void failDraftAllocation()
+          {
+            refuseAllocation = true;
+          }
+          bool refuseDraftAllocation()
+          {
+            bool refused = refuseAllocation;
+            refuseAllocation = false;
+            return refused;
+          }
+        } // namespace testing
+      } // namespace table_detail
+    } // namespace doc
+  } // namespace app
 } // namespace loka
 #endif

@@ -9,6 +9,7 @@
 #endif
 #include "app/doc/Image.hpp"
 #include "app/doc/List.hpp"
+#include "app/doc/Table.hpp"
 #include "app/doc/Quote.hpp"
 #include "app/doc/Heading.hpp"
 #include "app/doc/Paragraph.hpp"
