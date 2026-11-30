@@ -123,4 +123,7 @@ void testDocumentHtmlRender()
   const bool ok = doc::RenderHtml(Boundary<Page>(), out);
   LOKA_VERIFY(ok);
   LOKA_VERIFY(out == "prefix<h2>Page</h2>\n");
+  std::string slides = "prefix";
+  LOKA_VERIFY(doc::RenderHtmlSlides(Boundary<Page>(), slides));
+  LOKA_VERIFY(slides == "prefix<section>\n<h2>Page</h2>\n</section>\n");
 }

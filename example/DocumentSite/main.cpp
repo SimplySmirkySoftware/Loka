@@ -3,6 +3,8 @@
 #include "app/doc/Inline.hpp"
 #include "app/doc/List.hpp"
 #include "app/doc/Quote.hpp"
+#include "app/doc/Rule.hpp"
+#include "app/doc/Table.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
 #include <csignal>
 
@@ -13,6 +15,8 @@ namespace
 
   const char MapRoomTitle[] = "The map room";
   const char TrailTitle[] = "Above the tide line";
+
+  const char DeckTitle[] = "Reading the ridge";
 
   /** The first leaf of a pocket guide to a tidal path. */
   class MapRoom : public BoundaryNodeFor<MapRoom>
@@ -53,9 +57,31 @@ namespace
                          << doc::Paragraph(doc::Link("Return to the map room", "index.html")));
     }
   };
+
+  /** A field briefing in three slides. */
+  class RidgeDeck : public BoundaryNodeFor<RidgeDeck>
+  {
+  public:
+    /** Cost: one boundary initialization per mounted deck. */
+    explicit RidgeDeck(const BoundaryPropsFor<RidgeDeck> &props)
+        : BoundaryNodeFor<RidgeDeck>(props)
+    {
+    }
+
+    /** Cost: one declaration per mount of the introduction, checklist and landmark table. */
+    virtual void composeNode(NodeComposition &c)
+    {
+      c.declare(Column() << doc::Heading(1, DeckTitle)
+                         << doc::Paragraph("From the old kiln, follow the ridge above the flats.") << doc::Rule()
+                         << (doc::List() << doc::Item("Find the kiln chimney.") << doc::Item("Look for the bell buoy."))
+                         << doc::Rule()
+                         << (doc::Table() | doc::Row | "Landmark" | "Location" | doc::Row | "Kiln" | "Ridge" | doc::Row
+                             | "Buoy" | "Channel"));
+    }
+  };
 } // namespace
 
-/** Cost: one site of two authored boundaries per invocation. */
+/** Cost: one site of three authored boundaries per invocation. */
 int main(int argc, char **argv)
 {
   // A file-size limit then fails the write, so the temporaries are removed on return.
@@ -68,6 +94,7 @@ int main(int argc, char **argv)
   document_site::SiteOutputs outputs;
   return document_site::addPage(outputs, "index.html", MapRoomTitle, Boundary<MapRoom>())
                  && document_site::addPage(outputs, "trail.html", TrailTitle, Boundary<Trail>())
+                 && document_site::addDeck(outputs, "deck.html", DeckTitle, Boundary<RidgeDeck>())
                  && outputs.addImage("map.png", argv[3]) && document_site::writeSite(argv[1], argv[2], outputs)
              ? 0
              : 1;

@@ -2508,9 +2508,13 @@ already mounted subtree on the main thread, include `app/doc/Html.hpp` or
 `app/doc/Markdown.hpp` and call `doc::WriteHtml(root, out)` or
 `doc::WriteMarkdown(root, out)`. [Sample tool](../example/DocumentPage/main.cpp)
 
+In `doc::RenderHtmlSlides(page, out)`, a root-level `doc::Rule` separates slides.
+A rule inside a quote stays a horizontal rule. If any slide emits no blocks,
+the render refuses and preserves `out`. Markdown still writes a rule as `***`.
+
 To make a standalone HTML page, wrap the fragment in a document with a title
-and place it inside `main`. The two-page example links its pages with relative
-`doc::Link` destinations and shares one stylesheet. [DocumentSite](../example/DocumentSite/main.cpp)
+and place it inside `main`. The example links two pages with relative
+`doc::Link` destinations and shares one stylesheet with its slide deck. [DocumentSite](../example/DocumentSite/main.cpp)
 The repository’s own pages use the same document vocabulary. Their source lives in
 [`site/`](../site/). Build the `LokaSite` target, then run it with an existing output
 directory and the stylesheet: `build/Testing/LokaSite build/site tools/site/site.css`

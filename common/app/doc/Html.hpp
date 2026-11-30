@@ -220,6 +220,41 @@ namespace loka
             return true;
           }
         };
+
+        /** Projects root-level rules as section boundaries during one attached document walk. */
+        class SlideReader : public HtmlReader
+        {
+        public:
+          using HtmlReader::read;
+
+          /** Cost: WriteHtmlSlides opens one staged section per export. */
+          SlideReader()
+          {
+            this->fragment += "<section>\n";
+          }
+
+          /** Cost: once per rule, inspect its semantic parent and the current root frame. */
+          virtual bool read(const RuleProps &rule)
+          {
+            if (this->depth != 0 || !this->table_.outside())
+              return HtmlReader::read(rule);
+            if (!this->frames[0].emitted())
+              return false;
+            this->fragment += "</section>\n<section>\n";
+            this->frames[0].reset(ROOT);
+            return true;
+          }
+
+          /** Cost: after one successful walk, check the final range and append the staged bytes once. */
+          bool finish(std::string &out)
+          {
+            if (!this->frames[0].emitted())
+              return false;
+            this->fragment += "</section>\n";
+            out += this->fragment;
+            return true;
+          }
+        };
       } // namespace detail
 
       /** Append a UTF-8 HTML fragment for a flow context. The caller lends a stable tree on the Main Thread
@@ -232,6 +267,15 @@ namespace loka
           return false;
         out += reader.fragment;
         return true;
+      }
+
+      /** Append one HTML section per nonempty range between root-level rules. Refusal preserves out.
+          The caller lends a stable tree on the Main Thread under the same contract as WriteHtml.
+          Cost: once per export, walk the attached subtree and stage its projected blocks. */
+      inline bool WriteHtmlSlides(scene::Node *root, std::string &out)
+      {
+        detail::SlideReader reader;
+        return root && detail::WalkDocumentBlocks(root, reader) && reader.finish(out);
       }
     } // namespace doc
   } // namespace app

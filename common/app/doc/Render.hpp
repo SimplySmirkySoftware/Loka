@@ -43,6 +43,15 @@ namespace loka
         detail::DocumentWriter<WriteHtml> writer = {out};
         return scene::detail::OneShotComposition::lend(page, writer);
       }
+
+      /** Append slide sections under the same mount and settlement contract as RenderHtml. An empty
+          slide refuses the render and preserves out.
+          Cost: one page mount, bounded settlement, one document walk and teardown per tool call. */
+      template <class BoundaryDefinitionT> bool RenderHtmlSlides(const BoundaryDefinitionT &page, std::string &out)
+      {
+        detail::DocumentWriter<WriteHtmlSlides> writer = {out};
+        return scene::detail::OneShotComposition::lend(page, writer);
+      }
     } // namespace doc
   } // namespace app
 } // namespace loka

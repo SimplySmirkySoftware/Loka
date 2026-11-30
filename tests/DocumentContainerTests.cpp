@@ -9,6 +9,7 @@
 #include "app/doc/Html.hpp"
 #include "app/nodes/nestable/For.hpp"
 #include "app/nodes/nestable/Show.hpp"
+#include "app/nodes/nestable/Match.hpp"
 #include "support/DocumentExportCases.hpp"
 #include "app/doc/Render.hpp"
 #include "platform/null/context/NullAttributedTextContext.hpp"
@@ -308,6 +309,99 @@ void testDocumentHtmlContainers()
 {
   const Exit e = {true};
   containers(e);
+}
+
+namespace
+{
+  void expectSlides(Node *root, const char *expected)
+  {
+    std::string out = "prefix";
+    LOKA_VERIFY(doc::WriteHtmlSlides(root, out) == (expected != 0));
+    LOKA_VERIFY(out == std::string("prefix") + (expected ? expected : ""));
+  }
+
+  template <class D> void slideGolden(const D &definition, const char *expected)
+  {
+    Fixture<D> mounted(definition, false);
+    expectSlides(mounted.node(), expected);
+  }
+} // namespace
+
+void testDocumentHtmlSlidesBlocks()
+{
+  slideGolden(doc::Heading(1, "A"), "<section>\n<h1>A</h1>\n</section>\n");
+  slideGolden(doc::Paragraph(" "), "<section>\n<p> </p>\n</section>\n");
+  slideGolden(Column() << doc::Paragraph("a") << (Box() << (Column() << doc::Rule())) << doc::Paragraph("b"),
+              "<section>\n<p>a</p>\n</section>\n<section>\n<p>b</p>\n</section>\n");
+  slideGolden(doc::Quote() << doc::Rule(), "<section>\n<blockquote>\n<hr>\n</blockquote>\n</section>\n");
+}
+
+void testDocumentHtmlSlidesLeadingRule()
+{
+  slideGolden(Column() << doc::Rule() << doc::Paragraph("after"), 0);
+}
+
+void testDocumentHtmlSlidesTrailingRule()
+{
+  slideGolden(Column() << doc::Paragraph("before") << doc::Rule(), 0);
+}
+
+void testDocumentHtmlSlidesConsecutiveRules()
+{
+  slideGolden(Column() << doc::Paragraph("before") << doc::Rule() << doc::Rule() << doc::Paragraph("after"), 0);
+}
+
+void testDocumentHtmlSlidesEmpty()
+{
+  expectSlides(0, 0);
+  slideGolden(Column(), 0);
+  slideGolden(Column() << doc::Paragraph("") << doc::Quote() << doc::List(), 0);
+}
+
+void testDocumentHtmlSlidesTableRule()
+{
+  Column page;
+  page << (doc::Table() | doc::Row | "header") << doc::Paragraph("after table");
+  doc::RuleDefinition rule = doc::Rule();
+  page.childrenHead()->asNestableDefinition()->addChild(&rule);
+  slideGolden(page, 0);
+}
+
+void testDocumentHtmlSlidesContainerBytes()
+{
+  const doc::List list = doc::List() << doc::Item("a");
+  const Column table = Column() << (doc::Table() | doc::Row | "h" | doc::Row | "c");
+  const doc::List nested = doc::List() << (doc::Item("head") << (doc::NumberedList() << doc::Item("child")));
+  Fixture<doc::List> first(list), last(nested);
+  Fixture<Column> middle(table);
+  std::string expected = "<section>\n";
+  LOKA_VERIFY(doc::WriteHtml(first.node(), expected));
+  expected += "</section>\n<section>\n";
+  LOKA_VERIFY(doc::WriteHtml(middle.node(), expected));
+  expected += "</section>\n<section>\n";
+  LOKA_VERIFY(doc::WriteHtml(last.node(), expected));
+  expected += "</section>\n";
+  slideGolden(Column() << list << doc::Rule() << table << doc::Rule() << nested, expected.c_str());
+}
+
+void testDocumentHtmlSlidesSeats()
+{
+  const char *two = "<section>\n<p>a</p>\n</section>\n<section>\n<p>b</p>\n</section>\n";
+  MutableState<bool> shown(true);
+  Fixture<Column> page(Column() << doc::Paragraph("a") << (Show(shown) << doc::Rule()) << doc::Paragraph("b"), false);
+  expectSlides(page.node(), two);
+  shown.set(false);
+  settle(page.scene);
+  expectSlides(page.node(), "<section>\n<p>a</p>\n<p>b</p>\n</section>\n");
+
+  MutableState<int> choice(1);
+  slideGolden(Column() << doc::Paragraph("a") << Match(choice).arm(1, doc::Rule()).otherwise(doc::Paragraph("c"))
+                       << doc::Paragraph("b"),
+              two);
+  const doc::RuleProps rules[] = {doc::RuleProps(), doc::RuleProps()};
+  slideGolden(Column() << doc::Paragraph("a") << (Box() << For(32, rules, ComponentItemFactory<doc::RuleProps>()))
+                       << doc::Paragraph("b"),
+              0);
 }
 
 void testDocumentContainerNative()
