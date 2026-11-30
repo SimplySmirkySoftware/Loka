@@ -8,16 +8,17 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
-from xml.etree.ElementTree import TreeBuilder
+from xml.etree.ElementTree import TreeBuilder, tostring
 
 
 REPO = "https://github.com/SimplySmirkySoftware/Loka"
 PAGES = {
     "index.html": ("Loka", "Loka", [
-        "start.html", REPO + "/blob/main/README.md#supported-target-environments",
+        "start.html", "tour.html", REPO + "/blob/main/README.md#supported-target-environments",
         REPO + "/blob/main/docs/ProgrammingGuide.en.md", REPO, REPO + "/releases"]),
     "start.html": ("Get started with Loka", "Get started", [
         REPO + "/blob/main/docs/environments.md", "index.html"]),
+    "tour.html": ("Loka in five slides", "Loka", ["start.html", "index.html", REPO]),
 }
 COMMANDS = ["cmake --preset testing", "cmake --build --preset testing", "ctest --preset testing"]
 
@@ -81,9 +82,33 @@ def target_environments(root):
     ]
 
 
+def tour_slides(root, home):
+    assert root.tag == "html" and root.get("lang") == "en" and root.get("class") == "deck"
+    main = root.find("body/main")
+    assert main is not None
+    assert [child.tag for child in main] == ["section"] * 5
+    assert [[child.tag for child in slide] for slide in main] == [
+        ["h1", "p", "p"], ["h2", "ul"], ["h2", "p", "pre"], ["h2", "table"], ["h2", "p", "ul"],
+    ]
+    assert [item.text for item in main[1].findall("ul/li")] == [
+        "One declarative model is shared across platforms.",
+        "Application logic stays in portable C++98 code.",
+        "Each native UI target maps that structure onto native windowing and drawing APIs.",
+    ]
+    items = main[4].findall("ul/li")
+    assert [[child.tag for child in item] for item in items] == [["a"]] * 3
+    assert [(item[0].text, item[0].get("href")) for item in items] == list(zip(
+        ["Get started", "Home", "Source on GitHub"], PAGES["tour.html"][2]))
+
+    assert main[2].find("pre/code") is not None
+    for slide, tag in [(main[2], "pre"), (main[3], "table")]:
+        assert tostring(slide.find(tag)) == tostring(home.find("body/main/" + tag)), tag
+
+
 def pages(directory):
+    roots = {name: page_tree((directory / name).read_text(encoding="utf-8")) for name in PAGES}
     for name, (title, heading, destinations) in PAGES.items():
-        root = page_tree((directory / name).read_text(encoding="utf-8"))
+        root = roots[name]
         assert [node.text for node in root.findall("head/title")] == [title]
         assert [node.text for node in root.iter("h1")] == [heading]
         assert [n.get("href") for n in root.findall('head/link[@rel="stylesheet"]')] == ["site.css"]
@@ -91,6 +116,10 @@ def pages(directory):
         assert len(blocks) == 1
         code = "".join(blocks[0].itertext())
         assert code.strip()
+        if name == "tour.html":
+            tour_slides(root, roots["index.html"])
+        else:
+            assert "deck" not in root.get("class", "").split()
         if name == "start.html":
             assert code.splitlines() == COMMANDS
             assert [n.text for n in root.findall(".//p/code")] == ["example"]
@@ -162,7 +191,8 @@ def parse(directory):
     for name in PAGES:
         root = html5lib.HTMLParser(strict=True, namespaceHTMLElements=False).parse(
             (directory / name).read_text(encoding="utf-8"))
-        assert root.findtext("body/main/h1") == PAGES[name][1]
+        path = "body/main/section[1]/h1" if name == "tour.html" else "body/main/h1"
+        assert root.findtext(path) == PAGES[name][1]
     return 0
 
 

@@ -2,12 +2,11 @@
 #define LOKA_SITE_HOME_HPP
 
 #include "Links.hpp"
-#include "app/doc/CodeBlock.hpp"
+#include "Shared.hpp"
 #include "app/doc/Heading.hpp"
 #include "app/doc/Inline.hpp"
 #include "app/doc/List.hpp"
 #include "app/doc/Paragraph.hpp"
-#include "app/doc/Table.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
 
 namespace loka_site
@@ -36,25 +35,9 @@ namespace loka_site
           << doc::Paragraph(
                  "The cast of concepts is small: Node, Boundary, State, Props and Flow are reused for UI, events and "
                  "asynchronous work. Ownership and cleanup stay visible in the code.")
-          << doc::CodeBlock("return F()\n"
-                            "       << Text(\"BMI Calculator\")\n"
-                            "       << Text(\"Height (cm)\")\n"
-                            "       << EditText(heightInput)\n"
-                            "       << Text(\"Weight (kg)\")\n"
-                            "       << EditText(weightInput)\n"
-                            "       << Text(bmiResult);")
-          << doc::Heading(2, "Target environments")
-          << (doc::Table() | doc::Row | "Platform" | "Status" | "Details"
-
-              | doc::Row | "Classic Mac OS / Toolbox" | "active"
-              | "Retro68 targets System 7 or later on 68k and PowerPC."
-
-              | doc::Row | "macOS / Cocoa" | "active" | "Targets Mac OS X 10.4 Tiger or newer. On PowerPC, G3 or newer."
-
-              | doc::Row | "Modern Windows" | "active" | "Native Win32 UI"
-
-              | doc::Row | "Linux / WSL" | "headless" | "Headless tests for core and the Flow DSL.")
+          << bmiSample() << doc::Heading(2, "Target environments") << targetEnvironments()
           << (doc::List() << doc::Item(doc::Link("Get started", "start.html"))
+                          << doc::Item(doc::Link("Tour in five slides", "tour.html"))
                           << doc::Item(doc::Link("Supported environments",
                                                  LOKA_SITE_REPOSITORY
                                                  "/blob/main/README.md#supported-target-environments"))
