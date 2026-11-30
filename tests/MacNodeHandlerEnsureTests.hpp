@@ -91,6 +91,7 @@ void testMacOrdinaryRowStillSharesWidth();
 
 void testMacContainerGapLeafExits();
 void testMacContainerGapColumnAndPassThrough();
+void testMacLiveImageColumnAspectRelayout();
 void testMacContainerGapNoSeats();
 void testMacContainerGapBox();
 void testMacContainerGapRow();

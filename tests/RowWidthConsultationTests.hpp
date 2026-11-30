@@ -49,6 +49,9 @@ void testRowEllipsisShrinkIntegerRule();
 void testRowEllipsisShrinkClassificationAndSaturation();
 void testContentOverflowShrunkFramesAndNestedSeats();
 
+void testLiveImageIntrinsicRowMovesSibling();
+void testLiveImageFixedHeightRowMovesSibling();
+void testLiveImageFixedSeatRelayout();
 void testMountedNullToolbarShrinksInsideFixedBoxes();
 
 void testRowEllipsisCurrentArmsAndComponent();
