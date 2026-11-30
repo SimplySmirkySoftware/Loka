@@ -9,10 +9,11 @@ namespace loka
   {
     /** Typed AppKit frame write; callers must project layout before entry.
         It marks nothing for display, and Tiger's AppKit does not mark the vacated
-        rect either (measured, #1889). Where MacTextLayerCapable() is false, the
-        only repair of the old position is MacScenePlatformController::repaintAfterPlacement
-        at the end of the layout pass. Rail placement writes frames only inside that
-        pass; a frame write outside it must mark the old and the new rects itself. */
+        rect either (measured, #1889). ZStack and ClipBox mark the old rect on the
+        superview themselves; every other caller relies, where MacTextLayerCapable()
+        is false, on MacScenePlatformController::repaintAfterPlacement at the end of
+        the layout pass. Rail placement writes frames only inside that pass; a frame
+        write outside it must mark the old and the new rects itself. */
     inline void SetMacFrame(NSView *view, const MacRect &frame)
     {
       [view setFrame:frame.r];
