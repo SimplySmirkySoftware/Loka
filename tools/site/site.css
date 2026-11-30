@@ -96,25 +96,23 @@ html.deck main > section img {
   html.deck main > section {
     min-height: 100vh;
     min-height: 100dvh;
-    padding: 8vh 8vw;
+    padding: 6vh 8vw;
     display: flex;
     flex-direction: column;
     justify-content: center;
     scroll-snap-align: start;
+    overflow-x: auto;
     font-size: 1.1rem;
-    font-size: clamp(1.1rem, 2.2vw, 2rem);
+    font-size: clamp(1.1rem, min(2vw, 3.2vh), 2rem);
   }
   html.deck main > section pre {
     min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
   }
-  html.deck main > section table {
-    table-layout: fixed;
-  }
   html.deck main > section th,
   html.deck main > section td {
-    padding-inline: 0.15em;
+    overflow-wrap: break-word;
   }
 }
 @media print {
