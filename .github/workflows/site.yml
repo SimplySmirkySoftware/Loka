@@ -34,7 +34,7 @@ jobs:
           from pathlib import Path
 
           site = Path("_site")
-          expected = {"index.html", "site.css", "start.html"}
+          expected = {"index.html", "site.css", "start.html", "tour.html"}
           actual = {entry.name for entry in site.iterdir()}
           if actual != expected:
               raise SystemExit(f"_site: missing {sorted(expected - actual)}, unexpected {sorted(actual - expected)}")
