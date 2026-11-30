@@ -275,6 +275,48 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       ${PROJECT_SOURCE_DIR}/tests/scripts/DocumentImageParseBack.py $<TARGET_FILE:DocumentPage>)
     set_tests_properties(testDocumentImageParseBack PROPERTIES SKIP_RETURN_CODE 77)
 
+    if(NOT CMAKE_CROSSCOMPILING)
+      set(docgen_tests ${PROJECT_SOURCE_DIR}/tests/docgen)
+      set(docgen_guide ${PROJECT_SOURCE_DIR}/example/DocumentPage)
+      set(docgen_output ${CMAKE_CURRENT_BINARY_DIR}/docgen)
+      file(MAKE_DIRECTORY ${docgen_output})
+
+      add_executable(LokaDocGen tools/docgen/main.cpp)
+      add_executable(DocGenLimitedWrite ${docgen_tests}/LimitedWrite.cpp)
+      add_executable(DocGenFieldGuideRender ${docgen_tests}/Render.cpp)
+      target_include_directories(DocGenFieldGuideRender PRIVATE ${docgen_guide})
+      target_compile_definitions(DocGenFieldGuideRender PRIVATE
+        DOCGEN_HEADER="FieldGuide.generated.hpp" DOCGEN_PAGE=FieldGuidePage)
+
+      add_custom_command(OUTPUT ${docgen_output}/Literal.generated.hpp
+        COMMAND LokaDocGen ${docgen_tests}/Literal.md ${docgen_output}/Literal.generated.hpp FIELDGUIDEPAGE
+        DEPENDS LokaDocGen ${docgen_tests}/Literal.md VERBATIM)
+      add_executable(DocGenLiteralRender ${docgen_tests}/Render.cpp ${docgen_output}/Literal.generated.hpp)
+      target_include_directories(DocGenLiteralRender PRIVATE ${docgen_output} ${docgen_guide})
+      target_compile_definitions(DocGenLiteralRender PRIVATE
+        DOCGEN_HEADER="LiteralFixture.hpp" DOCGEN_PAGE=FIELDGUIDEPAGE)
+      target_compile_options(DocGenLiteralRender PRIVATE -trigraphs)
+      foreach(target DocGenFieldGuideRender DocGenLiteralRender)
+        target_link_libraries(${target} PRIVATE LokaCommonShippingCompileTest)
+      endforeach()
+      foreach(target LokaDocGen DocGenLimitedWrite DocGenFieldGuideRender DocGenLiteralRender)
+        set_target_properties(${target} PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)
+        target_compile_options(${target} PRIVATE -fno-exceptions)
+        loka_enable_warnings(${target})
+      endforeach()
+
+      foreach(case Freshness Markdown Html Literal)
+        add_test(NAME testDocGen${case} COMMAND ${CMAKE_COMMAND}
+          -DCASE=${case} -DGEN=$<TARGET_FILE:LokaDocGen> -DGUIDE=${docgen_guide}
+          -DRENDER=$<TARGET_FILE:DocGenFieldGuideRender> -DLITERAL_RENDER=$<TARGET_FILE:DocGenLiteralRender>
+          -DWORK=${docgen_output}/${case} -P ${docgen_tests}/Compare.cmake)
+      endforeach()
+      foreach(case Refusals AtomicWrite)
+        add_test(NAME testDocGen${case} COMMAND ${CMAKE_COMMAND} -DGEN=$<TARGET_FILE:LokaDocGen>
+          -DLIMIT=$<TARGET_FILE:DocGenLimitedWrite> -DWORK=${docgen_output}/${case} -P ${docgen_tests}/${case}.cmake)
+      endforeach()
+    endif()
+
     add_executable(DocumentSite example/DocumentSite/main.cpp)
     add_executable(DocumentSiteFixture tests/DocumentSiteFixture.cpp)
     add_executable(LokaSite site/main.cpp)
