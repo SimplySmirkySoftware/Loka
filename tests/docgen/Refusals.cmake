@@ -76,6 +76,7 @@ refuse(Depth17 2 "${quotes}- head\n${quotes}  - child\n")
 
 refuse(LowercaseClass 1 "valid\n" lowerCase)
 refuse(InjectedClass 1 "valid\n" "Page{}")
+refuse(MacroClass 1 "valid\n" EOF)
 
 # These accepted neighbors distinguish the exact limits from a blanket refusal.
 function(accept name bytes)

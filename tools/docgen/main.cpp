@@ -1,18 +1,23 @@
 #include "CppWriter.hpp"
 #include <cstdlib>
 #include <cstring>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace
 {
+  /** A lowercase letter keeps the name clear of the all-capital macros of the included headers (EOF, NULL). */
   bool className(const char *name)
   {
     if (*name < 'A' || *name > 'Z')
       return false;
+    bool lower = false;
     for (++name; *name; ++name)
-      if (!(*name >= 'a' && *name <= 'z') && !(*name >= 'A' && *name <= 'Z') && !(*name >= '0' && *name <= '9'))
+      if (*name >= 'a' && *name <= 'z')
+        lower = true;
+      else if (!(*name >= 'A' && *name <= 'Z') && !(*name >= '0' && *name <= '9'))
         return false;
-    return true;
+    return lower;
   }
 
   bool readFile(const char *path, std::string &bytes)
@@ -38,6 +43,11 @@ namespace
     const int fd = mkstemp(&temporary[0]);
     if (fd < 0)
       return false;
+    // mkstemp creates 0600: keep the replaced header's mode, or the umask default for a new one.
+    struct stat previous;
+    const mode_t mask = umask(0);
+    umask(mask);
+    fchmod(fd, stat(path, &previous) == 0 ? (previous.st_mode & 0777) : (0666 & ~mask));
     FILE *file = fdopen(fd, "wb");
     if (file)
     {
@@ -61,7 +71,7 @@ int main(int argc, char **argv)
   }
   if (!className(argv[3]))
   {
-    std::fprintf(stderr, "%s:1: expected a class name matching [A-Z][A-Za-z0-9]*\n", argv[1]);
+    std::fprintf(stderr, "%s:1: expected a class name matching [A-Z][A-Za-z0-9]* with a lowercase letter\n", argv[1]);
     return 1;
   }
   std::string bytes;

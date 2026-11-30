@@ -289,12 +289,12 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
         DOCGEN_HEADER="FieldGuide.generated.hpp" DOCGEN_PAGE=FieldGuidePage)
 
       add_custom_command(OUTPUT ${docgen_output}/Literal.generated.hpp
-        COMMAND LokaDocGen ${docgen_tests}/Literal.md ${docgen_output}/Literal.generated.hpp FIELDGUIDEPAGE
+        COMMAND LokaDocGen ${docgen_tests}/Literal.md ${docgen_output}/Literal.generated.hpp LiteralPage
         DEPENDS LokaDocGen ${docgen_tests}/Literal.md VERBATIM)
       add_executable(DocGenLiteralRender ${docgen_tests}/Render.cpp ${docgen_output}/Literal.generated.hpp)
       target_include_directories(DocGenLiteralRender PRIVATE ${docgen_output} ${docgen_guide})
       target_compile_definitions(DocGenLiteralRender PRIVATE
-        DOCGEN_HEADER="LiteralFixture.hpp" DOCGEN_PAGE=FIELDGUIDEPAGE)
+        DOCGEN_HEADER="LiteralFixture.hpp" DOCGEN_PAGE=LiteralPage)
       target_compile_options(DocGenLiteralRender PRIVATE -trigraphs)
       foreach(target DocGenFieldGuideRender DocGenLiteralRender)
         target_link_libraries(${target} PRIVATE LokaCommonShippingCompileTest)
