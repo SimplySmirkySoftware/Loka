@@ -992,7 +992,7 @@ void testMacTextEditorPageGeometryFollowsReconciliation()
   LOKA_VERIFY(Access::visibleLines(*f.context, visible) && visible > 2);
   const LineCursor after = f.cursor.state()->get();
   LOKA_VERIFY(after.line == other.at(static_cast<unsigned short>(1 + visible - 1)).id);
-  // Two stale rows page by one row of overlap less, from row 1 to row 2.
+  // A stale two-row viewport steps one row (two less the overlap), from row 1 to row 2.
   LOKA_VERIFY(after != LineCursor(other.at(2).id, 0));
 }
 
