@@ -32,6 +32,14 @@ void testDocumentImageRender();
 void testDocumentImageRetainedSize();
 void testDocumentMarkdownContainers();
 void testDocumentHtmlContainers();
+void testDocumentHtmlSlidesBlocks();
+void testDocumentHtmlSlidesLeadingRule();
+void testDocumentHtmlSlidesTrailingRule();
+void testDocumentHtmlSlidesConsecutiveRules();
+void testDocumentHtmlSlidesEmpty();
+void testDocumentHtmlSlidesTableRule();
+void testDocumentHtmlSlidesContainerBytes();
+void testDocumentHtmlSlidesSeats();
 void testDocumentContainerNative();
 int documentContainerCases(unsigned seed, unsigned count);
 #endif

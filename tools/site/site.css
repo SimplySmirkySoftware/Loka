@@ -74,3 +74,61 @@ th:last-child, td:last-child {
   pre { background: #253330; }
   th, td { border-bottom-color: #70847e; }
 }
+
+html.deck main {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+html.deck main > section {
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+html.deck main > section img {
+  max-width: 100%;
+  height: auto;
+}
+
+@media screen {
+  html.deck {
+    scroll-snap-type: y mandatory;
+  }
+  html.deck main > section {
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 8vh 8vw;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    scroll-snap-align: start;
+    font-size: 1.1rem;
+    font-size: clamp(1.1rem, 2.2vw, 2rem);
+  }
+  html.deck main > section pre {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  html.deck main > section table {
+    table-layout: fixed;
+  }
+  html.deck main > section th,
+  html.deck main > section td {
+    padding-inline: 0.15em;
+  }
+}
+@media print {
+  html.deck main > section {
+    display: block;
+    padding: 0;
+    font-size: 12pt;
+  }
+  html.deck main > section + section {
+    page-break-before: always;
+    break-before: page;
+  }
+  html.deck main > section pre {
+    white-space: pre-wrap;
+    overflow: visible;
+  }
+}
