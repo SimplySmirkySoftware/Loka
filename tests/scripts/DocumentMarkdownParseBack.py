@@ -15,6 +15,8 @@ def projection(parser, source):
             continue
         if token.type == "inline":
             stack[-1][1].extend(inline_glyphs(token))
+        elif token.type == "hr" and token.nesting == 0:
+            stack[-1][1].append(("hr", []))
         elif token.type == "fence" and not token.info:
             stack[-1][1].append(("pre", plain_glyphs(token.content)))
         elif token.nesting == 1:
@@ -81,7 +83,7 @@ def expected_glyphs(glyphs):
 
 
 def markdown_parser(markdown_it):
-    parser = markdown_it.MarkdownIt("commonmark")
+    parser = markdown_it.MarkdownIt("commonmark").enable("table")
     parser.validateLink = lambda url: True
     parser.normalizeLink = parser.normalizeLinkText = lambda url: url
     return parser
@@ -117,7 +119,14 @@ def authored_forest(nodes, markdown):
                         else authored_list(tag, value, markdown))
             if children:
                 forest.append((tag, children))
-        elif value or tag in ("h2", "pre"):
+        elif tag == "table":
+            rows = [("tr", [("th" if index == 0 else "td", plain_glyphs(cell)) for cell in row])
+                    for index, row in enumerate(value)]
+            groups = [("thead", rows[:1])]
+            if rows[1:]:
+                groups.append(("tbody", rows[1:]))
+            forest.append(("table", groups))
+        elif value or tag in ("h2", "pre", "hr"):
             if tag == "h2":
                 value = value.replace("\n", " ")
             if tag == "pre":

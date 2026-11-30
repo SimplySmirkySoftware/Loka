@@ -2387,6 +2387,29 @@ Column()
   << doc::CodeBlock("Column() << Text(\"hello\")");
 ```
 
+Include `app/doc/Rule.hpp` to use `doc::Rule()` for a change of topic. Place
+it at the document root or inside a `doc::Quote()`. A `Box` or `Column` can
+wrap it in either place. Both exports refuse a rule inside a list or list
+item. Markdown writes `***` on its own line, and HTML writes `<hr>`. On screen
+the break appears as a centered, unwrapped `* * *`.
+
+Include `app/doc/Table.hpp` for a table at the document root or in a quote.
+A `Box` or `Column` may wrap it in either place. Put parentheses around the
+whole table when placing it in a parent. The first row is the header and sets
+the width, from one to eight columns. Give each later row that many single-line
+cells. Use `""` for an empty cell. Cells can include links, inline code, and
+styled text.
+
+```cpp
+Column() << (doc::Table()
+    | doc::Row | "Platform" | "Toolchain"
+    | doc::Row | "System 7" | "Retro68");
+```
+
+The Markdown export uses CommonMark plus GFM tables. It writes a pipe table
+with a delimiter line below the header. HTML writes a table with a header
+and includes a table body when there are data rows.
+
 Include `app/doc/Image.hpp` to write an image block. For example,
 `doc::Image("map.png", "Trail map")` writes `![Trail map](<map.png>)` in
 Markdown and `<p><img src="map.png" alt="Trail map"></p>` in HTML. On screen

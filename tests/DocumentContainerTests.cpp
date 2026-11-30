@@ -1,5 +1,8 @@
 #include "DocumentContainerTests.hpp"
+#include "DocumentTableTests.hpp"
+#include "support/LokaAllocFailure.hpp"
 #include "CardTests.hpp"
+#include "app/doc/Rule.hpp"
 #include "app/doc/Inline.hpp"
 #include "platform/null/context/NullTextContext.hpp"
 #include "app/doc/Markdown.hpp"
@@ -73,6 +76,18 @@ namespace
     {
       return this->event('s');
     }
+    bool enter(const doc::TableProps &)
+    {
+      return this->event('T');
+    }
+    bool read(const doc::RowProps &)
+    {
+      return this->event('r');
+    }
+    bool leave(const doc::TableProps &)
+    {
+      return this->event('t');
+    }
     virtual bool read(const doc::ParagraphProps &)
     {
       return this->event('p');
@@ -84,6 +99,10 @@ namespace
     virtual bool read(const doc::CodeBlockProps &)
     {
       return this->event('c');
+    }
+    virtual bool read(const doc::RuleProps &)
+    {
+      return this->event('R');
     }
     virtual bool read(const doc::ImageProps &)
     {
@@ -272,10 +291,11 @@ void testDocumentMarkdownContainers()
 {
   const Exit e = {false};
   containers(e);
-  Fixture<doc::Quote> f(doc::Quote() << doc::Image("map", "")
+  Fixture<doc::Quote> f(doc::Quote() << doc::Rule() << doc::Image("map", "")
                                      << (doc::List() << doc::Item("first") << doc::Item("second"))
-                                     << (doc::NumberedList() << (doc::Item("") << doc::List())));
-  const std::string complete = "QILiilNSoLlsnq";
+                                     << (doc::NumberedList() << (doc::Item("") << doc::List()))
+                                     << (doc::Table() | doc::Row | "h" | doc::Row | "b"));
+  const std::string complete = "QRILiilNSoLlsnTrrtq";
   for (size_t stop = 1; stop <= complete.size() + 1; ++stop)
   {
     RefusingReader reader(stop);
@@ -913,6 +933,352 @@ void testDocumentNestedListScreen()
   checkNestedScreen<doc::NumberedList>(28);
 }
 
+namespace
+{
+  using doc::table_detail::Stage;
+  const char headerMd[] = "| H |\n| --- |\n";
+  const char headerHtml[] = "<table>\n<thead>\n<tr><th>H</th></tr>\n</thead>\n</table>\n";
+
+  template <class D> void tableAfter(const D &sibling, const char *md, const char *ht)
+  {
+    bothExits(Column() << sibling << (doc::Table() | doc::Row | "H"),
+              (std::string(md) + "\n" + headerMd).c_str(),
+              (std::string(ht) + headerHtml).c_str());
+  }
+} // namespace
+void testDocumentTableBlocks()
+{
+  Stage<0, 1> h = (doc::Table() | doc::Row | "H").tag(17);
+  const char *empty = 0;
+  bothExits(Column() << (doc::Table() | doc::Row | empty),
+            "|  |\n| --- |\n",
+            "<table>\n<thead>\n<tr><th></th></tr>\n</thead>\n</table>\n");
+  bothExits(Column() << h, headerMd, headerHtml);
+  bothExits(Column() << h << doc::Paragraph("after"),
+            (std::string(headerMd) + "\nafter\n").c_str(),
+            (std::string(headerHtml) + "<p>after</p>\n").c_str());
+  bothExits(Column() << doc::Paragraph("before") << h << doc::Paragraph("after"),
+            (std::string("before\n\n") + headerMd + "\nafter\n").c_str(),
+            (std::string("<p>before</p>\n") + headerHtml + "<p>after</p>\n").c_str());
+  bothExits(
+      doc::Quote() << (Box() << (Column() << h)) << (doc::Quote() << h),
+      "> | H |\n> | --- |\n>\n> > | H |\n> > | --- |\n",
+      (std::string("<blockquote>\n") + headerHtml + "<blockquote>\n" + headerHtml + "</blockquote>\n</blockquote>\n")
+          .c_str());
+  doc::Quote deep = doc::Quote() << h;
+  std::string prefix = "> ", before = "<blockquote>\n", after = "</blockquote>\n";
+  for (unsigned level = 1; level < 16; ++level)
+  {
+    deep = doc::Quote() << deep;
+    prefix += "> ";
+    before += "<blockquote>\n";
+    after += "</blockquote>\n";
+  }
+  bothExits(deep, (prefix + "| H |\n" + prefix + "| --- |\n").c_str(), (before + headerHtml + after).c_str());
+  tableAfter(Column() << h, headerMd, headerHtml);
+  tableAfter(doc::Heading(2, "h"), "## h\n", "<h2>h</h2>\n");
+  tableAfter(doc::CodeBlock("c"), "```\nc\n```\n", "<pre><code>c\n</code></pre>\n");
+  tableAfter(doc::Rule(), "***\n", "<hr>\n");
+  tableAfter(doc::Image("m", "a"), "![a](<m>)\n", "<p><img src=\"m\" alt=\"a\"></p>\n");
+  tableAfter(doc::Image("m", "a", doc::ImageSize(1, 2)),
+             "<img src=\"m\" alt=\"a\" width=\"1\" height=\"2\">\n",
+             "<p><img src=\"m\" alt=\"a\" width=\"1\" height=\"2\"></p>\n");
+  tableAfter(doc::List() << doc::Item("a"), "- a\n", "<ul>\n<li>a</li>\n</ul>\n");
+  tableAfter(doc::NumberedList() << doc::Item("a"), "1. a\n", "<ol>\n<li>a</li>\n</ol>\n");
+  tableAfter(doc::Quote() << doc::Paragraph("q"), "> q\n", "<blockquote>\n<p>q</p>\n</blockquote>\n");
+  bothExits(
+      Column() << (doc::Table() | doc::Row | "a|b" | doc::Link("x|y", "u|v") | doc::Code("c|d") | " e " | " " | "" | "g"
+                   | "h" | doc::Row | "" | "2" | "3" | "4" | "5" | "6" | "7" | "8"),
+      "| a\\|b | [x\\|y](<u\\|v>) | `c\\|d` | &#32;e&#32; | &#32; |  | g | h |\n"
+      "| --- | --- | --- | --- | --- | --- | --- | --- |\n|  | 2 | 3 | 4 | 5 | 6 | 7 | 8 |\n",
+      "<table>\n<thead>\n<tr><th>a|b</th><th><a href=\"u|v\">x|y</a></th><th><code>c|d</code></th>"
+      "<th> e </th><th> </th><th></th><th>g</th><th>h</th></tr>\n</thead>\n<tbody>\n"
+      "<tr><td></td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td><td>8</td></tr>\n</tbody>\n</table>\n");
+}
+void testDocumentTableParagraphs()
+{
+  const char *last[] = {"| --- |", ":-"};
+  for (unsigned i = 0; i < 2; ++i)
+  {
+    std::string body = std::string("| H\n") + last[i];
+    std::string md = std::string("| H\\\n\\") + last[i] + "\n";
+    std::string ht = std::string("| H<br>") + last[i];
+    bothExits(doc::Paragraph(body.c_str()), md.c_str(), ("<p>" + ht + "</p>\n").c_str());
+    bothExits(doc::List() << doc::Item(body.c_str()),
+              ("- | H\\\n  \\" + std::string(last[i]) + "\n").c_str(),
+              ("<ul>\n<li>" + ht + "</li>\n</ul>\n").c_str());
+    bothExits(doc::Quote() << doc::Paragraph(body.c_str()),
+              ("> | H\\\n> \\" + std::string(last[i]) + "\n").c_str(),
+              ("<blockquote>\n<p>" + ht + "</p>\n</blockquote>\n").c_str());
+  }
+  bothExits(doc::Paragraph("H\n:-"), "H\\\n:-\n", "<p>H<br>:-</p>\n");
+}
+void testDocumentTablePlacement()
+{
+  namespace hooks = doc::table_detail::testing;
+  hooks::observeClones(0);
+  Stage<0, 1> h = (doc::Table() | doc::Row | "H").tag(7);
+  LOKA_VERIFY(hooks::rowClones() == 0 && hooks::storeClones() == 0);
+  Stage<1, 1> body = h | doc::Row | "A";
+  LOKA_VERIFY(hooks::rowClones() == 1 && hooks::storeClones() == 0);
+  Column c;
+  c << body;
+  LOKA_VERIFY(c.childrenHead()->nodeTag() == 7);
+  LOKA_VERIFY(hooks::rowClones() == 4 && hooks::storeClones() == 1);
+  c << body;
+  LOKA_VERIFY(hooks::rowClones() == 6 && hooks::storeClones() == 2);
+  c << (body | doc::Row | "B");
+  LOKA_VERIFY(c.childrenCount() == 3 && c.childrenHead()->asNestableDefinition()->childrenCount() == 2);
+  LOKA_VERIFY(c.childrenHead()->nextInComposition->asNestableDefinition()->childrenCount() == 2);
+  LOKA_VERIFY(c.childrenHead()->nextInComposition->nextInComposition->asNestableDefinition()->childrenCount() == 3);
+  Stage<0, 1> header = doc::Table() | doc::Row | "H";
+  c << header;
+  c << (header | "wider");
+  c << header;
+  LOKA_VERIFY(c.childrenCount() == 4);
+  Stage<0, 1> stale = doc::Table() | doc::Row | "H";
+  Stage<0, 2> wider = stale | "second";
+  c << stale << wider;
+  LOKA_VERIFY(c.childrenCount() == 4);
+  stale = doc::Table() | doc::Row | "H";
+  wider = stale | "second";
+  stale.tag(42);
+  c << wider;
+  LOKA_VERIFY(c.childrenCount() == 4);
+}
+void testDocumentTableFailure()
+{
+  namespace hooks = doc::table_detail::testing;
+  using namespace loka::core::testing;
+  const String saved("cell");
+  for (int fail = 1; fail <= 6; ++fail)
+  {
+    failLokaAllocRaw("AttributedString", "Segments", 0);
+    {
+      Column c;
+      c << doc::Paragraph("keep");
+      doc::Quote q;
+      q << doc::Paragraph("keep");
+      const Stage<0, 0> start = doc::Table() | doc::Row;
+      failLokaAllocRaw("AttributedString", "Segments", fail);
+      Stage<2, 2> full = start | saved | saved | doc::Row | saved | saved | doc::Row | saved | saved;
+      c << full;
+      q << (start | saved | saved);
+      LOKA_VERIFY(c.childrenCount() == 1
+                  && q.childrenHead()->nextInComposition->asNestableDefinition()->childrenCount() == 1);
+    }
+    LOKA_VERIFY(lokaAllocRawLive() == 0);
+    allowLokaAllocRaw();
+  }
+  for (unsigned fail = 1; fail <= 6; ++fail)
+  {
+    for (unsigned quote = 0; quote < 2; ++quote)
+    {
+      Column c;
+      doc::Quote q;
+      INestableDefinition &parent =
+          quote ? static_cast<INestableDefinition &>(q) : static_cast<INestableDefinition &>(c);
+      doc::ParagraphDefinition keep = doc::Paragraph("keep");
+      parent.addChild(&keep);
+      INestableDefinition *children = quote ? q.childrenHead()->nextInComposition->asNestableDefinition() : &c;
+      NodeDefinitionBase *old = children->childrenHead();
+      hooks::observeClones(fail);
+      Stage<0, 1> h = doc::Table() | doc::Row | "H";
+      Stage<1, 1> b = h | doc::Row | "B" | doc::Row | "C";
+      if (quote)
+        q << b;
+      else
+        c << b;
+      LOKA_VERIFY(children->childrenCount() == 1 && children->childrenHead() == old);
+      if (fail <= 3)
+      {
+        c << h;
+        q << h;
+        LOKA_VERIFY(children->childrenCount() == 1);
+      }
+      else
+      {
+        c << b;
+        LOKA_VERIFY(c.childrenCount() == (quote ? 1U : 2U));
+      }
+    }
+  }
+  hooks::observeClones(0);
+  for (unsigned fault = 0; fault < 2; ++fault)
+  {
+    failLokaAllocRaw("Managed", "ControlBlock", 0);
+    {
+      Column c;
+      c << doc::Paragraph("old");
+      doc::Quote q;
+      q << doc::Paragraph("old");
+      if (fault)
+        hooks::failDraftAllocation();
+      else
+        failLokaAllocRaw("Managed", "ControlBlock", 1);
+      Stage<0, 0> start = doc::Table() | doc::Row;
+      c << (start | "a" | doc::Row | "b") << (start | "a");
+      q << (start | "another");
+      LOKA_VERIFY(c.childrenCount() == 1
+                  && q.childrenHead()->nextInComposition->asNestableDefinition()->childrenCount() == 1);
+    }
+    LOKA_VERIFY(lokaAllocRawLive() == 0);
+    allowLokaAllocRaw();
+  }
+}
+void testDocumentTableGrammar()
+{
+  Column page;
+  page << (doc::Table() | doc::Row | "a" | doc::Row | "b");
+  NodeDefinitionBase *table = page.childrenHead();
+  doc::List list;
+  list.addChild(table);
+  bothExits(list, 0, 0);
+  doc::NumberedList numbered;
+  numbered.addChild(table);
+  bothExits(numbered, 0, 0);
+  doc::List shell = doc::List() << (doc::Item("head") << doc::CodeBlock("c"));
+  shell.childrenHead()->asNestableDefinition()->addChild(table);
+  bothExits(shell, 0, 0);
+  bothExits(Column() << *table->asNestableDefinition()->childrenHead(), 0, 0);
+  Column wide;
+  wide << (doc::Table() | doc::Row | "a" | "b" | doc::Row | "c" | "d");
+  table->asNestableDefinition()->addChild(
+      wide.childrenHead()->asNestableDefinition()->childrenHead()->nextInComposition);
+  bothExits(page, 0, 0);
+  Column block;
+  block << (doc::Table() | doc::Row | "h");
+  doc::ParagraphDefinition p = doc::Paragraph("p");
+  block.childrenHead()->asNestableDefinition()->addChild(&p);
+  bothExits(block, 0, 0);
+  bothExits(Column() << (doc::Table() | doc::Row | "h" | doc::Row | doc::Code("a\rb")), 0, 0);
+  bothExits(Column() << (doc::Table() | doc::Row | (doc::Code("a") + doc::Link("b\n", "u"))), 0, 0);
+}
+void testDocumentTableScreen()
+{
+  Column page;
+  page << (doc::Table() | doc::Row | "long words wrap across many lines"
+           | Styled("normal", TextStyle().weight(TEXT_WEIGHT_NORMAL)) | doc::Row | "" | "end");
+  Fixture<Column> f(page);
+  Node *table = f.node()->asNestable()->childrenHead();
+  LayoutState offer;
+  offer.width = 80;
+  offer.height = 0;
+  offer.lineHeight = 12;
+  f.controller.projectLayoutForTesting(table, offer);
+  const PaintQuery query = {f.controller.paintScope(), PLACEMENT_ELIGIBLE};
+  Node *head = table->asNestable()->childrenHead();
+  PaintDamage boxes[2][2];
+  const char *values[2][2] = {{"long words wrap across many lines", "normal"}, {"", "end"}};
+  for (unsigned r = 0; r < 2; ++r)
+  {
+    StackNode *row = head->asNestable()->childrenHead()->asStackNode();
+    LOKA_VERIFY(row && row->childrenCount() == 2);
+    Node *n = row->childrenHead();
+    for (unsigned c = 0; c < 2; ++c)
+    {
+      AttributedTextNode *text = n->asAttributedTextNode();
+      const AttributedString &value = text->props.text_->get();
+      LOKA_VERIFY(value.segmentCount() == 1 && value.segment(0).text.equals(String(values[r][c])));
+      if (!r)
+      {
+        TextWeight w;
+        LOKA_VERIFY(value.segment(0).style.queryWeight(w) && w == (c ? TEXT_WEIGHT_NORMAL : TEXT_WEIGHT_BOLD));
+      }
+      NullAttributedTextContext *ctx = static_cast<NullAttributedTextContext *>(text->getContext());
+      LOKA_VERIFY(ctx->measurement().reusable(40));
+      if (!r && !c)
+        LOKA_VERIFY(ctx->measurement().lineCount() > 1);
+      LOKA_VERIFY(ctx->commitPresented(value, query.scope));
+      PaintAnswer answer = ctx->queryPaintDamage(query);
+      LOKA_VERIFY(answer.kind == PAINT_ANSWER_EXACT);
+      boxes[r][c] = answer.damage;
+      n = n->nextInComposition;
+    }
+    head = head->nextInComposition;
+  }
+  LOKA_VERIFY(!head && boxes[0][0].x == boxes[1][0].x && boxes[0][1].x == boxes[1][1].x);
+  LOKA_VERIFY(boxes[0][1].x - boxes[0][0].x == 40 && boxes[1][0].y >= boxes[0][0].y + boxes[0][0].height);
+  Node *header = table->asNestable()->childrenHead();
+  Node *body = header->nextInComposition;
+  Column replacement;
+  replacement << (doc::Table() | doc::Row | "new" | "cells" | doc::Row | "updated" | "row");
+  NodeDefinitionBase *newHeader = replacement.childrenHead()->asNestableDefinition()->childrenHead();
+  LOKA_VERIFY(!newHeader->isCompatibleWithNode(body));
+  Column narrow;
+  narrow << (doc::Table() | doc::Row | "only");
+  LOKA_VERIFY(!narrow.childrenHead()->asNestableDefinition()->childrenHead()->isCompatibleWithNode(header));
+  LOKA_VERIFY(newHeader->isCompatibleWithNode(header) && newHeader->applyPropsToNode(header));
+  Node *firstSeat = header->asNestable()->childrenHead()->asNestable()->childrenHead();
+  LOKA_VERIFY(firstSeat->asAttributedTextNode()->props.text_->get().segment(0).text.equals(String("new")));
+}
+
+void testDocumentRuleBlocks()
+{
+  bothExits(doc::Rule().tag(2), "***\n", "<hr>\n");
+  bothExits(Column() << doc::Paragraph("* * *") << doc::Rule(), "\\* \\* \\*\n\n***\n", "<p>* * *</p>\n<hr>\n");
+  bothExits(Column() << doc::Rule() << doc::Paragraph("a") << doc::Rule() << doc::Paragraph("b") << doc::Rule()
+                     << doc::Rule(),
+            "***\n\na\n\n***\n\nb\n\n***\n\n***\n",
+            "<hr>\n<p>a</p>\n<hr>\n<p>b</p>\n<hr>\n<hr>\n");
+  bothExits(Column() << (doc::List() << doc::Item("x")) << doc::Rule() << (doc::NumberedList() << doc::Item("y"))
+                     << doc::Rule() << doc::CodeBlock("c") << doc::Rule() << doc::Heading(2, "h") << doc::Rule(),
+            "- x\n\n***\n\n1. y\n\n***\n\n```\nc\n```\n\n***\n\n## h\n\n***\n",
+            "<ul>\n<li>x</li>\n</ul>\n<hr>\n<ol>\n<li>y</li>\n</ol>\n<hr>\n"
+            "<pre><code>c\n</code></pre>\n<hr>\n<h2>h</h2>\n<hr>\n");
+  bothExits(
+      Column() << doc::Image("m", "a", doc::ImageSize(1, 2)) << doc::Rule() << doc::Image("m", "a") << doc::Rule(),
+      "<img src=\"m\" alt=\"a\" width=\"1\" height=\"2\">\n\n***\n\n![a](<m>)\n\n***\n",
+      "<p><img src=\"m\" alt=\"a\" width=\"1\" height=\"2\"></p>\n<hr>\n<p><img src=\"m\" alt=\"a\"></p>\n<hr>\n");
+}
+
+void testDocumentRuleQuotes()
+{
+  const Box wrapped = Box() << (Column() << doc::Rule());
+  bothExits(Column() << wrapped
+                     << (doc::Quote() << doc::Rule() << doc::Paragraph("a") << wrapped << (doc::Quote() << doc::Rule())
+                                      << doc::Rule()),
+            "***\n\n> ***\n>\n> a\n>\n> ***\n>\n> > ***\n>\n> ***\n",
+            "<hr>\n<blockquote>\n<hr>\n<p>a</p>\n<hr>\n<blockquote>\n<hr>\n</blockquote>\n<hr>\n</blockquote>\n");
+}
+
+void testDocumentRuleGrammar()
+{
+  bothExits(Column() << doc::Paragraph("before") << (doc::List() << doc::Rule()), 0, 0);
+  doc::RuleDefinition rule = doc::Rule();
+  doc::NumberedList numbered;
+  numbered << doc::Item("first");
+  static_cast<INestableDefinition &>(numbered) << rule;
+  bothExits(numbered, 0, 0);
+  doc::List list = doc::List() << (doc::Item("head") << doc::CodeBlock("c"));
+  list.childrenHead()->asNestableDefinition()->addChild(&rule);
+  bothExits(list, 0, 0);
+}
+
+void testDocumentRuleScreen()
+{
+  Fixture<doc::RuleDefinition> f(doc::Rule().tag(2));
+  Node *rule = f.node();
+  LOKA_VERIFY(rule && rule->nodeTag() == 2);
+  LOKA_VERIFY(doc::Rule().tag(3).applyPropsToNode(rule) && rule->nodeTag() == 3);
+  Node *child = rule->asNestable()->childrenHead();
+  LOKA_VERIFY(child && !child->nextInComposition);
+  TextNode *text = child->asTextNode();
+  LOKA_VERIFY(text && text->props.text_->get().equals(String("* * *")));
+  LayoutState offer;
+  offer.width = 100;
+  offer.height = 100;
+  offer.lineHeight = 12;
+  f.controller.projectLayoutForTesting(rule, offer);
+  NullTextContext *context = static_cast<NullTextContext *>(text->getContext());
+  LOKA_VERIFY(context && context->measurement().lineCount() == 1);
+  const Frame ink = loka::app::testing::NullTextMeasurementAccess::line(context->measurement(), 0);
+  LOKA_VERIFY(ink.width > 1 && ink.x > 0 && ink.x == (100 - ink.width) / 2);
+  offer.width = 5;
+  f.controller.projectLayoutForTesting(rule, offer);
+  LOKA_VERIFY(context->measurement().reusable(5) && context->measurement().lineCount() == 1 && ink.width > 5);
+}
+
 void testDocumentItemBlocksOrder()
 {
   const doc::CodeBlockDefinition code = doc::CodeBlock("c");
@@ -1099,7 +1465,8 @@ namespace
     }
     const char *body()
     {
-      const char *values[] = {"", "a", "b\nc", "- x", "1. y", "> z", "* * *", "a\n\nb", "日本語", "a & b"};
+      const char *values[] = {
+          "", "a", "b\nc", "- x", "1. y", "> z", "* * *", "a\n\nb", "日本語", "a & b", "| H\n:-", "| H\n| --- |"};
       return this->recordText(values[this->pick(static_cast<unsigned>(sizeof(values) / sizeof(*values)))]);
     }
     doc::CodeBlockDefinition code()
@@ -1159,6 +1526,44 @@ namespace
       return parent;
     }
 
+    struct TablePair
+    {
+      const char *first, *second;
+    };
+    TablePair tableRow()
+    {
+      const char *values[] = {"", " leading", "trailing ", "a|b", "  ", "x", "a\\|b"};
+      TablePair row = {values[pick(7)], values[pick(7)]};
+      authored += '[';
+      recordText(row.first);
+      authored += ',';
+      recordText(row.second);
+      authored += ']';
+      return row;
+    }
+    template <class Parent> void table(Parent &parent)
+    {
+      authored += "[\"table\",[";
+      TablePair row = tableRow();
+      const Stage<0, 2> header = doc::Table() | doc::Row | row.first | row.second;
+      const unsigned count = pick(4);
+      if (count)
+      {
+        authored += ',';
+        row = tableRow();
+        Stage<2, 2> body = header | doc::Row | row.first | row.second;
+        for (unsigned i = 1; i < count; ++i)
+        {
+          authored += ',';
+          row = tableRow();
+          body = body | doc::Row | row.first | row.second;
+        }
+        parent << body;
+      }
+      else
+        parent << header;
+      authored += "]]";
+    }
     void quoteContents(doc::Quote &quote, unsigned depth)
     {
       const unsigned count = this->pick(4);
@@ -1167,10 +1572,17 @@ namespace
       {
         if (i)
           this->authored += ',';
-        const unsigned kind = this->pick(depth < 4 ? 6 : 3);
-        if (kind == 5)
+        const unsigned kind = this->pick(depth < 4 ? 8 : 4);
+        if (kind == 3)
+        {
+          this->authored += "[\"hr\",\"\"]";
+          quote << doc::Rule();
+        }
+        else if (kind == 7)
+          table(quote);
+        else if (kind == 6)
           quote << this->list<doc::NumberedList>("ol", 1, this->pick(14));
-        else if (kind == 4)
+        else if (kind == 5)
         {
           doc::Quote child;
           this->authored += "[\"blockquote\",";
@@ -1178,7 +1590,7 @@ namespace
           this->authored += ']';
           quote << child;
         }
-        else if (kind == 3)
+        else if (kind == 4)
           quote << this->list<doc::List>("ul", 1, this->pick(4));
         else
         {
@@ -1215,6 +1627,16 @@ int documentContainerCases(unsigned seed, unsigned count)
     gen.authored += "],";
     page << quote << gen.list<doc::List>("ul", 1, gen.pick(4));
     gen.authored += ',';
+    if (gen.pick(2))
+    {
+      page << doc::Rule();
+      gen.authored += "[\"hr\",\"\"],";
+    }
+    if (gen.pick(2))
+    {
+      gen.table(page);
+      gen.authored += ',';
+    }
     page << gen.list<doc::NumberedList>("ol", 1, gen.pick(14));
     gen.authored += ']';
     Fixture<Column> f(page, false);

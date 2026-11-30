@@ -1365,6 +1365,17 @@ namespace loka
     {
       MacLinkPressHook linkPressHook = 0;
       void *linkPressData = 0;
+      const MacLinkPressEntry *linkPressEntry = 0;
+
+      void dispatchLinkPress(MacLinkPressVisit visit, const MacLinkPressEntry *entry)
+      {
+        if (!linkPressHook)
+          return;
+        const MacLinkPressEntry *previous = linkPressEntry;
+        linkPressEntry = entry;
+        linkPressHook(visit, linkPressData);
+        linkPressEntry = previous;
+      }
     } // namespace
     void observeMacLinkPress(MacLinkPressHook hook, void *data)
     {
@@ -1373,9 +1384,74 @@ namespace loka
     }
     void visitMacLinkPress(MacLinkPressVisit visit)
     {
-      if (linkPressHook)
-        linkPressHook(visit, linkPressData);
+      dispatchLinkPress(visit, 0);
+    }
+    void visitMacLinkPressEntry(MacLinkPressVisit visit, long eventNumber, long clickCount)
+    {
+      const MacLinkPressEntry entry = {eventNumber, clickCount};
+      dispatchLinkPress(visit, &entry);
+    }
+    bool queryMacLinkPressEntry(MacLinkPressEntry &out)
+    {
+      if (!linkPressEntry)
+        return false;
+      out = *linkPressEntry;
+      return true;
     }
   } // namespace testing
+} // namespace loka
+#endif
+
+#ifdef TEST_BUILD
+namespace loka
+{
+  namespace app
+  {
+    namespace doc
+    {
+      namespace table_detail
+      {
+        namespace testing
+        {
+          namespace
+          {
+            unsigned rows, stores, refuseAt;
+            bool refuseAllocation;
+          } // namespace
+          void observeClones(unsigned refuseRow)
+          {
+            rows = stores = 0;
+            refuseAt = refuseRow;
+          }
+          unsigned rowClones()
+          {
+            return rows;
+          }
+          unsigned storeClones()
+          {
+            return stores;
+          }
+          bool refuseRowClone()
+          {
+            return ++rows == refuseAt;
+          }
+          void noteStoreClone()
+          {
+            ++stores;
+          }
+          void failDraftAllocation()
+          {
+            refuseAllocation = true;
+          }
+          bool refuseDraftAllocation()
+          {
+            bool refused = refuseAllocation;
+            refuseAllocation = false;
+            return refused;
+          }
+        } // namespace testing
+      } // namespace table_detail
+    } // namespace doc
+  } // namespace app
 } // namespace loka
 #endif

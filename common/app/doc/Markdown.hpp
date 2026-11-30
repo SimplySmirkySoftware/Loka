@@ -196,10 +196,11 @@ namespace loka
         }
 
         /** Cost: once per inline block, scans its collected projection and writes its own output bytes. */
-        inline bool WriteInline(const AttributedString &content, bool heading, std::string &out)
+        inline bool
+        WriteInline(const AttributedString &content, bool heading, std::string &out, bool singleLine = false)
         {
           MarkdownInline input;
-          if (!input.collect(content, heading))
+          if (!input.collect(content, heading, singleLine))
             return false;
           input.normalizeEdges();
           if (!input.spell())
@@ -261,6 +262,49 @@ namespace loka
               CloseMarkdownLink(out, input.targets.c_str() + run.style.link);
           }
           return true;
+        }
+
+        /** Match the GFM delimiter cells on the final physical line of a spelled paragraph. */
+        inline bool TableDelimiterLine(const std::string &body, size_t first)
+        {
+          if (body.size() - first < 2 || body.find_first_of("|:-", first) != first)
+            return false;
+          size_t i = first;
+          if (body[i] == '|')
+            ++i;
+          for (;;)
+          {
+            while (i < body.size() && (body[i] == ' ' || body[i] == '\t'))
+              ++i;
+            if (i < body.size() && body[i] == ':')
+              ++i;
+            const size_t dash = i;
+            while (i < body.size() && body[i] == '-')
+              ++i;
+            if (i == dash)
+              return false;
+            if (i < body.size() && body[i] == ':')
+              ++i;
+            while (i < body.size() && (body[i] == ' ' || body[i] == '\t'))
+              ++i;
+            if (i == body.size())
+              return true;
+            if (body[i++] != '|')
+              return false;
+            if (i == body.size())
+              return true;
+          }
+        }
+        /** Every earlier line ends with the hard-break backslash. Only the final line
+            can complete a table. Inspect it before the enclosing quote or item adds its prefix. */
+        inline void ProtectTableDelimiter(std::string &body)
+        {
+          const size_t newline = body.rfind('\n');
+          if (!newline || newline == std::string::npos)
+            return;
+          const size_t previous = body.find_last_of("|\n", newline - 1);
+          if (previous != std::string::npos && body[previous] == '|' && TableDelimiterLine(body, newline + 1))
+            body.insert(newline + 1, 1, '\\');
         }
 
         /** Owns the fragment until the complete borrow succeeds. Cost: one instance per explicit exit. */
@@ -367,7 +411,42 @@ namespace loka
           }
           bool spellItem(const AttributedString &content, std::string &body)
           {
-            return WriteInline(content, false, body);
+            if (!WriteInline(content, false, body))
+              return false;
+            ProtectTableDelimiter(body);
+            return true;
+          }
+          bool tableRow(const RowProps &row, bool)
+          {
+            std::string line = "|";
+            for (unsigned i = 0; i < row.width(); ++i)
+            {
+              std::string cell;
+              if (!WriteInline(row.cell(i), false, cell, true))
+                return false;
+              line += " ";
+              for (size_t j = 0; j < cell.size(); ++j)
+              {
+                if (cell[j] == '|')
+                  line += '\\';
+                line += cell[j];
+              }
+              line += " |";
+            }
+            this->writeLines(this->depth, line, std::string(), false);
+            if (row.header())
+            {
+              std::string delimiter = "|";
+              for (unsigned i = 0; i < row.width(); ++i)
+                delimiter += " --- |";
+              this->writeLines(this->depth, delimiter, std::string(), false);
+            }
+            return true;
+          }
+          void endTable(bool) {}
+          void rule()
+          {
+            this->block("***");
           }
           /** Cost: once per image, escape its label and destination and emit one block. */
           bool image(const std::string &source, const std::string &alt, const ImageSize *size)
@@ -396,7 +475,7 @@ namespace loka
           virtual bool read(const ParagraphProps &p)
           {
             std::string body;
-            if (!this->acceptsBlock() || !WriteInline(p.content, false, body))
+            if (!this->acceptsBlock() || !spellItem(p.content, body))
               return false;
             if (!body.empty())
               this->block(body);

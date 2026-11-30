@@ -2,7 +2,24 @@
 using namespace loka::app::doc;
 struct Reader : BlockReader
 {
+  using BlockReader::read;
+  bool enter(const TableProps &)
+  {
+    return true;
+  }
+  bool read(const RowProps &)
+  {
+    return true;
+  }
+  bool leave(const TableProps &)
+  {
+    return true;
+  }
   bool read(const ImageProps &)
+  {
+    return true;
+  }
+  bool read(const RuleProps &)
   {
     return true;
   }

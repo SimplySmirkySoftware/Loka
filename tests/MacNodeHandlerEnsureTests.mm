@@ -3051,6 +3051,7 @@ namespace
   {
     NSRange background, foreground;
     unsigned backgrounds, foregrounds;
+    CGAffineTransform foregroundTransform;
   };
   SubmittedGlyphs submitted;
   IMP drawInk, drawBackground;
@@ -3058,6 +3059,10 @@ namespace
   {
     ++submitted.foregrounds;
     submitted.foreground = range;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    submitted.foregroundTransform = CGContextGetCTM((CGContextRef)[[NSGraphicsContext currentContext] graphicsPort]);
+#pragma clang diagnostic pop
     ((void (*)(id, SEL, NSRange, NSPoint))drawInk)(self, cmd, range, origin);
   }
   void RecordBackground(id self, SEL cmd, NSRange range, NSPoint origin)
@@ -3469,8 +3474,11 @@ void testMacAttributedTextWindow()
         [window displayIfNeeded];
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         LOKA_VERIFY(layerPaints);
-        if ([view respondsToSelector:@selector(layerContentsRedrawPolicy)])
-          LOKA_VERIFY([view layerContentsRedrawPolicy] == LOKA_MAC_LAYER_REDRAW_DURING_VIEW_RESIZE);
+        NSInteger policy = -1;
+        // 2 is NSViewLayerContentsRedrawDuringViewResize in NSView.h (10.6+); the pin spells it independently
+        // of the constant the setter sends, so changing that constant fails here.
+        if (MacQueryLayerRedrawPolicy(view, policy))
+          LOKA_VERIFY(policy == 2);
         else
           std::printf("[skip] attributed resize: redraw policy getter unavailable\n");
         VerifyTextKitWidth(view, 80);
@@ -4861,6 +4869,25 @@ void testMacTextPresentationTranslatedOrigin()
   layout.install(b);
   LOKA_VERIFY(NSEqualRects(frame, [view frame]) && NSEqualPoints([view bounds].origin, glyph));
   VerifyRedFallbackInk(layout);
+  // The ordinary display draws into the leaf's own layer, so the bounds origin is that layer's top-left
+  // device pixel. Measured on 10.9.5: a 10.6-SDK link without the rail's correction lands at
+  // (-origin.x, height - origin.y) * scale, and the correction wrongly applied to a 10.9 link at
+  // (origin.x, height - origin.y) * scale (#1907).
+  // Only a flipped leaf-to-pixel transform (a = scale, d = -scale) tells where the corner lands. macOS 26.6,
+  // whose window is one layer tree, reports identity at the glyph call, which says nothing even at 1x.
+  const CGFloat scale = [window backingScaleFactor];
+  const CGAffineTransform drawn = submitted.foregroundTransform;
+  if (std::fabs(drawn.a - scale) > 0.01 || std::fabs(drawn.d + scale) > 0.01 || drawn.b != 0 || drawn.c != 0)
+    std::printf("[skip] %s: the display's transform does not reach device pixels (a=%g, d=%g, scale %g)\n",
+                __func__,
+                drawn.a,
+                drawn.d,
+                scale);
+  else
+  {
+    const CGPoint corner = CGPointApplyAffineTransform(NSPointToCGPoint(glyph), drawn);
+    LOKA_VERIFY(std::fabs(corner.x) < 0.01 && std::fabs(corner.y - NSHeight(frame) * scale) < 0.01);
+  }
   LOKA_VERIFY(![view wantsUpdateLayer]);
   layout.expect(glyph, MAC_HIT_SOURCE);
   layout.checked(glyph, MAC_HIT_REFUSED);

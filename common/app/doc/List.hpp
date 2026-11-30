@@ -139,7 +139,7 @@ namespace loka
         {
           if (marker.childrenCount() != 1)
             return;
-          Row row;
+          ::loka::app::Row row;
           row.gap(ItemGap) << marker << Lower(props);
           if (row.childrenCount() == 2)
             composition.declare(row);
@@ -349,7 +349,7 @@ namespace loka
         void appendTo(scene::NestableDefinitionBase &parent, const scene::NodeDefinitionBase &head, int indent) const
         {
           core::OwnedDef<detail::NestedItemDefinition> shell(new (std::nothrow) detail::NestedItemDefinition());
-          core::OwnedDef<Row> row(new (std::nothrow) Row());
+          core::OwnedDef< ::loka::app::Row> row(new (std::nothrow)::loka::app::Row());
           if (shell.isSet() && row.isSet())
           {
             *shell << head;
