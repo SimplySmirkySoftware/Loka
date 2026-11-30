@@ -2,6 +2,7 @@
 """Exercise the published Loka pages through the shipping CLI."""
 from html.parser import HTMLParser
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -54,6 +55,32 @@ def files(directory, sheet):
     assert (directory / "site.css").read_bytes() == sheet.read_bytes()
 
 
+def target_environments(root):
+    main = root.find("body/main")
+    assert main is not None
+    tags = [child.tag for child in main]
+    assert "pre" in tags
+    sample = tags.index("pre")
+    assert tags[sample:sample + 4] == ["pre", "h2", "table", "ul"]
+    assert main[sample + 1].text == "Target environments"
+    assert len(root.findall(".//table")) == 1
+    table = main[sample + 2]
+    headers = table.findall("thead/tr")
+    assert len(headers) == 1
+    assert [cell.tag for cell in headers[0]] == ["th"] * 3
+    assert [cell.text for cell in headers[0]] == ["Platform", "Status", "Details"]
+    rows = table.findall("tbody/tr")
+    assert len(rows) == 4
+    for row in rows:
+        assert [cell.tag for cell in row] == ["td"] * 3
+    assert [(row[0].text, row[1].text) for row in rows] == [
+        ("Classic Mac OS / Toolbox", "active"),
+        ("macOS / Cocoa", "active"),
+        ("Modern Windows", "active"),
+        ("Linux / WSL", "headless"),
+    ]
+
+
 def pages(directory):
     for name, (title, heading, destinations) in PAGES.items():
         root = page_tree((directory / name).read_text(encoding="utf-8"))
@@ -67,7 +94,16 @@ def pages(directory):
         if name == "start.html":
             assert code.splitlines() == COMMANDS
             assert [n.text for n in root.findall(".//p/code")] == ["example"]
+        elif name == "index.html":
+            target_environments(root)
         assert len(root.findall(".//ul/li/a")) == len(destinations)
+
+    sheet = (directory / "site.css").read_text(encoding="utf-8")
+    for selector, declaration in [("table", "border-collapse: collapse"),
+                                  ("th, td", "border-bottom: 1px solid #9a8050")]:
+        rule = re.search(r"^" + re.escape(selector) + r"\s*\{([^{}]*)\}", sheet, re.M)
+        assert rule is not None, selector
+        assert declaration in [item.strip() for item in rule[1].split(";")], selector
 
 
 def images_are_local(root, emitted):
