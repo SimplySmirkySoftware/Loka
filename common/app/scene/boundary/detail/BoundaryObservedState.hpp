@@ -291,7 +291,7 @@ namespace loka
             for (size_t i = 0; i < entries.size(); ++i)
             {
               BoundaryObservedStateEntry &entry = entries[i];
-              rebuildUnion(entry);
+              rebuildUnion(entry, 0, NODE_DIRTY_NONE);
               dirty.include(entry.flags);
             }
             return;
@@ -320,6 +320,10 @@ namespace loka
             release an entry. */
         void withdraw(ObservedUse &use);
         void lowerUnion(ObservedUseChain *chain);
+        bool alreadyContributed(const ObservedUse &row, NodeDirtyFlags previousFlags) const
+        {
+          return row.generation == this->pass.generation && (row.flags & ~previousFlags) == 0;
+        }
         bool registerOwnInput(BoundaryNode *boundary, Node *node, NodeDirtyFlags flags)
         {
           if (!boundary || !node || flags == NODE_DIRTY_NONE || !DirtySourceRegistrar::acceptsOwnInput(flags))
@@ -349,7 +353,12 @@ namespace loka
           if (!use) return false;
           BoundaryObservedStateEntry *entry = 0;
           for (size_t i = 0; i < entries.size(); ++i)
+          {
+#ifdef TEST_BUILD
+            ++testing::paintBaselineStats().registrationEntryComparisons;
+#endif
             if (entries[i].state == state) { entry = &entries[i]; break; }
+          }
           if (!entry)
           {
             BoundaryObservedStateEntry added;
@@ -411,7 +420,8 @@ namespace loka
         void
         registerUse(ObservedUse &use, ObservedUseChain &chain, DirtySourceKey source, Node *node, NodeDirtyFlags flags);
 
-        static void rebuildUnion(BoundaryObservedStateEntry &entry)
+        static void
+        rebuildUnion(BoundaryObservedStateEntry &entry, unsigned long generation, NodeDirtyFlags previousUnion)
         {
           entry.flags = NODE_DIRTY_NONE;
           for (ObservedUse *use = entry.binding ? entry.binding->chain.uses : 0; use; use = use->nextSubscription)
@@ -419,7 +429,11 @@ namespace loka
 #ifdef TEST_BUILD
             ++testing::paintBaselineStats().unionRowsVisited;
 #endif
+            if (generation && use->generation != generation)
+              continue;
             entry.flags = static_cast<NodeDirtyFlags>(entry.flags | use->flags);
+            if (previousUnion && (entry.flags & previousUnion) == previousUnion)
+              break;
           }
           if (entry.binding)
             entry.binding->flags = entry.flags;

@@ -23,7 +23,8 @@ namespace loka
                 unionRowsVisited(0),
                 notificationRowsVisited(0),
                 registeredRefreshCalls(0),
-                unlinkRowsVisited(0)
+                unlinkRowsVisited(0),
+                registrationEntryComparisons(0)
           {
           }
           unsigned long boundaryUpdateVisits;
@@ -34,6 +35,7 @@ namespace loka
           unsigned long notificationRowsVisited;
           unsigned long registeredRefreshCalls;
           unsigned long unlinkRowsVisited;
+          unsigned long registrationEntryComparisons;
         };
 
         inline PaintBaselineStats &paintBaselineStats()

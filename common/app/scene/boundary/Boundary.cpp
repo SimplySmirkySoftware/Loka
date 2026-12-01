@@ -30,8 +30,8 @@ namespace loka
             releaseEntry(entry, entry.binding->changedThunk);
             this->entries.erase(this->entries.begin() + i);
           }
-          else if (!chain->boundary->isComposingPhase())
-            rebuildUnion(entry);
+          else
+            rebuildUnion(entry, chain->boundary->isComposingPhase() ? this->pass.generation : 0, entry.flags);
           return;
         }
       }
@@ -67,14 +67,15 @@ namespace loka
 
           virtual void markDirtyOnChange(core::StateBase *state, NodeDirtyFlags flags)
           {
-            if (state && flags && this->accept(DirtySourceKey::ofState(state))
-                && !this->owner_.registerObservedState(state, flags, &this->node_))
+            if (state && flags && this->needsRegistration(DirtySourceKey::ofState(state), flags)
+                && !this->ledger_.registerState(
+                    &this->owner_, state, flags, &BoundaryNode::ObservedStateChangedThunk, &this->node_))
               this->complete_ = false;
           }
 
           virtual void markDirtyOnOwnInput(NodeDirtyFlags flags)
           {
-            if (flags && acceptsOwnInput(flags) && this->accept(DirtySourceKey::ownInput())
+            if (flags && acceptsOwnInput(flags) && this->needsRegistration(DirtySourceKey::ownInput(), flags)
                 && !this->ledger_.registerOwnInput(&this->owner_, &this->node_, flags))
               this->complete_ = false;
           }
@@ -121,19 +122,35 @@ namespace loka
                 this->ledger_.withdraw(*row);
                 row->source = DirtySourceKey::none();
               }
-              else if (oldFlags & ~row->flags)
-                this->ledger_.lowerUnion(row->subscription);
+              else
+              {
+                // A current row already contributed its old mask to the union.
+                if (!this->ledger_.alreadyContributed(*row, oldFlags))
+                {
+                  if (row->source.isOwnInput())
+                    this->markDirtyOnOwnInput(row->flags);
+                  else
+                    this->markDirtyOnChange(row->source.stateOrNull(), row->flags);
+                }
+                else if (!row->source.isOwnInput())
+                  this->ledger_.addDirtyFlags(row->flags);
+                if (oldFlags & ~row->flags)
+                  this->ledger_.lowerUnion(row->subscription);
+              }
             }
           }
 
         private:
-          bool accept(DirtySourceKey key)
+          bool needsRegistration(DirtySourceKey key, NodeDirtyFlags flags)
           {
             if (!this->existing_)
               return true;
             for (ObservedUse *row = this->existing_->head; row; row = row->next)
               if (row->subscription && row->source == key)
-                return true;
+              {
+                row->flags = static_cast<NodeDirtyFlags>(row->flags | flags);
+                return false;
+              }
             // Release omitted sources first so a swap reuses its old row.
             this->complete_ = false;
             return false;
@@ -150,6 +167,8 @@ namespace loka
       {
         DirtySourceInstaller registrar(*this, *this, this->observedState_);
         this->registerBranchSeatDirtySources(scope, registrar);
+        if (!registrar.complete())
+          this->noteComposeAllocationFailure();
       }
 
       void BoundaryNode::registerBranchSeatDirtySources(BoundaryBranchSeatState &scope, DirtySourceRegistrar &registrar)
@@ -215,7 +234,10 @@ namespace loka
         if (!installing.complete())
         {
           uses.withdraw();
-          owner->noteComposeAllocationFailure();
+          if (owner->isComposingPhase())
+            owner->noteComposeAllocationFailure();
+          else
+            owner->requestOwnInputUpdate(NODE_DIRTY_PROPS);
         }
       }
 

@@ -311,13 +311,43 @@ void testDirtyRefreshGrowthRefusal()
   const bool applied = (Text(&f.b) + &style).applyPropsToNode(f.leaf);
   loka::core::testing::allowLokaAllocRaw();
   LOKA_VERIFY(applied && f.leaf->asTextNode()->props.text_ == &f.b);
-  LOKA_VERIFY(f.root->composeResult().allocationFailed);
   LOKA_VERIFY(NodeObservedUsesTestAccess::useCount(*f.leaf) == 0);
-  f.scene.requestBoundaryUpdate(f.root, NODE_DIRTY_PROPS, false);
   f.scene.flushInvalidation();
   f.leaf->takeLayoutInputs();
   f.b.set(String("after recovery"));
   LOKA_VERIFY(NodeObservedUsesTestAccess::mark(*f.leaf) == NODE_DIRTY_PROPS);
+}
+
+void testDirtyRefreshGrowthRefusalInPass()
+{
+  MutableState<TextStyle> style((TextStyle()));
+  Mounted<SHOW> f;
+  {
+    BoundaryNode::ObservedStatePassScope pass(f.root, COMPOSE_EVENT_UPDATE);
+    f.root->beginComposeResult(COMPOSE_EVENT_UPDATE, NODE_DIRTY_PROPS);
+    loka::core::testing::failLokaAllocRaw("Node", "ObservedUse", 1);
+    const bool applied = (Text(&f.b) + &style).applyPropsToNode(f.leaf);
+    loka::core::testing::allowLokaAllocRaw();
+    LOKA_VERIFY(applied && f.root->composeResult().allocationFailed);
+    LOKA_VERIFY(NodeObservedUsesTestAccess::useCount(*f.leaf) == 0);
+    f.root->completeComposeResult();
+  }
+}
+
+void testDirtyRefreshPersistentRefusal()
+{
+  MutableState<TextStyle> style((TextStyle()));
+  Mounted<SHOW> f;
+  // Refuse growth again in the owner pass admitted by the first refusal.
+  loka::core::testing::failLokaAllocRaw("Node", "ObservedUse", 1);
+  LOKA_VERIFY((Text(&f.b) + &style).applyPropsToNode(f.leaf));
+  LOKA_VERIFY(!f.root->composeResult().allocationFailed);
+  LOKA_VERIFY(loka::core::testing::lokaAllocRawAttempts() == 1);
+  loka::core::testing::failLokaAllocRaw("Node", "ObservedUse", 1);
+  f.scene.flushInvalidation();
+  LOKA_VERIFY(loka::core::testing::lokaAllocRawAttempts() == 1);
+  loka::core::testing::allowLokaAllocRaw();
+  LOKA_VERIFY(f.root->composeResult().allocationFailed);
 }
 
 void testDirtyRefreshRetiredOwner()
@@ -516,15 +546,17 @@ void testDirtyRefreshDuringNotification()
 
 void testDirtyRefreshLazyCost()
 {
+  MutableState<int> distinct[windowItems];
   Items f;
   ListOp<ItemProps> ops[windowItems];
   for (unsigned i = 0; i < windowItems; ++i)
     ops[i] = ListOp<ItemProps>(UPDATE, f.list.at(i).id, 0, ItemProps(&f.a, i, 1));
   ArrayListOpCursor<ItemProps> updates(ops, windowItems);
-  // Establish the same new source for all W items before measuring an equal-source batch.
+  const unsigned long beforeSwap = scene::testing::paintBaselineStats().unionRowsVisited;
   for (unsigned i = 0; i < windowItems; ++i)
     ops[i].after.source = &f.b;
   LOKA_VERIFY(f.list.apply(updates) == EDIT_OK);
+  LOKA_VERIFY(scene::testing::paintBaselineStats().unionRowsVisited - beforeSwap == windowItems - 1);
   for (unsigned i = 0; i < windowItems; ++i)
     ops[i].after.revision = 2;
   const scene::testing::PaintBaselineStats before = scene::testing::paintBaselineStats();
@@ -538,6 +570,20 @@ void testDirtyRefreshLazyCost()
   LOKA_VERIFY(after.registeredRefreshCalls == before.registeredRefreshCalls + windowItems);
   LOKA_VERIFY(after.unionRowsVisited == before.unionRowsVisited);
   LOKA_VERIFY(after.unlinkRowsVisited == before.unlinkRowsVisited);
+
+  for (unsigned i = 0; i < windowItems; ++i)
+    ops[i].after.source = &distinct[i];
+  LOKA_VERIFY(f.list.apply(updates) == EDIT_OK);
+  for (unsigned i = 0; i < windowItems; ++i)
+    ++ops[i].after.revision;
+  BoundaryNode *owner = Item::residents[0]->observationOwner;
+  owner->clearObservedDirtyFlags();
+  const unsigned long beforeDistinct = scene::testing::paintBaselineStats().registrationEntryComparisons;
+  LOKA_VERIFY(f.list.apply(updates) == EDIT_OK);
+  LOKA_VERIFY(scene::testing::paintBaselineStats().registrationEntryComparisons == beforeDistinct);
+  LOKA_VERIFY(owner->observedDirtyFlags() == NODE_DIRTY_PROPS);
+  for (unsigned i = 0; i < windowItems; ++i)
+    LOKA_VERIFY(Item::residents[i]->props.revision == 3 && Item::residents[i]->atBinding == NODE_DIRTY_PROPS);
 }
 
 void testDirtyRefreshLazyInPass()
@@ -574,7 +620,25 @@ void testDirtyRefreshPreviouslyVisited()
       BoundaryNode::declareBoundaryDirtySources(Item::residents[i], owner);
     f.swapFirst();
     LOKA_VERIFY(NodeObservedUsesTestAccess::flagsFor(*changing, &f.b) == NODE_DIRTY_PROPS);
+    f.a.set(2);
+    LOKA_VERIFY(SceneTestAccess::accumulatedBoundaryDirtyFlags(f.scene, owner) == NODE_DIRTY_PROPS);
   }
+  f.a.set(1);
+  LOKA_VERIFY(SceneTestAccess::accumulatedBoundaryDirtyFlags(f.scene, owner) == NODE_DIRTY_PROPS);
+}
+
+void testDirtyRefreshPruneUnion()
+{
+  Items f;
+  BoundaryNode *owner = Item::residents[0]->observationOwner;
+  TextNode unvisited((TextProps("previous generation")));
+  LOKA_VERIFY(owner->registerObservedState(&f.a, NODE_DIRTY_LAYOUT, &unvisited));
+  // Exercise registration finalization independently of compose-phase repair.
+  owner->beginObservedStatePass();
+  BoundaryNode::declareBoundaryDirtySources(Item::residents[1], owner);
+  LOKA_VERIFY(owner->registerObservedState(&f.a, NODE_DIRTY_LAYOUT, Item::residents[0]));
+  f.swapFirst();
+  owner->completeObservedStatePass();
   f.a.set(1);
   LOKA_VERIFY(SceneTestAccess::accumulatedBoundaryDirtyFlags(f.scene, owner) == NODE_DIRTY_PROPS);
 }
