@@ -5,6 +5,17 @@ using loka::core::String;
 using loka::file::File;
 typedef loka::core::State<loka::core::resource::Image> ImageState;
 
+ImageView makeView()
+{
+  return ImageView().image(0);
+}
+
+void checkTypedInitialization(ImageState &s)
+{
+  ImageView v = ImageView().image(&s).size(1, 2);
+  (void)v;
+}
+
 void check(scene::INestableDefinition &parent, ImageState *state, const File &f, const String &name)
 {
   const ImageViewAttr a;

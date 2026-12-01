@@ -461,14 +461,24 @@ void testFileImageViewAllocationRefusals()
     // A live but undersized node arena makes the ImageView leaf use the refusing heap door.
     owner.nodeArena()->reserve(1);
     resident.compose(context, COMPOSE_EVENT_ATTACH);
-    LOKA_VERIFY(owner.composeResult().allocationFailed && resident.childrenCount() == 0 && decoder.decodes == 1);
+    LOKA_VERIFY(owner.composeResult().allocationFailed && resident.childrenCount() == 0);
+    LOKA_VERIFY(reads.opens == 1 && decoder.decodes == 1);
     resident.compose(context, COMPOSE_EVENT_ATTACH);
     Node *leaf = resident.childrenHead();
     LOKA_VERIFY(resident.childrenCount() == 1 && leaf && leaf->asImageViewNode());
+    LOKA_VERIFY(reads.opens == 1 && decoder.decodes == 1);
     resident.compose(context, COMPOSE_EVENT_ATTACH);
     LOKA_VERIFY(resident.childrenCount() == 1 && resident.childrenHead() == leaf);
+    LOKA_VERIFY(reads.opens == 1 && decoder.decodes == 1);
     resident.compose(context, COMPOSE_EVENT_DETACH);
     LOKA_VERIFY(!leaf->asImageViewNode()->props.image_->get().isValid());
+    decoder.refuse = true;
+    resident.compose(context, COMPOSE_EVENT_ATTACH);
+    LOKA_VERIFY(reads.opens == 2 && decoder.decodes == 2 && !leaf->asImageViewNode()->props.image_->get().isValid());
+    decoder.refuse = false;
+    resident.compose(context, COMPOSE_EVENT_ATTACH);
+    LOKA_VERIFY(reads.opens == 3 && decoder.decodes == 3 && leaf->asImageViewNode()->props.image_->get().isValid());
+    resident.compose(context, COMPOSE_EVENT_DETACH);
   }
   core::testing::allowLokaAllocRaw();
   checkRefusedMount(RefusingMountRoot::STATE);

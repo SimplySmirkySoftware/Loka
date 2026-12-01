@@ -83,7 +83,8 @@ namespace loka
 
     void FileImageViewNode::attachNode(scene::NodeComposition &)
     {
-      this->load();
+      if (this->image_.isValid() && !this->image_.get().isValid())
+        this->load();
       this->projectLeaf();
     }
 

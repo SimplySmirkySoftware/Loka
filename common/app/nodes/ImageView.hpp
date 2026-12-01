@@ -384,6 +384,10 @@ namespace loka
             : Leaf(p)
         {
         }
+        explicit ImageViewEntry(const Leaf &leaf)
+            : Leaf(leaf)
+        {
+        }
         Derived &size(int width, int height)
         {
           Leaf::size(width, height);
@@ -435,6 +439,10 @@ namespace loka
       ImageView() {}
       ImageView(const ImageViewProps &p)
           : detail::ImageViewEntry<ImageView, ImageViewDefinition, detail::FileImageDefinition>(p)
+      {
+      }
+      ImageView(const ImageViewDefinition &leaf)
+          : detail::ImageViewEntry<ImageView, ImageViewDefinition, detail::FileImageDefinition>(leaf)
       {
       }
       detail::ImageViewEntryWithAttr attr(const ImageViewAttr &value) const
