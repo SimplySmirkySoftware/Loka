@@ -508,7 +508,7 @@ refuses `wrap=false` (native view implementation in 4w-2b).
 Other presentation and focus-binding changes remain compatible and update the
 retained context. The kernel and Null pins
 are in `tests/TextDocumentViewTests.cpp`. Toolbox keeps the default refusing view doors.
-The macOS and Win32 store rows are described below.
+The macOS, Win32 and Toolbox Unicode store rows are described below.
 
 
 ### macOS store row and parking (4m-1)
@@ -619,6 +619,27 @@ and notification probes). `Win32TextStoreTests.cpp` pins the rail contracts;
 door. Win32 build/runtime verification remains the VM handoff's responsibility;
 Linux suite results do not establish native behavior.
 
+
+### Toolbox Unicode store row and parking (4t-1)
+
+Above Textension 1.0, the Unicode controller parks its MLTE objects on one lazy
+offscreen GWorld. Each birth creates an independent windowless object, sets
+bottom-line input, installs UTF-16 with CR separators, attaches to the GWorld and
+places the caret. Textension 1.0 and the TextEdit rail report UNSUPPORTED. The
+view doors still refuse attachment. Retiring a row cuts its kernel links.
+The controller deletes retired objects at the native drain and disposes its
+GWorld after the last object on either exit.
+
+MLTE's change count can decrease on undo. The row latches each observed count
+transition. Peeks preserve the latch and the first successful read consumes it.
+A parked row accepts caret placement. Chunk reads validate both native endpoints,
+including an empty interior interval, with at most two units per endpoint. One
+bounded data window supplies whole UTF-8 scalars and folds CR, LF and CRLF to LF.
+A refusal leaves the cursor in place. Each call disposes its own native handles.
+
+Toolbox retains the birth edit in MLTE's undo history. Undoing the first birth
+write restores the object's empty body (page 4t, P4). A replacement also starts
+with a fresh empty object and a single body write. Its undo history starts there.
 
 ### Win32 document view (4w-2b)
 
