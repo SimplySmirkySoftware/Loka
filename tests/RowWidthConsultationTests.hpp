@@ -73,6 +73,7 @@ void testSingleLiveLeafStopsAtSecondSeat();
 
 void testRowLabelsShareTables();
 void testRowPolicyShapeWork();
+void testWrappedRowPolicyShapeWork();
 void testRowLabelsShareWrapperFacts();
 void testMountedNullLabelsShareStateAndFloor();
 void testRowLabelsShareFloorsAndCandidates();

@@ -1602,6 +1602,7 @@ LOKA_TEST(testNullTextNaturalWidthDeclinesWithoutWriting)
 
 LOKA_TEST(testRowLabelsShareTables)
 LOKA_TEST(testRowPolicyShapeWork)
+LOKA_TEST(testWrappedRowPolicyShapeWork)
 LOKA_TEST(testRowLabelsShareWrapperFacts)
 LOKA_TEST(testRowLabelsShareFloorsAndCandidates)
 LOKA_TEST(testRowLabelsShareNestedAndRange)

@@ -117,12 +117,10 @@ namespace loka
 
       namespace
       {
-        scene::Node *declaredWidthSource(scene::Node *child)
+        bool forwardsDeclaredWidth(scene::Node *child)
         {
           // A Fragment keeps its width distribution even before a definition assigns its props ID.
-          if (isLayoutPassThrough(child) && !child->asFragmentNode())
-            return singleLiveLeaf(child).leaf();
-          return child;
+          return isLayoutPassThrough(child) && !child->asFragmentNode();
         }
 
         // The measurement walks below call this directly: they descend through wrappers
@@ -146,25 +144,7 @@ namespace loka
 
       int declaredChildWidthForColumn(scene::Node *child)
       {
-        return declaredWidth(declaredWidthSource(child));
-      }
-
-      int preferredChildWidthForRow(scene::Node *child)
-      {
-        child = declaredWidthSource(child);
-        // A Fragment distributes by composed child count, including empty children.
-        while (child && child->propsTypeId() == FragmentProps::staticTypeId())
-        {
-          scene::INestable *fragment = child->asNestable();
-          if (!fragment || fragment->childrenCount() == 0)
-            return 0;
-          if (fragment->childrenCount() != 1)
-            return -1;
-          child = fragment->childrenHead();
-        }
-        if (child && child->asOpenFileDialogNode())
-          return 0;
-        return declaredWidth(child);
+        return declaredWidth(forwardsDeclaredWidth(child) ? singleLiveLeaf(child).leaf() : child);
       }
 
       SeatLeaves singleLiveLeaf(scene::Node *seat)
@@ -188,6 +168,11 @@ namespace loka
 
       namespace
       {
+        bool queryNaturalWidth(scene::Node *child,
+                               const RailSpacing &spacing,
+                               const INaturalSizeSource *source,
+                               short &width);
+
         /** Declared width for one live seat; shape is classified only when a policy reads it. */
         class RowSeatFacts
         {
@@ -201,17 +186,50 @@ namespace loka
           };
           explicit RowSeatFacts(scene::Node *seat)
               : seat_(seat),
-                widthKind_(UNDECLARED),
-                width_(0)
+                pending_(seat),
+                leaves_(),
+                width_(this->resolveDeclaredWidth())
           {
-            const int declared = preferredChildWidthForRow(seat);
-            if (declared >= 0)
-            {
-              this->widthKind_ = DECLARED;
-              this->width_ = declared;
-            }
           }
-          Shape shape(RowUndeclaredWidth policy) const
+          int width() const
+          {
+            return this->width_;
+          }
+          const SeatLeaves &leaves()
+          {
+            if (this->pending_)
+            {
+              this->leaves_ = singleLiveLeaf(this->pending_);
+              this->pending_ = 0;
+            }
+            return this->leaves_;
+          }
+          bool takesSeat() const
+          {
+            return this->pending_ ? childTakesLayoutSeat(this->pending_) : this->leaves_.kind() != SeatLeaves::NO_SEAT;
+          }
+
+          bool naturalWidth(const RailSpacing &spacing, const INaturalSizeSource *source, short &width) const
+          {
+            scene::Node *leaf = this->leaves_.leaf();
+            if (!leaf || leaf == this->seat_)
+              return queryNaturalWidth(this->seat_, spacing, source, width);
+            // A Fragment can hide a terminal's declaration from the Row while still
+            // measuring it as content. Preserve recursive narrowing for oversized claims.
+            if (this->seat_->asFragmentNode() || leaf->propsTypeId() == FragmentProps::staticTypeId())
+            {
+              const int declared = declaredWidth(leaf);
+              if (declared > SHRT_MAX)
+                return queryNaturalWidth(this->seat_, spacing, source, width);
+              if (declared >= 0)
+              {
+                width = static_cast<short>(declared);
+                return true;
+              }
+            }
+            return queryNaturalWidth(leaf, spacing, source, width) && width > 0;
+          }
+          Shape shape(RowUndeclaredWidth policy)
           {
             switch (policy)
             {
@@ -221,9 +239,9 @@ namespace loka
             case ROW_UNDECLARED_WIDTH_NATURAL_LABELS_SHARE:
               break;
             }
-            if (this->widthKind_ == DECLARED)
+            if (this->width_ >= 0)
               return OTHER;
-            scene::Node *leaf = singleLiveLeaf(this->seat_).leaf();
+            scene::Node *leaf = this->leaves().leaf();
             TextNode *text = leaf ? leaf->asTextNode() : 0;
             if (text && text->props.blockStyle_.truncation_ == TEXT_TRUNCATION_ELLIPSIS
                 && (!text->props.blockStyle_.hasWrap_ || text->props.blockStyle_.wrap_ == TEXT_WRAP_NONE))
@@ -231,35 +249,41 @@ namespace loka
             if (policy == ROW_UNDECLARED_WIDTH_NATURAL_LABELS_SHARE && leaf)
             {
               BoxNode *box = leaf->asBoxNode();
-              if (box && box->childrenCount() == 0 && preferredChildWidthForRow(leaf) < 0)
+              if (box && box->childrenCount() == 0 && declaredWidth(leaf) < 0)
                 return SPACER;
             }
             return OTHER;
           }
-          bool queryDeclaredWidth(int &width) const
-          {
-            if (this->widthKind_ != DECLARED)
-              return false;
-            width = this->width_;
-            return true;
-          }
 
         private:
-          enum WidthKind
+          int resolveDeclaredWidth()
           {
-            UNDECLARED,
-            DECLARED
-          };
+            scene::Node *source = this->pending_;
+            if (forwardsDeclaredWidth(source))
+              source = this->leaves().leaf();
+            // Width follows singleton Fragment props. Shape follows that prefix only
+            // while it is transparent: a projected Fragment is itself the terminal.
+            while (source && source->propsTypeId() == FragmentProps::staticTypeId())
+            {
+              scene::INestable *fragment = source->asNestable();
+              if (!fragment || fragment->childrenCount() == 0)
+                return 0;
+              if (fragment->childrenCount() != 1)
+                return -1;
+              scene::Node *child = fragment->childrenHead();
+              if (source == this->pending_ && isLayoutPassThrough(source))
+                this->pending_ = child;
+              source = child;
+            }
+            if (source && source->asOpenFileDialogNode())
+              return 0;
+            return declaredWidth(source);
+          }
           scene::Node *const seat_;
-          WidthKind widthKind_;
-          int width_;
+          scene::Node *pending_;
+          SeatLeaves leaves_;
+          const int width_;
         };
-
-        /** Shape/style eligibility; water-filling retains its pre-measurement scan. */
-        bool shrinkableTextSeat(scene::Node *seat)
-        {
-          return RowSeatFacts(seat).shape(ROW_UNDECLARED_WIDTH_NATURAL) == RowSeatFacts::LABEL;
-        }
 
         /** Pass-local seat classification and spacing shared by allocation and measurement. */
         class RowWidthTally
@@ -366,23 +390,22 @@ namespace loka
           case STACK_AXIS_ROW:
             for (scene::Node *seat = children.next(); seat; seat = children.next())
             {
-              const bool takesSeat = childTakesLayoutSeat(seat);
+              RowSeatFacts facts(seat);
+              const bool takesSeat = facts.takesSeat();
               if (!takesSeat)
                 continue;
-              const RowSeatFacts facts(seat);
               if (stack->props.rowUndeclaredWidth_ == ROW_UNDECLARED_WIDTH_NATURAL_LABELS_SHARE)
               {
                 const RowSeatFacts::Shape shape = facts.shape(stack->props.rowUndeclaredWidth_);
                 if (shape == RowSeatFacts::LABEL || shape == RowSeatFacts::SPACER)
                   return false;
               }
-              int declared = -1;
-              facts.queryDeclaredWidth(declared);
+              const int declared = facts.width();
               int resolved = declared;
               if (declared < 0)
               {
                 short natural = 0;
-                if (!queryNaturalWidth(seat, spacing, source, natural))
+                if (!facts.naturalWidth(spacing, source, natural))
                   return false;
                 resolved = natural;
                 if (natural > maximum)
@@ -428,17 +451,15 @@ namespace loka
           width = static_cast<short>(answer);
           return true;
         }
-        int preferredRowWidth(scene::Node *child,
-                              const RowSeatFacts &facts,
+        int preferredRowWidth(RowSeatFacts &facts,
                               RowUndeclaredWidth policy,
                               const RailSpacing &spacing,
                               const INaturalSizeSource *source,
                               RowSeatFacts::Shape &shape)
         {
           shape = RowSeatFacts::UNCLASSIFIED;
-          int declared = -1;
-          if (facts.queryDeclaredWidth(declared))
-            return declared;
+          if (facts.width() >= 0)
+            return facts.width();
           switch (policy)
           {
           case ROW_UNDECLARED_WIDTH_SHARED:
@@ -452,7 +473,7 @@ namespace loka
             break;
           }
           short natural = 0;
-          if (!source || !queryNaturalWidth(child, spacing, source, natural))
+          if (!source || !facts.naturalWidth(spacing, source, natural))
             return -1;
           if (policy == ROW_UNDECLARED_WIDTH_NATURAL)
             shape = facts.shape(policy);
@@ -460,6 +481,11 @@ namespace loka
         }
 
       } // namespace
+
+      int preferredChildWidthForRow(scene::Node *child)
+      {
+        return RowSeatFacts(child).width();
+      }
 
       bool queryContentOverflowWidth(scene::Node *parent,
                                      const RailSpacing &spacing,
@@ -511,18 +537,20 @@ namespace loka
                 loka::dsl::CompositionCursor<scene::Node> seats(stack->childrenHead(), stack->childrenCount());
                 for (scene::Node *seat = seats.next(); seat; seat = seats.next())
                 {
-                  if (!childTakesLayoutSeat(seat))
+                  RowSeatFacts facts(seat);
+                  if (!facts.takesSeat())
                     continue;
                   live = true;
-                  const RowSeatFacts facts(seat);
                   const RowSeatFacts::Shape shape = facts.shape(ROW_UNDECLARED_WIDTH_NATURAL_LABELS_SHARE);
-                  int claim = 0;
+                  int claim = facts.width();
                   if (shape == RowSeatFacts::LABEL)
                     claim = 1;
-                  else if (shape != RowSeatFacts::SPACER && !facts.queryDeclaredWidth(claim))
+                  else if (shape == RowSeatFacts::SPACER)
+                    claim = 0;
+                  else if (claim < 0)
                   {
                     short natural = 0;
-                    if (!queryNaturalWidth(seat, spacing, source, natural))
+                    if (!facts.naturalWidth(spacing, source, natural))
                       return false;
                     claim = natural;
                   }
@@ -541,14 +569,14 @@ namespace loka
                 loka::dsl::CompositionCursor<scene::Node> seats(stack->childrenHead(), stack->childrenCount());
                 for (scene::Node *seat = seats.next(); seat; seat = seats.next())
                 {
-                  if (!childTakesLayoutSeat(seat))
+                  RowSeatFacts facts(seat);
+                  if (!facts.takesSeat())
                     continue;
-                  const RowSeatFacts facts(seat);
-                  int claim = -1;
-                  if (!facts.queryDeclaredWidth(claim))
+                  int claim = facts.width();
+                  if (claim < 0)
                   {
                     short natural = 0;
-                    if (!queryNaturalWidth(seat, spacing, source, natural))
+                    if (!facts.naturalWidth(spacing, source, natural))
                       return false;
                     claim = natural;
                   }
@@ -611,11 +639,11 @@ namespace loka
         loka::dsl::CompositionCursor<loka::app::scene::Node> consult(childrenHead, childCount);
         for (loka::app::scene::Node *child = consult.next(); child; child = consult.next())
         {
-          if (!childTakesLayoutSeat(child))
+          RowSeatFacts facts(child);
+          if (!facts.takesSeat())
             continue;
-          const RowSeatFacts facts(child);
           RowSeatFacts::Shape shape;
-          const int width = preferredRowWidth(child, facts, this->policy_, this->spacing_, this->source_, shape);
+          const int width = preferredRowWidth(facts, this->policy_, this->spacing_, this->source_, shape);
           tally.add(width, true);
           if (this->policy_ == ROW_UNDECLARED_WIDTH_NATURAL_LABELS_SHARE && shape == RowSeatFacts::LABEL)
             floors.add(1);
@@ -662,10 +690,11 @@ namespace loka
             loka::dsl::CompositionCursor<scene::Node> seats(childrenHead, childCount);
             for (scene::Node *seat = seats.next(); seat; seat = seats.next())
             {
-              if (!shrinkableTextSeat(seat))
+              RowSeatFacts facts(seat);
+              if (facts.shape(ROW_UNDECLARED_WIDTH_NATURAL) != RowSeatFacts::LABEL)
                 continue;
               short natural = 0;
-              if (!queryNaturalWidth(seat, this->spacing_, this->source_, natural))
+              if (!facts.naturalWidth(this->spacing_, this->source_, natural))
                 continue;
               if (natural <= cap)
                 shortSum += natural;
@@ -688,13 +717,22 @@ namespace loka
 
       RowChildWidth RowWidthConsultation::next(loka::app::scene::Node *child)
       {
-        if (!childTakesLayoutSeat(child))
+        return this->next(child, 0);
+      }
+
+      RowChildWidth RowWidthConsultation::next(loka::app::scene::Node *child, SeatLeaves *alignedLeaves)
+      {
+        RowSeatFacts facts(child);
+        if (!facts.takesSeat())
         {
+          if (alignedLeaves)
+            *alignedLeaves = SeatLeaves();
           return RowChildWidth(0, false, false);
         }
-        const RowSeatFacts facts(child);
         RowSeatFacts::Shape shape;
-        const int preferredWidth = preferredRowWidth(child, facts, this->policy_, this->spacing_, this->source_, shape);
+        const int preferredWidth = preferredRowWidth(facts, this->policy_, this->spacing_, this->source_, shape);
+        if (alignedLeaves)
+          *alignedLeaves = facts.leaves();
         int width = preferredWidth;
         if (preferredWidth < 0)
         {

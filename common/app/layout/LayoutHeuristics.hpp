@@ -198,6 +198,8 @@ namespace loka
                              const INaturalSizeSource *source);
 
         RowChildWidth next(loka::app::scene::Node *child);
+        /** An aligned placement also borrows this seat's resolved leaves for its height query. */
+        RowChildWidth next(loka::app::scene::Node *child, SeatLeaves *alignedLeaves);
 
       private:
         const RowUndeclaredWidth policy_;
@@ -224,7 +226,7 @@ namespace loka
       }
 
       /** Aligned Row height table; transparent wrappers expose exactly one live leaf. */
-      inline int preferredChildHeightForRow(loka::app::scene::Node *child,
+      inline int preferredChildHeightForRow(const SeatLeaves &leaves,
                                             int fallbackHeight,
                                             int buttonHeight,
                                             int editTextHeight,
@@ -233,25 +235,11 @@ namespace loka
                                             int imageFallbackHeight,
                                             const INaturalSizeSource *source)
       {
-        if (!child)
-        {
-          return fallbackHeight;
-        }
-        if (isLayoutPassThrough(child))
-        {
-          const SeatLeaves leaves = singleLiveLeaf(child);
-          if (leaves.kind() == SeatLeaves::NO_SEAT)
-            return 0;
-          if (leaves.kind() == SeatLeaves::MANY_LEAVES)
-            return fallbackHeight;
-          child = leaves.leaf();
-        }
-        if (!childTakesLayoutSeat(child))
-        {
-          // Seats nothing (see preferredChildWidthForRow): it must not raise
-          // an aligned Row's height either.
+        if (leaves.kind() == SeatLeaves::NO_SEAT)
           return 0;
-        }
+        if (leaves.kind() == SeatLeaves::MANY_LEAVES)
+          return fallbackHeight;
+        scene::Node *child = leaves.leaf();
         if (child->asButtonNode())
         {
           return buttonHeight;
@@ -300,6 +288,27 @@ namespace loka
           return fallbackHeight;
         }
         return fallbackHeight;
+      }
+
+      inline int preferredChildHeightForRow(loka::app::scene::Node *child,
+                                            int fallbackHeight,
+                                            int buttonHeight,
+                                            int editTextHeight,
+                                            int popupMenuHeight,
+                                            int textHeight,
+                                            int imageFallbackHeight,
+                                            const INaturalSizeSource *source)
+      {
+        if (!child)
+          return fallbackHeight;
+        return preferredChildHeightForRow(singleLiveLeaf(child),
+                                          fallbackHeight,
+                                          buttonHeight,
+                                          editTextHeight,
+                                          popupMenuHeight,
+                                          textHeight,
+                                          imageFallbackHeight,
+                                          source);
       }
     } // namespace layout
   } // namespace app

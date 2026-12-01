@@ -2455,6 +2455,27 @@ void testRowLabelsShareWrapperFacts()
 
 namespace
 {
+  class RowTraversalProbe : public HeightPropsComponent
+  {
+  public:
+    RowTraversalProbe()
+        : visits(0)
+    {
+    }
+    virtual loka::app::scene::Node *childrenHead() const
+    {
+      ++this->visits;
+      return HeightPropsComponent::childrenHead();
+    }
+    mutable int visits;
+  };
+
+  int checkWrappedLabelOffer(void *, loka::app::scene::Node *, const loka::app::scene::LayoutState &offer)
+  {
+    LOKA_VERIFY(offer.width == 100 && offer.height == 11);
+    return offer.y + offer.height;
+  }
+
   template <class Base, class Props> class RowShapeWorkProbe : public Base
   {
   public:
@@ -2549,4 +2570,44 @@ void testRowPolicyShapeWork()
   label.blockStyle_ = BlockStyle().truncation(TEXT_TRUNCATION_ELLIPSIS);
   checkRowShapeWork<TextNode>(label, false);
   checkRowShapeWork<BoxNode>(Box().props, false);
+}
+
+void testWrappedRowPolicyShapeWork()
+{
+  using namespace loka::app;
+  using namespace loka::app::layout;
+  StackProps props = Row().props;
+  props.rowUndeclaredWidth_ = ROW_UNDECLARED_WIDTH_NATURAL_LABELS_SHARE;
+  props.alignVertical(VERTICAL_ALIGNMENT_CENTER);
+  StackNode row(props);
+  HeightPropsComponent *seat = new HeightPropsComponent();
+  row.addChild(seat);
+  TextProps label("label");
+  label.blockStyle_ = BlockStyle().truncation(TEXT_TRUNCATION_ELLIPSIS);
+  seat->addChild(new TextNode(label));
+  // Liveness stops at the label. Proving uniqueness also visits its empty sibling.
+  RowTraversalProbe *empty = new RowTraversalProbe();
+  seat->addChild(empty);
+  RowShapeWorkSource source(true);
+  RowWidthConsultation widths(
+      seat, 1, 100, 8, RailSpacing(12, 8, 9), ROW_UNDECLARED_WIDTH_NATURAL_LABELS_SHARE, &source);
+  const int tallyVisits = empty->visits;
+  const RowChildWidth result = widths.next(seat);
+  LOKA_VERIFY(tallyVisits == 1);
+  LOKA_VERIFY(empty->visits == 2);
+  LOKA_VERIFY(result.width() == 100 && source.calls == 0);
+
+  empty->visits = 0;
+  RowLayoutMetrics metrics;
+  metrics.textHeight = 11;
+  LOKA_VERIFY(computeRowLayoutResultY(
+                  &row, rowState(100), metrics, RailSpacing(12, 8, 9), &source, 0, &checkWrappedLabelOffer, 8, 0)
+              == 11);
+  // Tally, aligned maximum height, placement. The placement reads width and height together.
+  LOKA_VERIFY(empty->visits == 3);
+
+  empty->visits = 0;
+  RowWidthConsultation natural(seat, 1, 100, 8, RailSpacing(12, 8, 9), ROW_UNDECLARED_WIDTH_NATURAL, &source);
+  LOKA_VERIFY(natural.next(seat).width() == 20 && source.calls == 2);
+  LOKA_VERIFY(empty->visits == 2);
 }
