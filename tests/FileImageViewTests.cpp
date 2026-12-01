@@ -288,6 +288,13 @@ void testFileImageViewHeadless()
   SeeHeadless check;
   LOKA_VERIFY(scene::detail::OneShotComposition::lend(Boundary<Root>(), check));
   LOKA_VERIFY(reads.opens == 0 && decoder.decodes == 0);
+  {
+    // A window without a platform context cannot decode, so nothing is read for it.
+    NullWindow window(0, host(def));
+    WindowAdmissionTestApp app(window);
+    app.flush();
+    LOKA_VERIFY(reads.opens == 0 && decoder.decodes == 0);
+  }
   Mount mount(decoder, def);
   LOKA_VERIFY(reads.opens == 1 && decoder.decodes == 1);
 }

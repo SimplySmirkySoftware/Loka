@@ -106,6 +106,8 @@ namespace loka
       if (!this->image_.isValid() || this->lifecycleFact() != scene::NODE_FACT_ATTACHED || !this->attachedContext())
         return;
       PlatformContext *context = this->attachedContext()->window()->context();
+      if (!context)
+        return;
       core::resource::Blob bytes;
       core::resource::Image next;
       if (ReadFileImageBlob(context, this->props.file, bytes) == platform::file::READ_OK
