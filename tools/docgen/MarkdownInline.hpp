@@ -10,7 +10,9 @@ namespace docgen
 {
   struct Run
   {
-    std::string text, url;
+    std::string text;
+    size_t linkStart;        // One-based index of the label's first run, or zero for unlinked text.
+    std::string destination; // Owned by the first run of each link.
     unsigned marks;
     bool code;
   };
@@ -291,10 +293,15 @@ namespace docgen
     }
 
     /** Consume one projected run, including its matching wrappers. Link labels use this same cursor. */
-    inline bool readRun(
-        const std::string &s, size_t &i, bool label, SpacePhase &phase, Inline &runs, std::vector<Payload> &payloads)
+    inline bool readRun(const std::string &s,
+                        size_t &i,
+                        size_t linkStart,
+                        SpacePhase &phase,
+                        Inline &runs,
+                        std::vector<Payload> &payloads)
     {
       Run run;
+      run.linkStart = linkStart;
       run.marks = 0;
       Payload payload;
       payload.open = i;
@@ -321,7 +328,7 @@ namespace docgen
       payload.first = i;
       run.code = i < s.size() && s[i] == '`';
       if (run.code ? !inlineCode(s, i, phase, run.text)
-                   : !plain(s, i, label || run.marks, runs.empty(), phase, run.text))
+                   : !plain(s, i, linkStart || run.marks, runs.empty(), phase, run.text))
         return false;
       payload.end = i;
       if (run.marks && (!markedEdges(run.text) || !take(s, i, close.c_str())))
@@ -352,13 +359,13 @@ namespace docgen
         const Run &run = runs[r];
         const Payload &p = payloads[r];
         i = p.open;
-        const bool samePrev = r && runs[r - 1].url == run.url;
+        const bool samePrev = r && runs[r - 1].linkStart == run.linkStart;
         if (samePrev && runs[r - 1].marks == run.marks && runs[r - 1].code == run.code)
           return false; // collect coalesces these runs.
         if (!run.marks)
           continue;
-        const bool sameNext = r + 1 < runs.size() && runs[r + 1].url == run.url;
-        char left = !p.open || (!samePrev && !run.url.empty()) ? 0 : s[p.open - 1];
+        const bool sameNext = r + 1 < runs.size() && runs[r + 1].linkStart == run.linkStart;
+        char left = !p.open || (!samePrev && run.linkStart) ? 0 : s[p.open - 1];
         char right = 0;
         if (sameNext)
         {
@@ -366,7 +373,7 @@ namespace docgen
           if (right == '\n')
             right = '\\'; // inlineLines consumed the physical hard-break marker.
         }
-        else if (r + 1 < runs.size() && run.url.empty())
+        else if (r + 1 < runs.size() && !run.linkStart)
           right = '[';
         const bool touching = samePrev && runs[r - 1].marks;
         const bool literal =
@@ -387,19 +394,19 @@ namespace docgen
       {
         if (!take(s, i, "["))
         {
-          if (!readRun(s, i, false, phase, out, payloads))
+          if (!readRun(s, i, 0, phase, out, payloads))
             return false;
           continue;
         }
         const size_t first = out.size();
         while (i < s.size() && s[i] != ']')
-          if (!readRun(s, i, true, phase, out, payloads))
+          if (!readRun(s, i, first + 1, phase, out, payloads))
             return false;
-        std::string url;
-        if (first == out.size() || !destination(s, i, url) || (first && out[first - 1].url == url))
+        if (first == out.size() || !destination(s, i, out[first].destination))
           return false;
-        for (size_t r = first; r < out.size(); ++r)
-          out[r].url = url;
+        const size_t previousLink = first ? out[first - 1].linkStart : 0;
+        if (previousLink && out[previousLink - 1].destination == out[first].destination)
+          return false; // The writer would merge adjacent labels with the same destination.
       }
       return phase != INTERNAL_SPACE
              && (out.empty() || (out.front().text[0] != '\n' && out.back().text[out.back().text.size() - 1] != '\n'))

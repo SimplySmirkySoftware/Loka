@@ -45,7 +45,7 @@ namespace docgen
   inline std::string style(const Run &run)
   {
     std::string result;
-    if (!run.url.empty())
+    if (run.linkStart)
       result = "loka::app::Link";
     const char *parts[] = {run.marks & 2 ? "loka::app::Bold" : "",
                            run.marks & 1 ? "loka::app::Italic" : "",
@@ -63,35 +63,35 @@ namespace docgen
   inline void appendTarget(std::string &out, const Run &run)
   {
     out += ", loka::app::LinkTarget(loka::core::String::Literal(";
-    literal(out, run.url);
+    literal(out, run.destination);
     out += "))";
   }
 
   inline void singleExpression(std::string &out, const Run &run)
   {
-    if (run.url.empty() && !run.marks && !run.code)
+    if (!run.linkStart && !run.marks && !run.code)
     {
       literal(out, run.text);
       return;
     }
-    const bool simpleLink = !run.url.empty() && !run.marks && !run.code;
-    const bool simpleCode = run.url.empty() && !run.marks && run.code;
+    const bool simpleLink = run.linkStart && !run.marks && !run.code;
+    const bool simpleCode = !run.linkStart && !run.marks && run.code;
     if (simpleLink)
       out += "doc::Link(";
     else if (simpleCode)
       out += "doc::Code(";
     else
-      out += run.url.empty() ? "loka::app::Styled(" : "loka::app::Linked(";
+      out += run.linkStart ? "loka::app::Linked(" : "loka::app::Styled(";
     literal(out, run.text);
     if (simpleLink)
     {
       out += ", ";
-      literal(out, run.url);
+      literal(out, run.destination);
     }
     else if (!simpleCode)
     {
       out += ", " + style(run);
-      if (!run.url.empty())
+      if (run.linkStart)
         appendTarget(out, run);
     }
     out += ")";
@@ -124,21 +124,27 @@ namespace docgen
       std::string &p = this->prelude;
       p += "      loka::app::AttributedString::Builder " + name + "(";
       number(p, runs.size());
-      p += ");\n      if (";
+      p += ");\n";
       for (size_t i = 0; i < runs.size(); ++i)
       {
         const Run &run = runs[i];
-        if (i)
-          p += "\n          || ";
-        p += "!" + name + (run.url.empty() ? ".append(" : ".appendLink(");
+        if (run.linkStart == i + 1)
+        {
+          p += "      {\n        const loka::app::LinkTarget target(loka::core::String::Literal(";
+          literal(p, run.destination);
+          p += "));\n";
+        }
+        const std::string indent = run.linkStart ? "        " : "      ";
+        p += indent + "if (!" + name + (run.linkStart ? ".appendLink(" : ".append(");
         p += "loka::core::String::Literal(";
         literal(p, run.text);
         p += "), " + style(run);
-        if (!run.url.empty())
-          appendTarget(p, run);
-        p += ")";
+        if (run.linkStart)
+          p += ", target";
+        p += ")) { c.noteCaptureRefusal(); return; }\n";
+        if (run.linkStart && (i + 1 == runs.size() || runs[i + 1].linkStart != run.linkStart))
+          p += "      }\n";
       }
-      p += ")\n      {\n        c.noteCaptureRefusal();\n        return;\n      }\n";
       out += name + ".build()";
     }
   };
