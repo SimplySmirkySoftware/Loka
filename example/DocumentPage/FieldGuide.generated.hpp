@@ -27,9 +27,16 @@ namespace loka_generated
     {
       namespace doc = loka::app::doc;
       // clang-format off
+      loka::app::AttributedString::Builder field1(2);
+      if (!field1.append(loka::core::String::Literal("Download the "), loka::app::TextStyle())
+          || !field1.appendLink(loka::core::String::Literal("map"), loka::app::Link, loka::app::LinkTarget(loka::core::String::Literal("https://example.org/map"))))
+      {
+        c.noteCaptureRefusal();
+        return;
+      }
       c.declare(loka::app::Column()
           << doc::Heading(1, "Field guide")
-          << doc::Paragraph(loka::app::Styled("Download the ", loka::app::TextStyle()) + doc::Link("map", "https://example.org/map"))
+          << doc::Paragraph(field1.build())
           << (doc::List()
             << doc::Item("Pack a notebook.")
             << doc::Item("Bring water."))

@@ -11,6 +11,8 @@ namespace docgen
   struct Run
   {
     std::string text, url;
+    unsigned marks;
+    bool code;
   };
   typedef std::vector<Run> Inline;
 
@@ -157,13 +159,19 @@ namespace docgen
       return true;
     }
 
-    inline bool plain(const std::string &s, size_t &i, bool label, SpacePhase &phase, std::string &out)
+    inline bool extraStripSpace(unsigned c)
+    {
+      return c == 11 || c == 12 || (c >= 0x1c && c <= 0x1f) || c == 0x85 || c == 0x2028 || c == 0x2029;
+    }
+
+    inline bool
+    plain(const std::string &s, size_t &i, bool decorated, bool firstRun, SpacePhase &phase, std::string &out)
     {
       const size_t first = i;
-      bool lineStart = !label && i == 0;
+      bool lineStart = !decorated && firstRun;
       bool digits = false;
       const char *punctuation = "\\`*_[]<&#~";
-      while (i < s.size() && s[i] != (label ? ']' : '['))
+      while (i < s.size() && !std::strchr("[]*<`", s[i]))
       {
         const size_t start = i;
         if (s[i] == '\n')
@@ -180,7 +188,7 @@ namespace docgen
         const bool encoded = s[i] == '&';
         if (encoded)
         {
-          if (!reference(s, i, scalar, out) || (scalar == 0xfeff && start != (label ? 1U : 0U)))
+          if (!reference(s, i, scalar, out) || (scalar == 0xfeff && !(firstRun && start == first)))
             return false;
         }
         else
@@ -189,17 +197,16 @@ namespace docgen
           if (escaped && ++i == s.size())
             return false;
           const char c = s[i];
-          const bool beforeLink = !label && c == '!' && i + 1 < s.size() && s[i + 1] == '[';
+          const bool beforeLink = !decorated && c == '!' && i + 1 < s.size() && s[i + 1] == '[';
           const bool needsEscape = std::strchr(punctuation, c) || (lineStart && std::strchr(">+-=", c))
                                    || (digits && (c == '.' || c == ')')) || beforeLink;
           if (escaped != needsEscape)
             return false;
           const size_t payload = i;
-          if (!readScalar(s, i, scalar) || (scalar == 0xfeff && start == (label ? 1U : 0U)))
+          if (!readScalar(s, i, scalar) || (scalar == 0xfeff && firstRun && start == first))
             return false;
-          const bool stripped = scalar == 11 || scalar == 12 || (scalar >= 0x1c && scalar <= 0x1f) || scalar == 0x85
-                                || scalar == 0x2028 || scalar == 0x2029;
-          if (!label && stripped && (start == 0 || i == s.size()))
+          const bool stripped = extraStripSpace(scalar);
+          if (!decorated && stripped && (start == 0 || i == s.size()))
             return false;
           out.append(s, payload, i - payload);
         }
@@ -209,6 +216,194 @@ namespace docgen
         lineStart = false;
       }
       return i != first;
+    }
+
+    /** Inverse of Backticks / AppendInlineCode. Re-spell the decoded bytes to verify both fence and padding. */
+    inline bool inlineCode(const std::string &s, size_t &i, SpacePhase &phase, std::string &body)
+    {
+      const size_t open = i;
+      while (i < s.size() && s[i] == '`')
+        ++i;
+      const size_t width = i - open, first = i;
+      while (i < s.size())
+      {
+        if (s[i] == '\n')
+          return false;
+        if (s[i] != '`')
+        {
+          ++i;
+          continue;
+        }
+        const size_t close = i;
+        while (i < s.size() && s[i] == '`')
+          ++i;
+        if (i - close != width)
+          continue;
+        body.assign(s, first, close - first);
+        if (body[0] == ' ' && body[body.size() - 1] == ' ' && body.find_first_not_of(' ') != std::string::npos)
+          body = body.substr(1, body.size() - 2);
+        if (body.empty())
+          return false;
+        size_t longest = 0, ticks = 0;
+        bool onlySpaces = true, onlyStripSpace = true;
+        for (size_t p = 0; p < body.size();)
+        {
+          unsigned scalar = 0;
+          if (!readScalar(body, p, scalar))
+            return false;
+          ticks = scalar == '`' ? ticks + 1 : 0;
+          if (ticks > longest)
+            longest = ticks;
+          if (scalar != ' ')
+            onlySpaces = false;
+          if (!edgeSpace(scalar))
+          {
+            if (!extraStripSpace(scalar))
+              onlyStripSpace = false;
+            if (!recordSpace(phase, scalar, false))
+              return false;
+          }
+        }
+        const bool spaced = body[0] == ' ' && body[body.size() - 1] == ' ' && !onlySpaces;
+        if (spaced && onlyStripSpace)
+          return false;
+        const std::string pad = spaced || body[0] == '`' || body[body.size() - 1] == '`' ? " " : "";
+        const std::string fence(longest + 1, '`');
+        return s.compare(open, i - open, fence + pad + body + pad + fence) == 0;
+      }
+      return false;
+    }
+
+    struct Payload
+    {
+      size_t open, first, end;
+    };
+
+    inline bool markedEdges(const std::string &text)
+    {
+      size_t last = text.size() - 1;
+      while ((static_cast<unsigned char>(text[last]) & 0xc0) == 0x80)
+        --last;
+      size_t first = 0;
+      unsigned left, right;
+      return readScalar(text, first, left) && readScalar(text, last, right) && left != '\n' && right != '\n'
+             && !edgeSpace(left) && !edgeSpace(right);
+    }
+
+    /** Consume one projected run, including its matching wrappers. Link labels use this same cursor. */
+    inline bool readRun(
+        const std::string &s, size_t &i, bool label, SpacePhase &phase, Inline &runs, std::vector<Payload> &payloads)
+    {
+      Run run;
+      run.marks = 0;
+      Payload payload;
+      payload.open = i;
+      std::string close;
+      if (s[i] == '*')
+      {
+        while (run.marks < 3 && take(s, i, "*"))
+          ++run.marks;
+        close.assign(run.marks, '*');
+      }
+      else
+      {
+        if (take(s, i, "<strong>"))
+        {
+          run.marks = 2;
+          close = "</strong>";
+        }
+        if (take(s, i, "<em>"))
+        {
+          ++run.marks;
+          close = "</em>" + close;
+        }
+      }
+      payload.first = i;
+      run.code = i < s.size() && s[i] == '`';
+      if (run.code ? !inlineCode(s, i, phase, run.text)
+                   : !plain(s, i, label || run.marks, runs.empty(), phase, run.text))
+        return false;
+      payload.end = i;
+      if (run.marks && (!markedEdges(run.text) || !take(s, i, close.c_str())))
+        return false;
+      runs.push_back(run);
+      payloads.push_back(payload);
+      return true;
+    }
+
+    inline bool alphanumeric(char c)
+    {
+      return digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    // Mirror Markdown.hpp StarEdge and WriteInline, using MarkdownInline::spell's emitted payload edges.
+    inline bool starEdge(char outside, char inside)
+    {
+      if (!outside || outside == ' ' || outside == '\t' || outside == '\n')
+        return inside >= '!' && inside <= '~';
+      return alphanumeric(inside) && outside >= '!' && outside <= '~' && outside != '*' && outside != '_'
+             && !alphanumeric(outside);
+    }
+
+    inline bool canonicalRuns(const std::string &s, const Inline &runs, const std::vector<Payload> &payloads, size_t &i)
+    {
+      for (size_t r = 0; r < runs.size(); ++r)
+      {
+        const Run &run = runs[r];
+        const Payload &p = payloads[r];
+        i = p.open;
+        const bool samePrev = r && runs[r - 1].url == run.url;
+        if (samePrev && runs[r - 1].marks == run.marks && runs[r - 1].code == run.code)
+          return false; // collect coalesces these runs.
+        if (!run.marks)
+          continue;
+        const bool sameNext = r + 1 < runs.size() && runs[r + 1].url == run.url;
+        char left = !p.open || (!samePrev && !run.url.empty()) ? 0 : s[p.open - 1];
+        char right = 0;
+        if (sameNext)
+        {
+          right = runs[r + 1].marks ? '<' : s[payloads[r + 1].first];
+          if (right == '\n')
+            right = '\\'; // inlineLines consumed the physical hard-break marker.
+        }
+        else if (r + 1 < runs.size() && run.url.empty())
+          right = '[';
+        const bool touching = samePrev && runs[r - 1].marks;
+        const bool literal =
+            sameNext && !runs[r + 1].marks && !runs[r + 1].code
+            && (s.compare(payloads[r + 1].first, 2, "\\*") == 0 || s.compare(payloads[r + 1].first, 2, "\\_") == 0);
+        const bool stars = !touching && !literal && starEdge(left, s[p.first]) && starEdge(right, s[p.end - 1]);
+        if (stars != (s[p.open] == '*'))
+          return false;
+      }
+      return true;
+    }
+
+    inline bool field(const std::string &s, Inline &out, size_t &i)
+    {
+      SpacePhase phase = LEADING;
+      std::vector<Payload> payloads;
+      while (i < s.size())
+      {
+        if (!take(s, i, "["))
+        {
+          if (!readRun(s, i, false, phase, out, payloads))
+            return false;
+          continue;
+        }
+        const size_t first = out.size();
+        while (i < s.size() && s[i] != ']')
+          if (!readRun(s, i, true, phase, out, payloads))
+            return false;
+        std::string url;
+        if (first == out.size() || !destination(s, i, url) || (first && out[first - 1].url == url))
+          return false;
+        for (size_t r = first; r < out.size(); ++r)
+          out[r].url = url;
+      }
+      return phase != INTERNAL_SPACE
+             && (out.empty() || (out.front().text[0] != '\n' && out.back().text[out.back().text.size() - 1] != '\n'))
+             && canonicalRuns(s, out, payloads, i);
     }
 
     inline bool attribute(const std::string &s, size_t &i, std::string &out)
@@ -255,27 +450,14 @@ namespace docgen
   /** Parse a complete inline field. LF denotes a physical break whose marker was consumed by the block parser. */
   inline bool parseInline(const std::string &s, Inline &out, size_t *errorOffset = 0)
   {
-    spelling::SpacePhase phase = spelling::LEADING;
     size_t i = 0;
-    while (i < s.size())
-    {
-      Run run;
-      const bool link = s[i] == '[';
-      if (link)
-        ++i;
-      if (!spelling::plain(s, i, link, phase, run.text)
-          || (link && (!spelling::destination(s, i, run.url) || (!out.empty() && run.url == out.back().url))))
-      {
-        if (errorOffset)
-          *errorOffset = i;
-        return false;
-      }
-      out.push_back(run);
-    }
+    Inline parsed;
+    const bool ok = spelling::field(s, parsed, i);
+    if (ok)
+      out.swap(parsed);
     if (errorOffset)
-      *errorOffset = i;
-    return phase != spelling::INTERNAL_SPACE
-           && (out.empty() || (out.front().text[0] != '\n' && out.back().text[out.back().text.size() - 1] != '\n'));
+      *errorOffset = ok ? s.size() : i;
+    return ok;
   }
 
   /** Strip the table's padding and its additional escape before each payload pipe. */
