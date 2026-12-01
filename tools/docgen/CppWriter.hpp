@@ -45,11 +45,11 @@ namespace docgen
   inline std::string style(const Run &run)
   {
     std::string result;
-    if (run.linkStart)
+    if (run.linked())
       result = "loka::app::Link";
-    const char *parts[] = {run.marks & 2 ? "loka::app::Bold" : "",
-                           run.marks & 1 ? "loka::app::Italic" : "",
-                           run.code ? "loka::app::Monospace" : ""};
+    const char *parts[] = {run.style().bold() ? "loka::app::Bold" : "",
+                           run.style().italic() ? "loka::app::Italic" : "",
+                           run.style().code() ? "loka::app::Monospace" : ""};
     for (unsigned i = 0; i < 3; ++i)
       if (*parts[i])
       {
@@ -63,35 +63,35 @@ namespace docgen
   inline void appendTarget(std::string &out, const Run &run)
   {
     out += ", loka::app::LinkTarget(loka::core::String::Literal(";
-    literal(out, run.destination);
+    literal(out, run.destination());
     out += "))";
   }
 
   inline void singleExpression(std::string &out, const Run &run)
   {
-    if (!run.linkStart && !run.marks && !run.code)
+    if (!run.linked() && run.style().plain())
     {
-      literal(out, run.text);
+      literal(out, run.text());
       return;
     }
-    const bool simpleLink = run.linkStart && !run.marks && !run.code;
-    const bool simpleCode = !run.linkStart && !run.marks && run.code;
+    const bool simpleLink = run.linked() && run.style().plain();
+    const bool simpleCode = !run.linked() && !run.style().emphasized() && run.style().code();
     if (simpleLink)
       out += "doc::Link(";
     else if (simpleCode)
       out += "doc::Code(";
     else
-      out += run.linkStart ? "loka::app::Linked(" : "loka::app::Styled(";
-    literal(out, run.text);
+      out += run.linked() ? "loka::app::Linked(" : "loka::app::Styled(";
+    literal(out, run.text());
     if (simpleLink)
     {
       out += ", ";
-      literal(out, run.destination);
+      literal(out, run.destination());
     }
     else if (!simpleCode)
     {
       out += ", " + style(run);
-      if (run.linkStart)
+      if (run.linked())
         appendTarget(out, run);
     }
     out += ")";
@@ -128,21 +128,21 @@ namespace docgen
       for (size_t i = 0; i < runs.size(); ++i)
       {
         const Run &run = runs[i];
-        if (run.linkStart == i + 1)
+        if (run.opensLabelAt(i))
         {
           p += "      {\n        const loka::app::LinkTarget target(loka::core::String::Literal(";
-          literal(p, run.destination);
+          literal(p, run.destination());
           p += "));\n";
         }
-        const std::string indent = run.linkStart ? "        " : "      ";
-        p += indent + "if (!" + name + (run.linkStart ? ".appendLink(" : ".append(");
+        const std::string indent = run.linked() ? "        " : "      ";
+        p += indent + "if (!" + name + (run.linked() ? ".appendLink(" : ".append(");
         p += "loka::core::String::Literal(";
-        literal(p, run.text);
+        literal(p, run.text());
         p += "), " + style(run);
-        if (run.linkStart)
+        if (run.linked())
           p += ", target";
         p += ")) { c.noteCaptureRefusal(); return; }\n";
-        if (run.linkStart && (i + 1 == runs.size() || runs[i + 1].linkStart != run.linkStart))
+        if (run.linked() && (i + 1 == runs.size() || !run.sameLabel(runs[i + 1])))
           p += "      }\n";
       }
       out += name + ".build()";

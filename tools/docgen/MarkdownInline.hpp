@@ -8,13 +8,99 @@
 
 namespace docgen
 {
-  struct Run
+  /** Emphasis and code wrappers of one decoded run.
+   * Cost: the reader constructs one per run; the checker and writer query it in constant time.
+   */
+  class RunStyle
   {
-    std::string text;
-    size_t linkStart;        // One-based index of the label's first run, or zero for unlinked text.
-    std::string destination; // Owned by the first run of each link.
-    unsigned marks;
-    bool code;
+  public:
+    RunStyle(unsigned starCount, bool code)
+        : starCount_(starCount),
+          code_(code)
+    {
+    }
+    bool bold() const
+    {
+      return (this->starCount_ & 2) != 0;
+    }
+    bool italic() const
+    {
+      return (this->starCount_ & 1) != 0;
+    }
+    bool code() const
+    {
+      return this->code_;
+    }
+    bool emphasized() const
+    {
+      return this->starCount_ != 0;
+    }
+    bool plain() const
+    {
+      return !this->emphasized() && !this->code();
+    }
+    bool operator==(const RunStyle &other) const
+    {
+      return this->starCount_ == other.starCount_ && this->code_ == other.code_;
+    }
+
+  private:
+    unsigned starCount_;
+    bool code_;
+  };
+
+  /** Decoded text and style with the index of its label's first run, if linked.
+   * Cost: the reader stores one per run; the writer borrows text per run and one destination per label.
+   */
+  class Run
+  {
+  public:
+    Run(std::string &text, const RunStyle &style, size_t labelFirst)
+        : style_(style),
+          labelFirst_(labelFirst)
+    {
+      this->text_.swap(text);
+    }
+    const std::string &text() const
+    {
+      return this->text_;
+    }
+    const RunStyle &style() const
+    {
+      return this->style_;
+    }
+    bool linked() const
+    {
+      return this->labelFirst_ != std::string::npos;
+    }
+    bool opensLabelAt(size_t index) const
+    {
+      return this->linked() && this->labelFirst_ == index;
+    }
+    /** Unlinked neighbors also share a context for canonical spelling and coalescing. */
+    bool sameLabel(const Run &other) const
+    {
+      return this->labelFirst_ == other.labelFirst_;
+    }
+    /** Only the opening run owns its label's destination. */
+    const std::string &destination() const
+    {
+      return this->destination_;
+    }
+    bool linksTo(const std::vector<Run> &runs, const std::string &target) const
+    {
+      return this->linked() && runs[this->labelFirst_].destination() == target;
+    }
+    /** The field reader transfers the decoded destination to the opening run once the label closes. */
+    void closeLabel(std::string &destination)
+    {
+      this->destination_.swap(destination);
+    }
+
+  private:
+    std::string text_, destination_;
+    RunStyle style_;
+    size_t labelFirst_;
   };
   typedef std::vector<Run> Inline;
 
@@ -295,45 +381,44 @@ namespace docgen
     /** Consume one projected run, including its matching wrappers. Link labels use this same cursor. */
     inline bool readRun(const std::string &s,
                         size_t &i,
-                        size_t linkStart,
+                        size_t labelFirst,
                         SpacePhase &phase,
                         Inline &runs,
                         std::vector<Payload> &payloads)
     {
-      Run run;
-      run.linkStart = linkStart;
-      run.marks = 0;
+      unsigned starCount = 0;
       Payload payload;
       payload.open = i;
       std::string close;
       if (s[i] == '*')
       {
-        while (run.marks < 3 && take(s, i, "*"))
-          ++run.marks;
-        close.assign(run.marks, '*');
+        while (starCount < 3 && take(s, i, "*"))
+          ++starCount;
+        close.assign(starCount, '*');
       }
       else
       {
         if (take(s, i, "<strong>"))
         {
-          run.marks = 2;
+          starCount = 2;
           close = "</strong>";
         }
         if (take(s, i, "<em>"))
         {
-          ++run.marks;
+          ++starCount;
           close = "</em>" + close;
         }
       }
       payload.first = i;
-      run.code = i < s.size() && s[i] == '`';
-      if (run.code ? !inlineCode(s, i, phase, run.text)
-                   : !plain(s, i, linkStart || run.marks, runs.empty(), phase, run.text))
+      const RunStyle style(starCount, i < s.size() && s[i] == '`');
+      std::string text;
+      if (style.code() ? !inlineCode(s, i, phase, text)
+                       : !plain(s, i, labelFirst != std::string::npos || style.emphasized(), runs.empty(), phase, text))
         return false;
       payload.end = i;
-      if (run.marks && (!markedEdges(run.text) || !take(s, i, close.c_str())))
+      if (style.emphasized() && (!markedEdges(text) || !take(s, i, close.c_str())))
         return false;
-      runs.push_back(run);
+      runs.push_back(Run(text, style, labelFirst));
       payloads.push_back(payload);
       return true;
     }
@@ -359,25 +444,25 @@ namespace docgen
         const Run &run = runs[r];
         const Payload &p = payloads[r];
         i = p.open;
-        const bool samePrev = r && runs[r - 1].linkStart == run.linkStart;
-        if (samePrev && runs[r - 1].marks == run.marks && runs[r - 1].code == run.code)
+        const bool samePrev = r && run.sameLabel(runs[r - 1]);
+        if (samePrev && runs[r - 1].style() == run.style())
           return false; // collect coalesces these runs.
-        if (!run.marks)
+        if (!run.style().emphasized())
           continue;
-        const bool sameNext = r + 1 < runs.size() && runs[r + 1].linkStart == run.linkStart;
-        char left = !p.open || (!samePrev && run.linkStart) ? 0 : s[p.open - 1];
+        const bool sameNext = r + 1 < runs.size() && run.sameLabel(runs[r + 1]);
+        char left = !p.open || (!samePrev && run.linked()) ? 0 : s[p.open - 1];
         char right = 0;
         if (sameNext)
         {
-          right = runs[r + 1].marks ? '<' : s[payloads[r + 1].first];
+          right = runs[r + 1].style().emphasized() ? '<' : s[payloads[r + 1].first];
           if (right == '\n')
             right = '\\'; // inlineLines consumed the physical hard-break marker.
         }
-        else if (r + 1 < runs.size() && !run.linkStart)
+        else if (r + 1 < runs.size() && !run.linked())
           right = '[';
-        const bool touching = samePrev && runs[r - 1].marks;
+        const bool touching = samePrev && runs[r - 1].style().emphasized();
         const bool literal =
-            sameNext && !runs[r + 1].marks && !runs[r + 1].code
+            sameNext && runs[r + 1].style().plain()
             && (s.compare(payloads[r + 1].first, 2, "\\*") == 0 || s.compare(payloads[r + 1].first, 2, "\\_") == 0);
         const bool stars = !touching && !literal && starEdge(left, s[p.first]) && starEdge(right, s[p.end - 1]);
         if (stars != (s[p.open] == '*'))
@@ -394,22 +479,24 @@ namespace docgen
       {
         if (!take(s, i, "["))
         {
-          if (!readRun(s, i, 0, phase, out, payloads))
+          if (!readRun(s, i, std::string::npos, phase, out, payloads))
             return false;
           continue;
         }
         const size_t first = out.size();
         while (i < s.size() && s[i] != ']')
-          if (!readRun(s, i, first + 1, phase, out, payloads))
+          if (!readRun(s, i, first, phase, out, payloads))
             return false;
-        if (first == out.size() || !destination(s, i, out[first].destination))
+        std::string target;
+        if (first == out.size() || !destination(s, i, target))
           return false;
-        const size_t previousLink = first ? out[first - 1].linkStart : 0;
-        if (previousLink && out[previousLink - 1].destination == out[first].destination)
+        if (first && out[first - 1].linksTo(out, target))
           return false; // The writer would merge adjacent labels with the same destination.
+        out[first].closeLabel(target);
       }
       return phase != INTERNAL_SPACE
-             && (out.empty() || (out.front().text[0] != '\n' && out.back().text[out.back().text.size() - 1] != '\n'))
+             && (out.empty()
+                 || (out.front().text()[0] != '\n' && out.back().text()[out.back().text().size() - 1] != '\n'))
              && canonicalRuns(s, out, payloads, i);
     }
 
