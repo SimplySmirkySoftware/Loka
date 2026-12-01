@@ -162,7 +162,7 @@ namespace docgen
           : width(0),
             ordinal(0)
       {
-        if (s.compare(0, 2, "- ") == 0)
+        if (s.compare(0, 2, "- ") == 0 || s.compare(0, 2, "* ") == 0)
         {
           width = 1;
           return;
@@ -177,11 +177,15 @@ namespace docgen
             number = number * 10 + static_cast<unsigned>(s[n] - '0');
           ++n;
         }
-        if (n < s.size() && s[n] == '.' && (n + 1 == s.size() || s[n + 1] == ' '))
+        if (n < s.size() && (s[n] == '.' || s[n] == ')') && (n + 1 == s.size() || s[n + 1] == ' '))
         {
           width = n + 1;
           ordinal = number;
         }
+      }
+      char symbol(const std::string &s) const
+      {
+        return width ? s[width - 1] : 0;
       }
     };
 
@@ -240,16 +244,16 @@ namespace docgen
               return error.at(row.number, "unsupported inline spelling in cell");
         }
       }
-      return i != start + 1
-             || error.at(i < lines.size() ? lines[i].number : lines[start].number, "missing table delimiter");
+      return true;
     }
 
-    inline bool list(const Lines &, size_t &, Block &, unsigned, Error &);
+    inline bool list(const Lines &, size_t &, std::vector<Block> &, char, char, unsigned, Error &);
 
     inline bool children(const Lines &body, size_t i, Block &item, unsigned depth, Error &error)
     {
       if (depth > MaximumDepth)
         return error.at(body[i].number, "item nesting exceeds 16");
+      char previous = 0;
       while (i < body.size())
       {
         if (body[i].text.empty())
@@ -262,10 +266,10 @@ namespace docgen
         else if (item.children.empty() && !item.content.empty() && body[i].text == "1.")
           return error.at(body[i].number, "expected blank line before bare ordinal");
         const Marker marker(body[i].text);
-        if (marker.width)
+        const char symbol = marker.symbol(body[i].text);
+        if (symbol)
         {
-          item.children.push_back(Block(marker.ordinal ? Block::NumberedList : Block::List));
-          if (!list(body, i, item.children.back(), depth + 1, error))
+          if (!list(body, i, item.children, symbol, previous, depth + 1, error))
             return false;
         }
         else if (isFence(body[i].text))
@@ -276,19 +280,34 @@ namespace docgen
         }
         else
           return error.at(body[i].number, "expected list or fence inside item");
+        previous = symbol;
       }
       return true;
     }
 
-    inline bool list(const Lines &lines, size_t &i, Block &block, unsigned depth, Error &error)
+    inline bool list(const Lines &lines,
+                     size_t &i,
+                     std::vector<Block> &siblings,
+                     char symbol,
+                     char previous,
+                     unsigned depth,
+                     Error &error)
     {
       if (depth > MaximumDepth)
         return error.at(lines[i].number, "list nesting exceeds 16");
+      // Mirror ContainerWriter::Frame::recordChild at the first emitted line of each sibling list.
+      const bool numbered = symbol == '.' || symbol == ')';
+      const char primary = numbered ? '.' : '-';
+      const char alternate = numbered ? ')' : '*';
+      if (symbol != (previous == primary ? alternate : primary))
+        return error.at(lines[i].number, "unexpected sibling list marker");
+      siblings.push_back(Block(numbered ? Block::NumberedList : Block::List));
+      Block &block = siblings.back();
       while (i < lines.size())
       {
         const Line &first = lines[i];
         const Marker marker(first.text);
-        if (!marker.width || (marker.ordinal != 0) != (block.kind == Block::NumberedList))
+        if (marker.symbol(first.text) != symbol)
           break;
         if (marker.ordinal && (marker.ordinal > 99 || marker.ordinal != block.children.size() + 1))
           return error.at(first.number, "expected consecutive ordinal in 1..99");
@@ -326,6 +345,7 @@ namespace docgen
 
     inline bool blocks(const Lines &lines, std::vector<Block> &out, unsigned depth, Error &error)
     {
+      char previous = 0;
       for (size_t i = 0; i < lines.size();)
       {
         const Line &line = lines[i];
@@ -333,13 +353,10 @@ namespace docgen
         if (s.empty())
           return error.at(line.number, "unexpected blank line");
         const Marker marker(s);
-        if (marker.width)
+        const char symbol = marker.symbol(s);
+        if (symbol)
         {
-          const Block::Kind kind = marker.ordinal ? Block::NumberedList : Block::List;
-          if (!out.empty() && out.back().kind == kind)
-            return error.at(line.number, "adjacent lists of the same kind");
-          out.push_back(Block(kind));
-          if (!list(lines, i, out.back(), depth + 1, error))
+          if (!list(lines, i, out, symbol, previous, depth + 1, error))
             return false;
         }
         else if (s[0] == '>')
@@ -363,7 +380,7 @@ namespace docgen
           size_t level = s.find_first_not_of('#');
           if (level == std::string::npos)
             level = s.size();
-          if (depth || level > 6 || (level != s.size() && (s[level] != ' ' || level + 1 == s.size())))
+          if (level > 6 || (level != s.size() && (s[level] != ' ' || level + 1 == s.size())))
             return error.at(line.number, "invalid heading");
           out.push_back(Block(Block::Heading));
           out.back().level = static_cast<unsigned>(level);
@@ -373,8 +390,6 @@ namespace docgen
         }
         else if (isFence(s))
         {
-          if (depth)
-            return error.at(line.number, "standalone fence inside quote");
           out.push_back(Block(Block::Fence));
           if (!fence(lines, i, out.back(), error))
             return false;
@@ -391,9 +406,7 @@ namespace docgen
             return error.at(line.number, "malformed image");
           ++i;
         }
-        else if (s[0] == '|' && !hardBreak(s)
-                 && (s == "|" || (s.compare(0, 2, "| ") == 0 && s[s.size() - 1] == '|')
-                     || (i + 1 < lines.size() && lines[i + 1].text.compare(0, 3, "| -") == 0)))
+        else if (s[0] == '|' && !hardBreak(s) && i + 1 < lines.size() && lines[i + 1].text.compare(0, 3, "| -") == 0)
         {
           out.push_back(Block(Block::Table));
           if (!table(lines, i, out.back(), error))
@@ -405,6 +418,7 @@ namespace docgen
           if (!inlineLines(lines, i, out.back().content, error))
             return false;
         }
+        previous = symbol;
         if (i != lines.size())
         {
           if (!lines[i].text.empty())
