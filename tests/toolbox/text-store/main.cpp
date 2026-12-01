@@ -9,6 +9,7 @@
 #include "app/text/TextStoreSource.hpp"
 #include "support/WindowAdmissionTestApp.hpp"
 #include "support/TestVerify.hpp"
+#include <MacMemory.h>
 #include <Fonts.h>
 #include <Menus.h>
 #include <Dialogs.h>
@@ -38,13 +39,13 @@ void loka::toolbox::testing::record(const char *label, bool pass)
 }
 namespace
 {
-  TextReplacement replacement(const char *bytes, unsigned count)
+  TextReplacement replacement(const char *bytes, unsigned count, TextPlacement placement = TextPlacement::End())
   {
     loka::core::resource::Blob blob = loka::core::resource::Blob::Create();
     LOKA_VERIFY(blob.tryAssign(reinterpret_cast<const unsigned char *>(bytes), count));
     blob.sealBytes();
     TextReplacement value;
-    LOKA_VERIFY(TextReplacement::FromUtf8(blob, TextPlacement::End(), value) == TEXT_DOCUMENT_OK);
+    LOKA_VERIFY(TextReplacement::FromUtf8(blob, placement, value) == TEXT_DOCUMENT_OK);
     return value;
   }
   class Controller : public ToolboxScenePlatformController
@@ -212,9 +213,72 @@ namespace
     record("caret bounded at end",
            controller.applyTextRequest(row, 100) && controller.readTextStore(row, reading) && reading.caret() == 6
                && reading.anchor() == 6 && !reading.changed());
+    const TextReplacement placed = replacement(body, sizeof(body) - 1, TextPlacement::AtUtf8Offset(3));
+    const bool posted = document->replace(placed) == POST_ACCEPTED;
+    app.reconcileAtCompletion();
+    const bool replaced = posted && document->replaceReply()->get().kind() == Reply<TextReplacement>::CLAMPED
+                          && controller.fresh && controller.fresh != &row;
+    record("replacement landed with clamped placement on independent row", replaced);
+    if (!replaced)
+      return;
+    record("placement offset 3 yields caret and anchor 2",
+           controller.birthReading.caret() == 2 && controller.birthReading.anchor() == 2);
+    object = TextStoreAccess::object(*controller.fresh);
+    const bool hadBody = TXNDataSize(object) == 5 * sizeof(UInt16);
+    TXNUndo(object);
+    Handle afterUndo = 0;
+    const OSStatus status = TXNGetData(object, 0, kTXNEndOffset, &afterUndo);
+    record("first undo after replacement empties body",
+           hadBody && status == noErr && (!afterUndo || GetHandleSize(afterUndo) == 0));
+    if (afterUndo)
+      DisposeHandle(afterUndo);
     UInt16 malformed = 0xd800;
     LOKA_VERIFY(TXNSetData(object, kTXNUnicodeTextData, &malformed, sizeof malformed, 0, kTXNEndOffset) == noErr);
-    chunk(controller, row, 0, end, 4, TEXT_CHUNK_REFUSED_MALFORMED, 0, "");
+    chunk(controller, *controller.fresh, 0, end, 4, TEXT_CHUNK_REFUSED_MALFORMED, 0, "");
+  }
+  void observeMlteNul()
+  {
+    Rect rect = {0, 0, 32, 32};
+    TXNObject object = 0;
+    TXNFrameID frame;
+    Handle body = 0;
+    UInt16 input[] = {'a', 0, 'b'};
+    long size = -1;
+    bool roundtrip = false;
+    if (TXNNewObject(0,
+                     0,
+                     &rect,
+                     kTXNDoNotInstallDragProcsMask,
+                     kTXNTextEditStyleFrameType,
+                     kTXNTextFile,
+                     kTXNUnicodeEncoding,
+                     &object,
+                     &frame,
+                     0)
+        == noErr)
+    {
+      const OSStatus write = TXNSetData(object, kTXNUnicodeTextData, input, sizeof input, 0, kTXNEndOffset);
+      if (TXNGetData(object, 0, kTXNEndOffset, &body) == noErr)
+      {
+        size = body ? GetHandleSize(body) : 0;
+        roundtrip =
+            write == noErr && size == static_cast<long>(sizeof input) && !std::memcmp(*body, input, sizeof input);
+      }
+    }
+    std::fprintf(transcript, "INFO mlte nul roundtrip=%s size=%ld units=[", roundtrip ? "yes" : "no", size);
+    if (body && size > 0)
+    {
+      HLock(body);
+      const UInt16 *units = reinterpret_cast<const UInt16 *>(*body);
+      for (long i = 0; i < size / static_cast<long>(sizeof(UInt16)); ++i)
+        std::fprintf(transcript, "%s%04x", i ? "," : "", static_cast<unsigned>(units[i]));
+      HUnlock(body);
+    }
+    std::fputs("]\r", transcript);
+    if (body)
+      DisposeHandle(body);
+    if (object)
+      TXNDeleteObject(object);
   }
   void refusals(ToolboxWindow &window)
   {
@@ -241,7 +305,9 @@ namespace
                controller.createTextStore(seed, 0, old, oldReading) == TEXT_STORE_BORN);
         if (!old)
           return;
-        TextStoreAccess::entry(*old, TXNGetChangeCount(TextStoreAccess::object(*old)) + 1);
+        const unsigned long n = TXNGetChangeCount(TextStoreAccess::object(*old));
+        TextStoreAccess::entry(*old, n + 1);
+        TextStoreAccess::entry(*old, n);
       }
       failure = failuresToInject[i];
       TextStoreSource source(failure == NONE ? replacement("a\0b", 3) : value);
@@ -315,6 +381,7 @@ int main()
   {
     SetPort(window.window());
     exercise(window, platform);
+    observeMlteNul();
     refusals(window);
     exitOrder(window, true);
     record("destroy reached bucket witness", exitEditors == 0);

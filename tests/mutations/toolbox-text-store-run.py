@@ -28,6 +28,10 @@ MUTATIONS = {
     "skip-entry-observations": (VEHICLE,
         "TextStoreAccess::entry(row, n + 1);\n    TextStoreAccess::entry(row, n);", "(void)n;"),
     "invert-version": (MARK, "version > 0x01008000UL", "version <= 0x01008000UL"),
+    "placement-offset-ignored": (STORE,
+        "placement.kind() == TextPlacement::END\n"
+        "        || (placement.kind() == TextPlacement::AT_UTF8_OFFSET && source.logicalOffset() <= placement.utf8Offset())",
+        "placement.kind() == TextPlacement::END"),
     "parking-refusal-class": (TEXT / "ToolboxTextParking.cpp",
         ": TEXT_STORE_REFUSED_UNSUPPORTED;", ": TEXT_STORE_REFUSED_ALLOCATION;"),
     "allocation-refusal-class": (STORE, "status == noErr || status == memFullErr ?", "status == noErr ?"),
