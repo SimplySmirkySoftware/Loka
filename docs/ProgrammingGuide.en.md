@@ -2375,7 +2375,8 @@ inspectable, it is moving in the right direction for Loka.
 
 The native Linux testing build provides `LokaDocGen <in.md> <out.hpp> <ClassName>`
 for authoring a static page in UTF-8 Markdown. It reads the document writer’s
-headings, plain text and links, bullet and numbered lists with nested lists or
+headings, plain text, emphasis, inline code, and links with styled labels. It also reads
+bullet and numbered lists with nested lists or
 fenced code, tables, rules, quotes, and standalone images. Use backtick fences
 without a language tag. The FieldGuide example commits the generated header
 alongside its Markdown source so cross builds can include it directly.
