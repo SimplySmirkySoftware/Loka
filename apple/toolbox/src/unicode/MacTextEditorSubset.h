@@ -291,6 +291,8 @@ extern "C"
                         TXNFrameID *oTXNFrameID,
                         TXNObjectRefcon iRefCon);
   void TXNDeleteObject(TXNObject iTXNObject);
+  OSStatus TXNAttachObjectToWindow(TXNObject object, GWorldPtr port, Boolean isWindow);
+  Boolean TXNIsObjectAttachedToWindow(TXNObject object);
   OSStatus TXNSetTXNObjectControls(TXNObject iTXNObject,
                                    Boolean iClearAll,
                                    ItemCount iControlCount,

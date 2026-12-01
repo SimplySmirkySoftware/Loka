@@ -103,6 +103,8 @@ FUNCTIONS = (
      ("const FSSpec *", "WindowRef", "Rect *", "TXNFrameOptions", "TXNFrameType", "TXNFileType",
       "TXNPermanentTextEncodingType", "TXNObject *", "TXNFrameID *", "TXNObjectRefcon")),
     ("TXNDeleteObject", "void", ("TXNObject",)),
+    ("TXNAttachObjectToWindow", "OSStatus", ("TXNObject", "GWorldPtr", "Boolean")),
+    ("TXNIsObjectAttachedToWindow", "Boolean", ("TXNObject",)),
     ("TXNSetTXNObjectControls", "OSStatus",
      ("TXNObject", "Boolean", "ItemCount", "TXNControlTag *", "TXNControlData *")),
     ("TXNFocus", "void", ("TXNObject", "Boolean")),
