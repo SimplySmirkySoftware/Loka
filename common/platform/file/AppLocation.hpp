@@ -13,6 +13,32 @@ namespace loka
   {
     namespace file
     {
+      /** Validates one file name or one folder/file pair and returns the separator offset.
+          A single name returns npos. Callers choose the portable or native separator. */
+      inline bool SplitApplicationRelative(const std::string &relative, char separator, std::size_t &split)
+      {
+        split = std::string::npos;
+        std::size_t start = 0;
+        for (std::size_t i = 0; i <= relative.size(); ++i)
+        {
+          if (i == relative.size() || relative[i] == separator)
+          {
+            const std::size_t count = i - start;
+            if (!count || relative.compare(start, count, ".") == 0 || relative.compare(start, count, "..") == 0)
+              return false;
+            if (i == relative.size())
+              return true;
+            if (split != std::string::npos)
+              return false;
+            split = i;
+            start = i + 1;
+          }
+          else if (relative[i] == '/' || relative[i] == '\\' || relative[i] == ':' || relative[i] == '\0')
+            return false;
+        }
+        return false;
+      }
+
       /**
        * Reports whether an application-relative item names a file at most one folder deep.
        *
@@ -38,21 +64,8 @@ namespace loka
 #else
         const char separator = '/';
 #endif
-        std::size_t start = 0;
-        unsigned int components = 0;
-        for (std::size_t i = 0; i <= relative.size(); ++i)
-        {
-          if (i == relative.size() || relative[i] == separator)
-          {
-            const std::string name = relative.substr(start, i - start);
-            if (++components > 2 || name.empty() || name == "." || name == "..")
-              return false;
-            start = i + 1;
-          }
-          else if (relative[i] == '/' || relative[i] == '\\' || relative[i] == ':' || relative[i] == '\0')
-            return false;
-        }
-        return true;
+        std::size_t split;
+        return SplitApplicationRelative(relative, separator, split);
       }
 
       /**

@@ -24,14 +24,20 @@ namespace loka
 
       bool empty() const { return !this->payload_.isValid(); }
 
+      int compare(const FileLocator &other) const
+      {
+        if (this->sharesRepresentation(other))
+          return 0;
+        if (this->empty() || other.empty())
+          return this->empty() ? -1 : 1;
+        if (this->payload_->size != other.payload_->size)
+          return this->payload_->size < other.payload_->size ? -1 : 1;
+        return std::memcmp(this->payload_->bytes(), other.payload_->bytes(), this->payload_->size);
+      }
+
       bool operator==(const FileLocator &other) const
       {
-        if (this->payload_ == other.payload_)
-          return true;
-        if (this->empty() || other.empty())
-          return false;
-        return this->payload_->size == other.payload_->size &&
-               std::memcmp(this->payload_->bytes(), other.payload_->bytes(), this->payload_->size) == 0;
+        return this->compare(other) == 0;
       }
 
       bool operator!=(const FileLocator &other) const { return !(*this == other); }

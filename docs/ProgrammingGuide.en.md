@@ -1682,6 +1682,12 @@ fixed-at-creation rule. For example:
 ClipBox().height(240) << ImageView().image(this->photo_.state());
 ```
 
+To show a picture shipped with the app, write `ImageView().file("Pictures/map.png").size(240, 160)`.
+Use one file name or one folder and a file name, separated by `/`. Empty names, `.`, `..`,
+backslashes and colons are refused. You can also pass a `File` directly. Supported image
+formats depend on the target. A failed load keeps the previous picture, or leaves the view
+empty on its first load. Hiding the picture with `Show` drops it. Showing it again reads the file anew.
+
 SmirkyCard's JavaScript has `ClipBox(child, options?)` with the same options as its `Box`.
 
 `Box().clipChildren()` and `Card().clipChildren()` request clipping of children

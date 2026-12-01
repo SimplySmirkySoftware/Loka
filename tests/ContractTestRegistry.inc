@@ -1,3 +1,12 @@
+#ifdef LOKA_FILE_IMAGE_TESTS
+LOKA_TEST(testFileImageViewDetachAndRetire)
+LOKA_TEST(testFileImageViewAllocationRefusals)
+LOKA_TEST(testFileImageViewLayout)
+LOKA_TEST(testFileImageViewHeadless)
+LOKA_TEST(testFileImageViewPark)
+LOKA_TEST(testFileImageViewRefusals)
+LOKA_TEST(testFileImageViewLocatorAndPaths)
+#endif
 LOKA_TEST(testTextUnitsDiffOverloads)
 LOKA_TEST(testTextUnitsRoundTrip)
 LOKA_TEST(testTextUnitsCapacity)

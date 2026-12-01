@@ -1,7 +1,8 @@
 #ifndef LOKA_APP2_IMAGE_VIEW_HPP
 #define LOKA_APP2_IMAGE_VIEW_HPP
 
-#include "app/scene/Node.hpp"
+#include "app/scene/node/ComponentNode.hpp"
+#include "core/io/File.hpp"
 #include "core/resource/Image.hpp"
 #include "core/State.hpp"
 #include <cassert>
@@ -277,7 +278,172 @@ namespace loka
       return result;
     }
 
-    typedef ImageViewDefinition ImageView;
+    class FileImageViewNode;
+
+    /** A file declaration owns its source and the presentation of one image. */
+    struct FileImageViewProps : scene::NodePropsBase<FileImageViewProps>
+    {
+      typedef FileImageViewNode NodeType;
+      struct TypeTag
+      {
+      };
+      file::File file;
+      int width;
+      int height;
+      ImageViewAttr attr;
+      bool hasAttr;
+
+      FileImageViewProps(const file::File &source, const ImageViewProps &p)
+          : file(source),
+            width(p.width_),
+            height(p.height_),
+            attr(p.attr_),
+            hasAttr(p.hasAttr_)
+      {
+      }
+      bool operator<(const scene::PropsBase &rhs) const;
+    };
+
+    class FileImageViewNode : public scene::ComponentNodeWithProps<FileImageViewProps>
+    {
+    public:
+      explicit FileImageViewNode(const FileImageViewProps &p);
+      bool apply(const FileImageViewProps &incoming);
+
+    private:
+      scene::NodeState<core::resource::Image> image_;
+      ImageViewDefinition leaf() const;
+      void projectLeaf();
+      void load();
+      void drop();
+      virtual void composeChildren(scene::NodeComposition &composition);
+      virtual void attachNode(scene::NodeComposition &composition);
+      virtual void detachNode(scene::NodeComposition &composition);
+      virtual void onLifecycleFactChanged(scene::NodeLifecycleFact previous, scene::NodeLifecycleFact next);
+    };
+
+    namespace scene
+    {
+      template <> struct NodePropsApplier<FileImageViewNode, FileImageViewProps>
+      {
+        static bool apply(FileImageViewNode *node, const FileImageViewProps &props)
+        {
+          return node->apply(props);
+        }
+      };
+    } // namespace scene
+
+    namespace detail
+    {
+      file::File PortableImageFile(const core::String &path);
+
+      template <class Derived>
+      struct FileImageDefinitionBase : scene::NodeDefinition<FileImageViewProps, FileImageViewNode>,
+                                       scene::TestIdDslMixin<Derived>
+      {
+        FileImageDefinitionBase(const FileImageViewProps &p, const scene::NodeDefinitionBase &from)
+            : scene::NodeDefinition<FileImageViewProps, FileImageViewNode>(p)
+        {
+          this->copyTestIdPolicyFrom(from);
+        }
+        Derived &size(int width, int height)
+        {
+          this->props.width = width;
+          this->props.height = height;
+          return static_cast<Derived &>(*this);
+        }
+      };
+
+      struct FileImageWithAttr : FileImageDefinitionBase<FileImageWithAttr>
+      {
+        FileImageWithAttr(const FileImageViewProps &p, const scene::NodeDefinitionBase &from)
+            : FileImageDefinitionBase<FileImageWithAttr>(p, from)
+        {
+        }
+      };
+      struct FileImageDefinition : FileImageDefinitionBase<FileImageDefinition>
+      {
+        FileImageDefinition(const FileImageViewProps &p, const scene::NodeDefinitionBase &from)
+            : FileImageDefinitionBase<FileImageDefinition>(p, from)
+        {
+        }
+        FileImageWithAttr attr(const ImageViewAttr &value) const
+        {
+          FileImageViewProps p(this->props);
+          assert(!p.hasAttr);
+          p.attr = value;
+          p.hasAttr = true;
+          return FileImageWithAttr(p, *this);
+        }
+      };
+
+      template <class Derived, class Leaf, class FileDefinition> struct ImageViewEntry : Leaf
+      {
+        ImageViewEntry() {}
+        explicit ImageViewEntry(const ImageViewProps &p)
+            : Leaf(p)
+        {
+        }
+        Derived &size(int width, int height)
+        {
+          Leaf::size(width, height);
+          return static_cast<Derived &>(*this);
+        }
+        Derived &testId(const char *id)
+        {
+          this->setTestId(id);
+          return static_cast<Derived &>(*this);
+        }
+        Derived &testId()
+        {
+          this->setAutoTestId();
+          return static_cast<Derived &>(*this);
+        }
+        Derived &noop()
+        {
+          return static_cast<Derived &>(*this);
+        }
+
+        FileDefinition file(const file::File &source) const
+        {
+          return FileDefinition(FileImageViewProps(source, this->props), *this);
+        }
+        FileDefinition file(const core::String &path) const
+        {
+          return this->file(PortableImageFile(path));
+        }
+        FileDefinition file(const char *path) const
+        {
+          return this->file(core::String::Literal(path));
+        }
+      };
+
+      struct ImageViewEntryWithAttr
+          : ImageViewEntry<ImageViewEntryWithAttr, ImageViewDefinitionWithAttr, FileImageWithAttr>
+      {
+        ImageViewEntryWithAttr(const ImageViewProps &p, const scene::NodeDefinitionBase &from)
+            : ImageViewEntry<ImageViewEntryWithAttr, ImageViewDefinitionWithAttr, FileImageWithAttr>(p)
+        {
+          this->copyTestIdPolicyFrom(from);
+        }
+      };
+    } // namespace detail
+
+    /** Displays an image supplied by State or read from a file on attach. */
+    struct ImageView : detail::ImageViewEntry<ImageView, ImageViewDefinition, detail::FileImageDefinition>
+    {
+      ImageView() {}
+      ImageView(const ImageViewProps &p)
+          : detail::ImageViewEntry<ImageView, ImageViewDefinition, detail::FileImageDefinition>(p)
+      {
+      }
+      detail::ImageViewEntryWithAttr attr(const ImageViewAttr &value) const
+      {
+        ImageViewProps p(this->props);
+        p.attr(value);
+        return detail::ImageViewEntryWithAttr(p, *this);
+      }
+    };
   } // namespace app
 } // namespace loka
 
