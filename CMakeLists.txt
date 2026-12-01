@@ -288,27 +288,39 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       target_compile_definitions(DocGenFieldGuideRender PRIVATE
         DOCGEN_HEADER="FieldGuide.generated.hpp" DOCGEN_PAGE=FieldGuidePage)
 
-      add_custom_command(OUTPUT ${docgen_output}/Literal.generated.hpp
-        COMMAND LokaDocGen ${docgen_tests}/Literal.md ${docgen_output}/Literal.generated.hpp LiteralPage
-        DEPENDS LokaDocGen ${docgen_tests}/Literal.md VERBATIM)
-      add_executable(DocGenLiteralRender ${docgen_tests}/Render.cpp ${docgen_output}/Literal.generated.hpp)
-      target_include_directories(DocGenLiteralRender PRIVATE ${docgen_output} ${docgen_guide})
-      target_compile_definitions(DocGenLiteralRender PRIVATE
-        DOCGEN_HEADER="LiteralFixture.hpp" DOCGEN_PAGE=LiteralPage)
-      target_compile_options(DocGenLiteralRender PRIVATE -trigraphs)
-      foreach(target DocGenFieldGuideRender DocGenLiteralRender)
+      set(docgen_renders DocGenFieldGuideRender)
+      foreach(case Literal ListSiblings Ordinal99 QuoteBlocks PipeParagraphs)
+        set(header ${case}.generated.hpp)
+        add_custom_command(OUTPUT ${docgen_output}/${header}
+          COMMAND LokaDocGen ${docgen_tests}/${case}.md ${docgen_output}/${header} ${case}Page
+          DEPENDS LokaDocGen ${docgen_tests}/${case}.md VERBATIM)
+        set(target DocGen${case}Render)
+        add_executable(${target} ${docgen_tests}/Render.cpp ${docgen_output}/${header})
+        target_include_directories(${target} PRIVATE ${docgen_output})
+        if(case STREQUAL "Literal")
+          set(header LiteralFixture.hpp)
+          target_include_directories(${target} PRIVATE ${docgen_guide})
+          target_compile_options(${target} PRIVATE -trigraphs)
+        endif()
+        target_compile_definitions(${target} PRIVATE DOCGEN_HEADER="${header}" DOCGEN_PAGE=${case}Page)
+        list(APPEND docgen_renders ${target})
+        add_test(NAME testDocGen${case} COMMAND ${CMAKE_COMMAND}
+          -DCASE=Fixture -DEXPECTED=${docgen_tests}/${case}.md -DRENDER=$<TARGET_FILE:${target}>
+          -DWORK=${docgen_output}/${case} -P ${docgen_tests}/Compare.cmake)
+      endforeach()
+      foreach(target ${docgen_renders})
         target_link_libraries(${target} PRIVATE LokaCommonShippingCompileTest)
       endforeach()
-      foreach(target LokaDocGen DocGenLimitedWrite DocGenFieldGuideRender DocGenLiteralRender)
+      foreach(target LokaDocGen DocGenLimitedWrite ${docgen_renders})
         set_target_properties(${target} PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)
         target_compile_options(${target} PRIVATE -fno-exceptions)
         loka_enable_warnings(${target})
       endforeach()
 
-      foreach(case Freshness Markdown Html Literal)
+      foreach(case Freshness Markdown Html)
         add_test(NAME testDocGen${case} COMMAND ${CMAKE_COMMAND}
           -DCASE=${case} -DGEN=$<TARGET_FILE:LokaDocGen> -DGUIDE=${docgen_guide}
-          -DRENDER=$<TARGET_FILE:DocGenFieldGuideRender> -DLITERAL_RENDER=$<TARGET_FILE:DocGenLiteralRender>
+          -DRENDER=$<TARGET_FILE:DocGenFieldGuideRender>
           -DWORK=${docgen_output}/${case} -P ${docgen_tests}/Compare.cmake)
       endforeach()
       foreach(case Refusals AtomicWrite)
