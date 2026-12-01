@@ -125,6 +125,8 @@ namespace loka
           return child;
         }
 
+        // The measurement walks below call this directly: they descend through wrappers
+        // themselves, so forwarding there would rescan each wrapper chain per level.
         int declaredWidth(scene::Node *node)
         {
           if (!node)
@@ -319,7 +321,7 @@ namespace loka
                 continue;
               // A declared width (a sized ImageView or RectSurface) wins before
               // the rail is asked, as in the column and row paths below.
-              int resolved = declaredChildWidthForColumn(seat);
+              int resolved = declaredWidth(seat);
               if (resolved < 0)
               {
                 short measured = 0;
@@ -408,7 +410,7 @@ namespace loka
             {
               if (!childTakesLayoutSeat(seat))
                 continue;
-              int resolved = declaredChildWidthForColumn(seat);
+              int resolved = declaredWidth(seat);
               if (resolved < 0)
               {
                 short natural = 0;
@@ -470,7 +472,7 @@ namespace loka
                                                            content ? content->childrenCount() : 0);
         for (scene::Node *child = children.next(); child; child = children.next())
         {
-          int resolved = declaredChildWidthForColumn(child);
+          int resolved = declaredWidth(child);
           if (resolved < 0)
           {
             short measured = 0;
