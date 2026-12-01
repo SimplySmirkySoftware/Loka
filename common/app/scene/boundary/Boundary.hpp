@@ -445,11 +445,12 @@ namespace loka
         }
         /** Keeps observation registration bounded by the composition walk,
             including early returns; detach never opens a registration pass. */
-        class ObservedStatePassScope
+        class ObservedStatePassScope : private BoundaryComposePhaseScope
         {
         public:
           ObservedStatePassScope(BoundaryNode *boundary, ComposeEvent event)
-              : boundary_(event == COMPOSE_EVENT_DETACH ? 0 : boundary)
+              : BoundaryComposePhaseScope(boundary ? boundary->beginComposePhaseScope() : BoundaryComposePhaseScope(0)),
+                boundary_(event == COMPOSE_EVENT_DETACH ? 0 : boundary)
           {
             if (this->boundary_)
               this->boundary_->beginObservedStatePass();
@@ -525,26 +526,12 @@ namespace loka
         {
           this->registerBranchSeatDirtySources(this->branchSeats_);
         }
-        void registerBranchSeatDirtySources(BoundaryBranchSeatState &scope)
+        void registerBranchSeatDirtySources(DirtySourceRegistrar &registrar)
         {
-          const std::vector<BoundaryBranchSeatPlanEntry> &plans = scope.plans();
-          for (size_t i = 0; i < plans.size(); ++i)
-          {
-            if (!plans[i].dirtySource)
-            {
-              continue;
-            }
-            const detail::SeatReservation *reservation = plans[i].seat()->seatReservation();
-            if (reservation)
-              reservation->request().observe(plans[i].dirtySource);
-            this->registerObservedState(
-                plans[i].dirtySource,
-                static_cast<NodeDirtyFlags>(NODE_DIRTY_CHILD | NODE_DIRTY_LAYOUT));
-            BoundaryBranchSeatState *nested = plans[i].seat()->declaredBranchSeats();
-            if (nested)
-              this->registerBranchSeatDirtySources(*nested);
-          }
+          this->registerBranchSeatDirtySources(this->branchSeats_, registrar);
         }
+        void registerBranchSeatDirtySources(BoundaryBranchSeatState &scope);
+        void registerBranchSeatDirtySources(BoundaryBranchSeatState &scope, DirtySourceRegistrar &registrar);
         /** Publish staged declarations and rows before observing the accepted
             scope tree once. Callers choose the owning boundary or a newly
             installed declaration scope; nested scopes are visited recursively.
@@ -575,50 +562,8 @@ namespace loka
             direct-root compose path (Scene::prepareRootBoundaryCompose, #127) so
             both re-register on every non-DETACH compose window, paired with
             beginObservedStatePass(). */
-        static void declareBoundaryDirtySources(Node *node, BoundaryNode *owner)
-        {
-          if (!node || !owner)
-          {
-            return;
-          }
-          if (!node->prepareObservedUses())
-          {
-            owner->noteComposeAllocationFailure();
-            return;
-          }
-          class LocalDirtySourceRegistrar : public DirtySourceRegistrar
-          {
-          public:
-            explicit LocalDirtySourceRegistrar(BoundaryNode *boundary, Node *node)
-                : boundary_(boundary), node_(node)
-            {
-            }
-
-            virtual void markDirtyOnChange(loka::core::StateBase *state, NodeDirtyFlags flags)
-            {
-              if (!boundary_ || !state)
-              {
-                return;
-              }
-              boundary_->registerObservedState(state, flags, node_);
-            }
-
-            virtual void markDirtyOnOwnInput(NodeDirtyFlags flags)
-            {
-              if (!this->boundary_->observedState_.registerOwnInput(this->boundary_, this->node_, flags))
-                this->boundary_->noteComposeAllocationFailure();
-            }
-
-          private:
-            BoundaryNode *boundary_;
-            Node *node_;
-          };
-          LocalDirtySourceRegistrar registrar(owner, node);
-#ifdef TEST_BUILD
-          ++testing::paintBaselineStats().dirtySourceDeclarations;
-#endif
-          node->declareDirtySources(registrar);
-        }
+        static void declareBoundaryDirtySources(Node *node, BoundaryNode *owner);
+        static void refreshDirtySources(Node &node);
         NodeDirtyFlags observedDirtyFlags() const
         {
           return observedState_.currentDirtyFlags();
@@ -2014,8 +1959,6 @@ namespace loka
             nextBoundary = boundary;
           }
           ObservedStatePassScope observedScope(boundary, event);
-          BoundaryComposePhaseScope composeScope =
-              boundary ? boundary->beginComposePhaseScope() : BoundaryComposePhaseScope(0);
           if (boundary)
           {
             boundary->beginComposeResult(event, parentContext.dirtyFlags());

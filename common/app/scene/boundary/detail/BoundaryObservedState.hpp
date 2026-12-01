@@ -50,26 +50,41 @@ namespace loka
         {
           ObservedUse **link = &this->uses;
           while (*link && *link != &use)
+          {
+#ifdef TEST_BUILD
+            ++testing::paintBaselineStats().unlinkRowsVisited;
+#endif
             link = &(*link)->nextSubscription;
+          }
+#ifdef TEST_BUILD
+          ++testing::paintBaselineStats().unlinkRowsVisited;
+#endif
           assert(*link == &use);
           *link = use.nextSubscription;
           clearUse(use);
         }
 
-        void prune(unsigned long generation)
+        /** The pass may have refreshed a previously visited row. Fold its final
+            contribution while pruning the generation's subscriber chain. */
+        NodeDirtyFlags prune(unsigned long generation)
         {
+          NodeDirtyFlags kept = NODE_DIRTY_NONE;
           ObservedUse **link = &this->uses;
           while (*link)
           {
             ObservedUse *use = *link;
             if (use->generation == generation)
+            {
+              kept = static_cast<NodeDirtyFlags>(kept | use->flags);
               link = &use->nextSubscription;
+            }
             else
             {
               *link = use->nextSubscription;
               clearUse(*use);
             }
           }
+          return kept;
         }
 
         void clear()
@@ -276,10 +291,7 @@ namespace loka
             for (size_t i = 0; i < entries.size(); ++i)
             {
               BoundaryObservedStateEntry &entry = entries[i];
-              entry.flags = NODE_DIRTY_NONE;
-              for (ObservedUse *use = entry.binding ? entry.binding->chain.uses : 0; use; use = use->nextSubscription)
-                entry.flags = static_cast<NodeDirtyFlags>(entry.flags | use->flags);
-              if (entry.binding) entry.binding->flags = entry.flags;
+              rebuildUnion(entry);
               dirty.include(entry.flags);
             }
             return;
@@ -289,7 +301,10 @@ namespace loka
           {
             BoundaryObservedStateBinding *binding = entries[i].binding;
             if (binding)
-              binding->chain.prune(this->pass.generation);
+            {
+              entries[i].flags = binding->chain.prune(this->pass.generation);
+              binding->flags = entries[i].flags;
+            }
             if (binding && binding->chain.uses)
             {
               ++i;
@@ -303,25 +318,8 @@ namespace loka
         /** Called by the node's synchronous withdrawal door. Identity chooses
             the embedded route or the State subscription; only the latter can
             release an entry. */
-        void withdraw(ObservedUse &use)
-        {
-          ObservedUseChain *chain = use.subscription;
-          if (!chain)
-            return;
-          chain->unlink(use);
-          if (chain == &this->ownInputRoute || chain->uses)
-            return;
-          for (size_t i = 0; i < this->entries.size(); ++i)
-          {
-            BoundaryObservedStateBinding *binding = this->entries[i].binding;
-            if (!binding || &binding->chain != chain)
-              continue;
-            releaseEntry(this->entries[i], binding->changedThunk);
-            this->entries.erase(this->entries.begin() + i);
-            return;
-          }
-        }
-
+        void withdraw(ObservedUse &use);
+        void lowerUnion(ObservedUseChain *chain);
         bool registerOwnInput(BoundaryNode *boundary, Node *node, NodeDirtyFlags flags)
         {
           if (!boundary || !node || flags == NODE_DIRTY_NONE || !DirtySourceRegistrar::acceptsOwnInput(flags))
@@ -412,6 +410,20 @@ namespace loka
       private:
         void
         registerUse(ObservedUse &use, ObservedUseChain &chain, DirtySourceKey source, Node *node, NodeDirtyFlags flags);
+
+        static void rebuildUnion(BoundaryObservedStateEntry &entry)
+        {
+          entry.flags = NODE_DIRTY_NONE;
+          for (ObservedUse *use = entry.binding ? entry.binding->chain.uses : 0; use; use = use->nextSubscription)
+          {
+#ifdef TEST_BUILD
+            ++testing::paintBaselineStats().unionRowsVisited;
+#endif
+            entry.flags = static_cast<NodeDirtyFlags>(entry.flags | use->flags);
+          }
+          if (entry.binding)
+            entry.binding->flags = entry.flags;
+        }
 
         static void releaseEntry(BoundaryObservedStateEntry &entry,
                                  void (*changedThunk)(void *))

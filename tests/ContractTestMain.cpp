@@ -168,6 +168,7 @@
 #include "LifecycleDetachTests.hpp"
 #include "NativeLifetimeTests.hpp"
 #include "NullLayoutTests.hpp"
+#include "PropsDirtySourceRefreshTests.hpp"
 #include "RowWidthConsultationTests.hpp"
 #include "HelloWorldResponsiveTests.hpp"
 #include "SimpleViewerResponsiveTests.hpp"
