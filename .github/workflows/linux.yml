@@ -73,6 +73,11 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
       - run: python3 tools/ci/check_test_asserts.py
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+      # Shipping includes macOS- and Win32-only paths skipped by the build classifier.
+      - name: Check Clang pragma guards
+        run: |
+          python3 -m unittest discover -s tools/ci -p test_check_clang_pragma_guards.py
+          python3 tools/ci/check_clang_pragma_guards.py
       - run: python3 tools/ci/check_style_vocab.py
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
       - run: python3 tools/ci/check_card_shadow_tables.py
