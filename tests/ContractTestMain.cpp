@@ -2,6 +2,8 @@
 void testFileImageViewDetachAndRetire();
 void testFileImageViewAllocationRefusals();
 void testFileImageViewLayout();
+void testImageViewDefinitionChains();
+void testImageViewFileAfterImage();
 void testFileImageViewHeadless();
 void testFileImageViewPark();
 void testFileImageViewRefusals();

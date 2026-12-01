@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace
@@ -201,6 +202,23 @@ namespace
     return *static_cast<Definition *>(copy.get());
   }
 
+  ImageView &setImage(ImageView &v, core::State<Image> *s)
+  {
+    return v.image(s);
+  }
+
+#if defined(NDEBUG) || !defined(__SANITIZE_ADDRESS__)
+  Definition fileAfterImage(core::State<Image> &state, bool styled)
+  {
+    ImageView v;
+    v.image(&state);
+    const File file("bundle/Pictures/A");
+    if (styled)
+      return v.attr(ImageViewAttr()).file(file);
+    return v.file(file);
+  }
+#endif
+
   struct SeeHeadless
   {
     bool operator()(Node *node) const
@@ -211,6 +229,53 @@ namespace
     }
   };
 } // namespace
+
+void testImageViewDefinitionChains()
+{
+  core::MutableState<Image> state;
+  ImageView v;
+  ImageView &result = setImage(v, &state);
+  LOKA_VERIFY(&result == &v && result.props.image_ == &state);
+
+  const ImageViewAttr attr = ImageViewAttr().fit(IMAGE_FIT_COVER).sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC);
+  const Definition def = ImageView().size(12, 34).attr(attr).testId("cover").file("map.png");
+  LOKA_VERIFY(def.props.width == 12 && def.props.height == 34);
+  LOKA_VERIFY(def.props.hasAttr && def.props.attr == attr);
+  LOKA_VERIFY(def.hasTestId() && def.testIdValue() == "cover");
+}
+
+void testImageViewFileAfterImage()
+{
+#if !defined(NDEBUG) && defined(__SANITIZE_ADDRESS__)
+  std::puts("[skip] Image source assertion requires a debug build without AddressSanitizer.");
+#else
+  core::MutableState<Image> state;
+  for (int styled = 0; styled < 2; ++styled)
+  {
+#ifdef NDEBUG
+    Files files;
+    Decoder decoder;
+    Reads reads;
+    Definition def = fileAfterImage(state, styled != 0);
+    Mount mount(decoder, def);
+    ImageViewNode *leaf = mount.root().resident()->childrenHead()->asImageViewNode();
+    LOKA_VERIFY(leaf->props.image_ != &state && leaf->props.image_->get().width() == 'A');
+    LOKA_VERIFY(reads.opens == 1 && decoder.decodes == 1);
+#else
+    const pid_t child = fork();
+    LOKA_VERIFY(child >= 0);
+    if (child == 0)
+    {
+      fileAfterImage(state, styled != 0);
+      _exit(0);
+    }
+    int status = 0;
+    LOKA_VERIFY(waitpid(child, &status, 0) == child);
+    LOKA_VERIFY(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+#endif
+  }
+#endif
+}
 
 void testFileImageViewHeadless()
 {

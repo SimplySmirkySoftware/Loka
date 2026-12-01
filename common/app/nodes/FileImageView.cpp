@@ -25,6 +25,38 @@ namespace loka
       return base << file::File(folder) << file::File(name);
     }
 
+    detail::FileImageDefinition ImageViewDefinition::file(const char *path) const
+    {
+      return this->file(core::String::Literal(path));
+    }
+
+    detail::FileImageDefinition ImageViewDefinition::file(const core::String &path) const
+    {
+      return this->file(detail::PortableImageFile(path));
+    }
+
+    detail::FileImageDefinition ImageViewDefinition::file(const file::File &source) const
+    {
+      assert(!this->props.image_ && "ImageView.file() requires an unset image State");
+      return detail::FileImageDefinition(FileImageViewProps(source, this->props), *this);
+    }
+
+    detail::FileImageWithAttr ImageViewDefinitionWithAttr::file(const char *path) const
+    {
+      return this->file(core::String::Literal(path));
+    }
+
+    detail::FileImageWithAttr ImageViewDefinitionWithAttr::file(const core::String &path) const
+    {
+      return this->file(detail::PortableImageFile(path));
+    }
+
+    detail::FileImageWithAttr ImageViewDefinitionWithAttr::file(const file::File &source) const
+    {
+      assert(!this->props.image_ && "ImageView.file() requires an unset image State");
+      return detail::FileImageWithAttr(FileImageViewProps(source, this->props), *this);
+    }
+
     bool FileImageViewProps::operator<(const scene::PropsBase &rhs) const
     {
       if (rhs.propsTypeId() != this->propsTypeId())

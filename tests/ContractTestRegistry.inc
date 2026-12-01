@@ -2,6 +2,8 @@
 LOKA_TEST(testFileImageViewDetachAndRetire)
 LOKA_TEST(testFileImageViewAllocationRefusals)
 LOKA_TEST(testFileImageViewLayout)
+LOKA_TEST(testImageViewDefinitionChains)
+LOKA_TEST(testImageViewFileAfterImage)
 LOKA_TEST(testFileImageViewHeadless)
 LOKA_TEST(testFileImageViewPark)
 LOKA_TEST(testFileImageViewRefusals)

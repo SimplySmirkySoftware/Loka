@@ -10,6 +10,11 @@ ImageView makeView()
   return ImageView().image(0);
 }
 
+ImageView &setImage(ImageView &v, ImageState *s)
+{
+  return v.image(s);
+}
+
 void checkTypedInitialization(ImageState &s)
 {
   ImageView v = ImageView().image(&s).size(1, 2);

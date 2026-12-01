@@ -1,6 +1,7 @@
 #ifndef LOKA_APP2_IMAGE_VIEW_HPP
 #define LOKA_APP2_IMAGE_VIEW_HPP
 
+#include "app/scene/Node.hpp"
 #include "app/scene/node/ComponentNode.hpp"
 #include "core/io/File.hpp"
 #include "core/resource/Image.hpp"
@@ -83,6 +84,12 @@ namespace loka
 
     class ImageViewNode;
     struct ImageViewDefinitionWithAttr;
+
+    namespace detail
+    {
+      struct FileImageDefinition;
+      struct FileImageWithAttr;
+    } // namespace detail
 
     struct ImageViewProps : public scene::NodePropsBase<ImageViewProps>
     {
@@ -235,6 +242,12 @@ namespace loka
       }
       ImageViewDefinitionWithAttr attr(const ImageViewAttr &value) const;
 
+      /** Selects a file source. A previously set non-null image State violates the contract and
+          asserts in debug builds. With assertions disabled, the file wins and the result drops the State. */
+      detail::FileImageDefinition file(const char *path) const;
+      detail::FileImageDefinition file(const core::String &path) const;
+      detail::FileImageDefinition file(const file::File &source) const;
+
       using loka::app::scene::NodeDefinition<ImageViewProps, ImageViewNode>::create;
     };
 
@@ -266,6 +279,12 @@ namespace loka
         this->props.size(width, height);
         return *this;
       }
+      /** Selects a file source. A previously set non-null image State violates the contract and
+          asserts in debug builds. With assertions disabled, the file wins and the result drops the State. */
+      detail::FileImageWithAttr file(const char *path) const;
+      detail::FileImageWithAttr file(const core::String &path) const;
+      detail::FileImageWithAttr file(const file::File &source) const;
+
       using loka::app::scene::NodeDefinition<ImageViewProps, ImageViewNode>::create;
     };
 
@@ -376,82 +395,9 @@ namespace loka
           return FileImageWithAttr(p, *this);
         }
       };
-
-      template <class Derived, class Leaf, class FileDefinition> struct ImageViewEntry : Leaf
-      {
-        ImageViewEntry() {}
-        explicit ImageViewEntry(const ImageViewProps &p)
-            : Leaf(p)
-        {
-        }
-        explicit ImageViewEntry(const Leaf &leaf)
-            : Leaf(leaf)
-        {
-        }
-        Derived &size(int width, int height)
-        {
-          Leaf::size(width, height);
-          return static_cast<Derived &>(*this);
-        }
-        Derived &testId(const char *id)
-        {
-          this->setTestId(id);
-          return static_cast<Derived &>(*this);
-        }
-        Derived &testId()
-        {
-          this->setAutoTestId();
-          return static_cast<Derived &>(*this);
-        }
-        Derived &noop()
-        {
-          return static_cast<Derived &>(*this);
-        }
-
-        FileDefinition file(const file::File &source) const
-        {
-          return FileDefinition(FileImageViewProps(source, this->props), *this);
-        }
-        FileDefinition file(const core::String &path) const
-        {
-          return this->file(PortableImageFile(path));
-        }
-        FileDefinition file(const char *path) const
-        {
-          return this->file(core::String::Literal(path));
-        }
-      };
-
-      struct ImageViewEntryWithAttr
-          : ImageViewEntry<ImageViewEntryWithAttr, ImageViewDefinitionWithAttr, FileImageWithAttr>
-      {
-        ImageViewEntryWithAttr(const ImageViewProps &p, const scene::NodeDefinitionBase &from)
-            : ImageViewEntry<ImageViewEntryWithAttr, ImageViewDefinitionWithAttr, FileImageWithAttr>(p)
-        {
-          this->copyTestIdPolicyFrom(from);
-        }
-      };
     } // namespace detail
 
-    /** Displays an image supplied by State or read from a file on attach. */
-    struct ImageView : detail::ImageViewEntry<ImageView, ImageViewDefinition, detail::FileImageDefinition>
-    {
-      ImageView() {}
-      ImageView(const ImageViewProps &p)
-          : detail::ImageViewEntry<ImageView, ImageViewDefinition, detail::FileImageDefinition>(p)
-      {
-      }
-      ImageView(const ImageViewDefinition &leaf)
-          : detail::ImageViewEntry<ImageView, ImageViewDefinition, detail::FileImageDefinition>(leaf)
-      {
-      }
-      detail::ImageViewEntryWithAttr attr(const ImageViewAttr &value) const
-      {
-        ImageViewProps p(this->props);
-        p.attr(value);
-        return detail::ImageViewEntryWithAttr(p, *this);
-      }
-    };
+    typedef ImageViewDefinition ImageView;
   } // namespace app
 } // namespace loka
 
