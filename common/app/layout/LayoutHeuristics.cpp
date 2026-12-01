@@ -115,56 +115,54 @@ namespace loka
         return false;
       }
 
-      int preferredChildWidthForRow(loka::app::scene::Node *child)
+      namespace
       {
-        if (!child)
+        scene::Node *declaredWidthSource(scene::Node *child)
         {
+          // A Fragment keeps its width distribution even before a definition assigns its props ID.
+          if (isLayoutPassThrough(child) && !child->asFragmentNode())
+            return singleLiveLeaf(child).leaf();
+          return child;
+        }
+
+        int declaredWidth(scene::Node *node)
+        {
+          if (!node)
+            return -1;
+          if (ImageViewNode *image = node->asImageViewNode())
+            return image->props.width_ > 0 ? image->props.width_ : -1;
+          if (RectSurfaceNode *surface = node->asRectSurfaceNode())
+            return surface->props.width_ > 0 ? surface->props.width_ : -1;
+          if (BoxNode *box = node->asBoxNode())
+          {
+            const int width = box->props.effectiveWidth();
+            return width > 0 ? width : -1;
+          }
           return -1;
         }
-        if (child->propsTypeId() == loka::app::FragmentProps::staticTypeId())
+      } // namespace
+
+      int declaredChildWidthForColumn(scene::Node *child)
+      {
+        return declaredWidth(declaredWidthSource(child));
+      }
+
+      int preferredChildWidthForRow(scene::Node *child)
+      {
+        child = declaredWidthSource(child);
+        // A Fragment distributes by composed child count, including empty children.
+        while (child && child->propsTypeId() == FragmentProps::staticTypeId())
         {
-          loka::app::scene::INestable *fragment = child->asNestable();
+          scene::INestable *fragment = child->asNestable();
           if (!fragment || fragment->childrenCount() == 0)
-          {
             return 0;
-          }
-          if (fragment->childrenCount() == 1)
-          {
-            return preferredChildWidthForRow(fragment->childrenHead());
-          }
-          return -1;
+          if (fragment->childrenCount() != 1)
+            return -1;
+          child = fragment->childrenHead();
         }
-        if (child->asOpenFileDialogNode())
-        {
-          // A dialog never paints in the Row: it is a materialized resource
-          // (the Show that opens it is a node while the dialog is up), not a
-          // seat. Like an empty Fragment it takes neither width nor a gap,
-          // so opening it leaves the visual siblings' allocation unchanged
-          // (#588).
+        if (child && child->asOpenFileDialogNode())
           return 0;
-        }
-        if (loka::app::ImageViewNode *image = child->asImageViewNode())
-        {
-          if (image->props.width_ > 0)
-          {
-            return image->props.width_;
-          }
-        }
-        if (loka::app::RectSurfaceNode *surface = child->asRectSurfaceNode())
-        {
-          if (surface->props.width_ > 0)
-          {
-            return surface->props.width_;
-          }
-        }
-        if (loka::app::BoxNode *box = child->asBoxNode())
-        {
-          if (box->props.effectiveWidth() > 0)
-          {
-            return box->props.effectiveWidth();
-          }
-        }
-        return -1;
+        return declaredWidth(child);
       }
 
       SeatLeaves singleLiveLeaf(scene::Node *seat)

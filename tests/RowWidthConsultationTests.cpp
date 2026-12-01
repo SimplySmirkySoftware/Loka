@@ -1708,6 +1708,160 @@ namespace
   };
 } // namespace
 
+namespace
+{
+  class WidthImage : public loka::app::ImageViewNode
+  {
+  public:
+    explicit WidthImage(const loka::app::ImageViewProps &props)
+        : ImageViewNode(props),
+          offer()
+    {
+    }
+    virtual short layoutProjected(loka::app::scene::IPlatformController *, loka::app::scene::LayoutState &state)
+    {
+      this->offer = state;
+      return static_cast<short>(state.y + this->props.height_);
+    }
+    loka::app::scene::LayoutState offer;
+  };
+
+  WidthImage *newWidthImage()
+  {
+    using namespace loka::app;
+    return static_cast<WidthImage *>(
+        scene::NodeDefinition<ImageViewProps, WidthImage>(ImageViewProps().size(40, 12)).create());
+  }
+
+  void checkImageSeat(loka::app::StackAxis axis, bool resize)
+  {
+    using namespace loka::app;
+    enum Shape
+    {
+      BARE,
+      COMPONENT,
+      COMPONENT_WITH_EMPTY_SIBLING
+    };
+    for (int shape = BARE; shape <= COMPONENT_WITH_EMPTY_SIBLING; ++shape)
+    {
+      NullScenePlatformController platform;
+      StackNode parent(axis == STACK_AXIS_COLUMN ? Column().alignHorizontal(HORIZONTAL_ALIGNMENT_CENTER).gap(4).props
+                                                 : Row().gap(4).props);
+      WidthImage *image = newWidthImage();
+      if (shape != BARE)
+      {
+        HeightPropsComponent *component = new HeightPropsComponent();
+        component->addChild(image);
+        if (shape == COMPONENT_WITH_EMPTY_SIBLING)
+          component->addChild(Fragment().create());
+        parent.addChild(component);
+      }
+      else
+        parent.addChild(image);
+      HeightButton *after = new HeightButton(ButtonProps());
+      parent.addChild(after);
+      scene::LayoutState state = rowState(200);
+      state.x = 10;
+      platform.projectLayoutForTesting(&parent, state);
+      if (resize)
+      {
+        LOKA_VERIFY(ImageView().size(80, 16).applyPropsToNode(image));
+        platform.projectLayoutForTesting(&parent, state);
+      }
+      const int width = resize ? 80 : 40;
+      if (axis == STACK_AXIS_COLUMN)
+      {
+        LOKA_VERIFY(image->offer.x == 10 + (200 - width) / 2);
+        LOKA_VERIFY(after->offer.x == 10 && after->offer.y == (resize ? 20 : 16));
+      }
+      else
+      {
+        LOKA_VERIFY(after->offer.x == 10 + width + 4);
+        LOKA_VERIFY(after->offer.width == 200 - width - 4 && image->offer.x == 10);
+      }
+      LOKA_VERIFY(image->offer.width == width);
+    }
+  }
+} // namespace
+
+void testColumnSingleLeafWidth()
+{
+  checkImageSeat(loka::app::STACK_AXIS_COLUMN, false);
+}
+void testRowSingleLeafWidth()
+{
+  checkImageSeat(loka::app::STACK_AXIS_ROW, false);
+}
+void testColumnRetainedSingleLeafWidth()
+{
+  checkImageSeat(loka::app::STACK_AXIS_COLUMN, true);
+}
+void testRowRetainedSingleLeafWidth()
+{
+  checkImageSeat(loka::app::STACK_AXIS_ROW, true);
+}
+
+void testSingleLeafWidthControls()
+{
+  using namespace loka::app;
+  enum Shape
+  {
+    EMPTY,
+    TWO_LEAVES,
+    SINGLE_FRAGMENT,
+    FRAGMENT_AROUND_COMPONENT,
+    MULTI_CHILD_FRAGMENT
+  };
+  for (int shape = EMPTY; shape <= MULTI_CHILD_FRAGMENT; ++shape)
+  {
+    for (int column = 0; column <= 1; ++column)
+    {
+      NullScenePlatformController platform;
+      StackNode parent(column ? Column().alignHorizontal(HORIZONTAL_ALIGNMENT_CENTER).gap(4).props
+                              : Row().gap(4).props);
+      scene::NestableNode *wrapper = shape <= TWO_LEAVES
+                                         ? static_cast<scene::NestableNode *>(new HeightPropsComponent())
+                                         : static_cast<FragmentNode *>(Fragment().create());
+      WidthImage *image = 0;
+      if (shape != EMPTY)
+      {
+        image = newWidthImage();
+        if (shape == FRAGMENT_AROUND_COMPONENT)
+        {
+          HeightPropsComponent *component = new HeightPropsComponent();
+          component->addChild(image);
+          wrapper->addChild(component);
+        }
+        else
+          wrapper->addChild(image);
+      }
+      if (shape == TWO_LEAVES)
+        wrapper->addChild(newWidthImage());
+      if (shape == MULTI_CHILD_FRAGMENT)
+        wrapper->addChild(new FragmentNode(FragmentProps()));
+      parent.addChild(wrapper);
+      HeightButton *after = new HeightButton(ButtonProps());
+      parent.addChild(after);
+      platform.projectLayoutForTesting(&parent, rowState(200));
+      if (column)
+      {
+        LOKA_VERIFY(layout::declaredChildWidthForColumn(wrapper) == -1);
+        LOKA_VERIFY(after->offer.x == 0 && after->offer.width == 200);
+        if (image)
+          LOKA_VERIFY(image->offer.x == 0 && image->offer.width == 200);
+      }
+      else
+      {
+        LOKA_VERIFY(layout::preferredChildWidthForRow(wrapper) == (shape == SINGLE_FRAGMENT ? 40 : -1));
+        const int afterX = shape == EMPTY ? 0 : shape == SINGLE_FRAGMENT ? 44 : 102;
+        LOKA_VERIFY(after->offer.x == afterX && after->offer.width == 200 - afterX);
+        if (image)
+          LOKA_VERIFY(image->offer.x == 0 && image->offer.width == afterX - 4);
+      }
+    }
+  }
+}
+
 void testSpacerAlignedRowFallbackHeight()
 {
   using namespace loka::app;

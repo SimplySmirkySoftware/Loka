@@ -59,6 +59,11 @@ void testRowEllipsisCurrentArmsAndComponent();
 void testRowEllipsisRefusalsAndLiveGaps();
 void testContentOverflowFixedCarouselAndSharedSeat();
 
+void testColumnSingleLeafWidth();
+void testRowSingleLeafWidth();
+void testColumnRetainedSingleLeafWidth();
+void testRowRetainedSingleLeafWidth();
+void testSingleLeafWidthControls();
 void testRowWrappedButtonHeightOffers();
 void testRowShownButtonAndMultipleLeafHeightOffers();
 

@@ -308,6 +308,7 @@ namespace loka
   namespace app
   {
     class BoundarySectionNode;
+    class FragmentNode;
     class BoxNode;
     class CardBandNode;
     class RibbonGroupNode;
@@ -709,6 +710,10 @@ namespace loka
           return 0;
         }
         virtual ::loka::app::RibbonGroupNode *asRibbonGroupNode()
+        {
+          return 0;
+        }
+        virtual ::loka::app::FragmentNode *asFragmentNode()
         {
           return 0;
         }
