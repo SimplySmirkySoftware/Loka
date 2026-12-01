@@ -482,7 +482,7 @@ namespace
       ListRoot::list = &this->list;
       ListRoot::view = &this->view;
       LOKA_VERIFY(this->list.attach(&this->tracker, windowItems) == ATTACH_OK);
-      for (unsigned i = 0; i < windowItems; ++i)
+      for (unsigned short i = 0; i < windowItems; ++i)
       {
         Item::residents[i] = 0;
         StateBase *source = &this->a;
@@ -549,7 +549,7 @@ void testDirtyRefreshLazyCost()
   MutableState<int> distinct[windowItems];
   Items f;
   ListOp<ItemProps> ops[windowItems];
-  for (unsigned i = 0; i < windowItems; ++i)
+  for (unsigned short i = 0; i < windowItems; ++i)
     ops[i] = ListOp<ItemProps>(UPDATE, f.list.at(i).id, 0, ItemProps(&f.a, i, 1));
   ArrayListOpCursor<ItemProps> updates(ops, windowItems);
   const unsigned long beforeSwap = scene::testing::paintBaselineStats().unionRowsVisited;
