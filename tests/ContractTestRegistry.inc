@@ -1,3 +1,6 @@
+LOKA_TEST(testToolboxTextStoreVersion10)
+LOKA_TEST(testToolboxTextStoreVersion13)
+LOKA_TEST(testToolboxTextStoreChangeMark)
 LOKA_TEST(testTextUnitsDiffOverloads)
 LOKA_TEST(testTextUnitsRoundTrip)
 LOKA_TEST(testTextUnitsCapacity)

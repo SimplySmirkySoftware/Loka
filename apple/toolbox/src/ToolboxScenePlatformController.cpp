@@ -1,3 +1,6 @@
+#ifdef LOKA_TOOLBOX_UNICODE
+#include "text/ToolboxTextStore.hpp"
+#endif
 #include "ToolboxPaintDrawerType.hpp"
 #include "ToolboxPaintSuppressScope.hpp"
 #include "app/nodes/controls/Ribbon.hpp"
@@ -303,6 +306,9 @@ static const std::size_t kNativePoolBucketDepthCap = 8;
 ToolboxScenePlatformController::ToolboxScenePlatformController(ToolboxWindow *window)
     : textShaping_(loka::app::PER_RUN),
       window_(window),
+#ifdef LOKA_TOOLBOX_UNICODE
+      textStoreBinding_(*this, this->textParking_.ledger()),
+#endif
       borrowedPaintPass_(0),
       activeViewportContent_(0),
       outerViewportContent_(0),
@@ -344,8 +350,15 @@ ToolboxScenePlatformController::ToolboxScenePlatformController(ToolboxWindow *wi
 ToolboxScenePlatformController::~ToolboxScenePlatformController()
 {
   clearTextBindings();
+#ifdef LOKA_TOOLBOX_UNICODE
+  // Match destroy(): withdraw bindings before either native retirement clock drains.
+  clearEnabledBindings();
+#endif
   clearControls();
   flushRetiredNativeHandles();
+#ifdef LOKA_TOOLBOX_UNICODE
+  this->textParking_.destroy();
+#endif
   drainNativeHandleBuckets();
   if (clipRgn_)
   {
@@ -442,6 +455,9 @@ void ToolboxScenePlatformController::drainNativeRetirements()
     assert(!this->borrowPhase().open());
 #endif
   this->flushRetiredNativeHandles();
+#ifdef LOKA_TOOLBOX_UNICODE
+  this->textParking_.drain();
+#endif
 }
 
 void ToolboxScenePlatformController::destroy()
@@ -456,6 +472,9 @@ void ToolboxScenePlatformController::destroy()
   clearEnabledBindings();
   clearControls();
   flushRetiredNativeHandles();
+#ifdef LOKA_TOOLBOX_UNICODE
+  this->textParking_.destroy();
+#endif
   drainNativeHandleBuckets();
   this->staticBlur_.clear();
   this->bandBlur_.clear();
@@ -1017,3 +1036,41 @@ void ToolboxScenePlatformController::TextStateChangedThunk(void *userData)
   }
   binding->controller->handleTextChanged(binding->state);
 }
+
+#ifdef LOKA_TOOLBOX_UNICODE
+loka::app::scene::TextStoreBirth
+ToolboxScenePlatformController::createTextStore(loka::app::TextStoreSource &source,
+                                                loka::app::scene::TextStoreRow *,
+                                                loka::app::scene::TextStoreRow *&fresh,
+                                                loka::app::scene::TextStoreReading &reading)
+{
+  return ToolboxTextStore::create(this->textParking_, *this, source, fresh, reading);
+}
+void ToolboxScenePlatformController::retireTextStore(loka::app::scene::TextStoreRow &)
+{
+  // The parked object has no native callback to detach.
+}
+bool ToolboxScenePlatformController::readTextStore(loka::app::scene::TextStoreRow &row,
+                                                   loka::app::scene::TextStoreReading &out)
+{
+  return static_cast<ToolboxTextStore &>(row).read(out);
+}
+bool ToolboxScenePlatformController::peekTextStore(loka::app::scene::TextStoreRow &row)
+{
+  return static_cast<ToolboxTextStore &>(row).pending();
+}
+bool ToolboxScenePlatformController::applyTextRequest(loka::app::scene::TextStoreRow &row, unsigned long target)
+{
+  return static_cast<ToolboxTextStore &>(row).apply(target);
+}
+loka::app::scene::TextChunkResult ToolboxScenePlatformController::readTextChunk(loka::app::scene::TextStoreRow &row,
+                                                                                unsigned long &offset,
+                                                                                unsigned long end,
+                                                                                char *out,
+                                                                                unsigned long capacity,
+                                                                                unsigned long &written)
+{
+  return static_cast<ToolboxTextStore &>(row).chunk(offset, end, out, capacity, written);
+}
+
+#endif

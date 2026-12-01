@@ -1,5 +1,8 @@
 #ifndef LOKA_TOOLBOX_SCENE_PLATFORM_CONTROLLER_HPP
 #define LOKA_TOOLBOX_SCENE_PLATFORM_CONTROLLER_HPP
+#ifdef LOKA_TOOLBOX_UNICODE
+#include "text/ToolboxTextParking.hpp"
+#endif
 #include "ToolboxNativeFocusMode.hpp"
 #include "ToolboxPresentObservation.hpp"
 #include "ToolboxScrollViewVisit.hpp"
@@ -126,6 +129,18 @@ public:
   virtual void requestRelayout();
   virtual void synchronize();
   virtual bool hasPendingSync() const;
+#ifdef LOKA_TOOLBOX_UNICODE
+  virtual loka::app::scene::TextStoreBirth createTextStore(loka::app::TextStoreSource &,
+                                                           loka::app::scene::TextStoreRow *,
+                                                           loka::app::scene::TextStoreRow *&,
+                                                           loka::app::scene::TextStoreReading &);
+  virtual void retireTextStore(loka::app::scene::TextStoreRow &);
+  virtual bool readTextStore(loka::app::scene::TextStoreRow &, loka::app::scene::TextStoreReading &);
+  virtual bool peekTextStore(loka::app::scene::TextStoreRow &);
+  virtual bool applyTextRequest(loka::app::scene::TextStoreRow &, unsigned long);
+  virtual loka::app::scene::TextChunkResult readTextChunk(
+      loka::app::scene::TextStoreRow &, unsigned long &, unsigned long, char *, unsigned long, unsigned long &);
+#endif
   virtual void drainNativeRetirements();
   virtual void destroy();
   virtual void releaseMenu();
@@ -360,6 +375,10 @@ public:
   ToolboxWindow *window_;
 
 private:
+#ifdef LOKA_TOOLBOX_UNICODE
+  ToolboxTextParking textParking_;
+  TextStoreAdmissionBinding textStoreBinding_;
+#endif
   /** Per-pass projected, clipped opaque unit facts; layout writes, replay reads. */
   ToolboxUnitLedger unitLedger_;
 
