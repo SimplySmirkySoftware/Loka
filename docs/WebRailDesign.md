@@ -827,6 +827,35 @@ and a mine; and the production `LokaMineWeb` module at 220x240 shows 65
 Buttons, runs New Game and disposes. Without an installed Chromium the driver
 prints a skip.
 
+## Preview one component
+
+For a Web example, put each preview directly in its `previews/` directory. Use
+letters, digits and underscores for the filename stem. For example,
+`example/Tutorial/previews/Step3Node.cpp` opens Tutorial's third step:
+
+```cpp
+#include "WebPreviewEntry.hpp"
+#include "Step3Node.hpp"
+
+WindowProps loka::web::PreviewWindow(PlatformContext *)
+{
+  return WindowProps().scene(loka::app::scene::Boundary<tutorial::Step3Node>());
+}
+```
+
+Add this line once inside the example's Emscripten branch, before its `return()`:
+
+```cmake
+loka_add_web_previews()
+```
+
+If the components need shared implementation files, list them in the same call,
+for example `loka_add_web_previews(SOURCES src/MainNode.cpp)`. Configure once.
+The next build picks up new preview files. In VS Code, choose **Loka: Select
+Example**, select **Tutorial / Step3Node**, then use **Build** and **Open Preview**.
+For a component that borrows a parent's live state, supply a small preview-only
+Boundary that owns the state for as long as the component is mounted.
+
 ## Generated Web example catalog
 
 The root Emscripten configure finalizes `loka-web-apps.json` in each binary
@@ -843,17 +872,19 @@ The preview examples are HelloWorld, MineSweeper, and
 [Tutorial](../example/Tutorial/README.md#web-preview), in that order.
 The Emscripten branch in [`CMakeLists.txt`](../CMakeLists.txt) visits those
 example directories in sequence; `_loka_web_register` appends indexed rows and
-`loka_finalize_web_apps` emits them in index order in
+`loka_finalize_web_apps` emits app rows first, then component preview rows in registration order in
 [`cmake/LokaWebApp.cmake`](../cmake/LokaWebApp.cmake). This preserves the smoke
 flow's HelloWorld `apps[0]` and MineSweeper `apps[1]` fixtures. Tutorial uses the
 same Select Example, Build, and preview reload path.
 
-Schema v1 is `{"version":1,"apps":[{"id","name","target","exportName","sourceDir","js"}]}`.
+App rows in schema v1 use `{"version":1,"apps":[{"id","name","target","exportName","sourceDir","js"}]}`.
 `id` equals the unique `target` (`[A-Za-z0-9_]+`); `name` is the example directory
 label, not identity. `exportName` is a JavaScript identifier
 (`[A-Za-z_][A-Za-z0-9_]*`). `sourceDir` is repository-relative beneath `example/`;
 `js` is a nonempty binary-directory-relative `.js` path. Neither path may contain
-a parent traversal component. Replace `.js` with `.wasm` to locate its companion.
+a parent traversal component. Component previews also carry a unique repository-relative
+`source` of the form `<sourceDir>/previews/<Stem>.cpp` and the display name
+`<Example> / <Stem>`. Replace `.js` with `.wasm` to locate its companion.
 
 V1 covers single-configuration Web builds and the helper's configure-known
 output specification. The finalizer refuses registrations and output-property

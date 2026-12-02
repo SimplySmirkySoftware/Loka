@@ -15,6 +15,7 @@ import {runAttributedCells} from './attributed-cells.mjs';
 import {runRectSurfaceCells} from './rect-surface-cells.mjs';
 import {runPopupCells} from './popup-cells.mjs';
 import {runCellCells} from './cell-cells.mjs';
+import {runComponentPreviewCells} from './component-preview-cells.mjs';
 import {runGridCells} from './grid-cells.mjs';
 import {renderPreviewHtml} from '../../../tools/vscode-loka/src/previewHtml.ts';
 
@@ -22,6 +23,7 @@ const build=resolve(process.argv[2] || 'build/wasm/testing/web');
 const mineBuild=resolve('build/wasm/web/example/MineSweeper');
 const tutorialBuild=resolve('build/wasm/web/example/Tutorial');
 const helloBuild=resolve('build/wasm/web/example/HelloWorld');
+const catalogRoot=resolve('build/wasm/web');
 const chromium=process.env.CHROMIUM || ['chromium','chromium-browser','google-chrome']
   .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
 if(!chromium) { console.log('[skip] browser driver: no chromium'); process.exit(0); }
@@ -69,6 +71,8 @@ class CDP {
 }
 assert.equal(spawnSync('python3',[join(driverDir,'make-font.py'),join(build,'text-probe.ttf')],{stdio:'inherit'}).status,0);
 assert.equal(spawnSync('python3',[join(driverDir,'make-font.py'),join(build,'stack-probe.ttf'),'--ascii-labels'],{stdio:'inherit'}).status,0);
+const catalog=JSON.parse(await readFile(join(catalogRoot,'loka-web-apps.json'),'utf8'));
+const previews=catalog.apps.filter(row=>row.source);
 const profile=await mkdtemp(join(tmpdir(),'loka-web-chrome-'));
 let helloWasmFetches=0;
 const server=createServer(async(req,res)=>{
@@ -76,7 +80,15 @@ const server=createServer(async(req,res)=>{
     const file=basename(new URL(req.url,'http://localhost').pathname) || 'index.html';
     let data;
     const mode = new URL(req.url, 'http://localhost').searchParams.get('cell');
-    if(file === 'preview.html') {
+    const component=previews.find(row=>row.id===mode);
+    const artifact=previews.find(row=>file===basename(row.js) || file===basename(row.js,'.js')+'.wasm');
+    if(file === 'preview.html' && component) {
+      data=renderPreviewHtml({kind:'module', id:'preview-document', nonce:'preview-nonce',
+        cspSource:"'self'", skin:'web', exportName:component.exportName, source:component.source,
+        jsUri:basename(component.js), wasmUri:basename(component.js,'.js')+'.wasm'});
+    } else if(artifact) {
+      data=await readFile(join(catalogRoot,artifact.js.slice(0,-3)+extname(file)));
+    } else if(file === 'preview.html') {
       data = renderPreviewHtml({kind:'module', id:'preview-document', nonce:'preview-nonce',
         cspSource: "'self'", skin: 'web', exportName: mode === 'mine' ? 'LokaMineWeb' : 'LokaHelloWeb',
         jsUri: mode === 'mine' ? 'preview-mine.js' : mode === 'script-fail' ? 'missing-preview.js' : 'preview-module.js',
@@ -246,6 +258,11 @@ try {
     }
     console.log('preview shell '+cell+': passed');
   }
+  client.errors.length = 0;
+  await runComponentPreviewCells(client, async id => {
+    await client.send('Page.navigate', {url:'http://127.0.0.1:'+server.address().port+'/preview.html?cell='+id});
+    await previewWait(`location.search === '?cell=${id}' && window.messages?.some(m=>m.type==='started' && m.status===0)`);
+  }, previewWait, disposePreview);
   await client.send('Page.removeScriptToEvaluateOnNewDocument', {identifier:injection.identifier});
   client.errors.length = 0; // Negative CSP/load cells deliberately produce errors.
   await navigate('index.html');

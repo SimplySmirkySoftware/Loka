@@ -499,3 +499,16 @@ test('each replacement carries a fresh prepared skin into its document', () => {
   assert.match(f.panel.html, /lokaSkin: "classic"/);
   assert.equal(f.assignments(), 2);
 });
+
+test('only component preview documents explain a windowless startup', () => {
+  assert.doesNotMatch(fixture().panel.html, /Component preview did not mount/);
+  const f = fixture(true, '/workspace', true, ports => {
+    const prepare = ports.prepare;
+    ports.prepare = () => {
+      const value = prepare();
+      if ('message' in value) return value;
+      return {...value, app: {...value.app, source: 'example/Label/previews/Cell.cpp'}};
+    };
+  });
+  assert.match(f.panel.html, /if \(status === 1\) document.body.append\('Component preview did not mount/);
+});
