@@ -400,9 +400,12 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   list(FILTER LOKA_CONTRACT_TEST_SOURCES EXCLUDE REGEX "/tests/scenarios/RectSurfaceScenarioObservation\\.cpp$")
 
   add_executable(LokaContractTests
+    ${PROJECT_SOURCE_DIR}/tests/FileImageViewTests.cpp
     ${PROJECT_SOURCE_DIR}/tests/ContractTestMain.cpp
     ${LOKA_CONTRACT_TEST_SOURCES}
   )
+  target_link_options(LokaContractTests PRIVATE -Wl,--wrap=fopen)
+  target_compile_definitions(LokaContractTests PRIVATE LOKA_FILE_IMAGE_TESTS)
   loka_enable_warnings(LokaContractTests)
   set_target_properties(LokaContractTests PROPERTIES
     CXX_STANDARD 98
@@ -722,7 +725,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     -include ${PROJECT_SOURCE_DIR}/tests/toolbox/host/ToolboxFileChoiceHost.hpp)
   loka_enable_warnings(LokaToolboxFileChoiceTests)
   set_target_properties(LokaToolboxFileChoiceTests PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
-  foreach(_file_case tuple single application viewer smirky refused collision-ab collision-ba decoy canonical validation allocation display copies dialog validity busy prepare prepare-refuses-write save save-retarget present-render present-update present-detach present-destroy present-close present-background present-quit present-fifo present-two-windows present-modal-destroy-suppresses present-save present-reattach present-props present-lifecycle present-borrow present-controller present-no-group present-retire present-phase present-snapshot present-non-toolbox present-show present-scene-replace present-quit-delivery confirm-present-maps-items mixed-fifo-order confirm-newdialog-failure-seals-error close-during-pending-revokes-both-payloads confirm-lifecycle confirm-retarget confirm-modal-destroy-suppresses confirm-items-failure-seals-error confirm-retarget-channels confirm-seals-before-admission confirm-filter-failure-seals-error)
+  foreach(_file_case image-path tuple single application viewer smirky refused collision-ab collision-ba decoy canonical validation allocation display copies dialog validity busy prepare prepare-refuses-write save save-retarget present-render present-update present-detach present-destroy present-close present-background present-quit present-fifo present-two-windows present-modal-destroy-suppresses present-save present-reattach present-props present-lifecycle present-borrow present-controller present-no-group present-retire present-phase present-snapshot present-non-toolbox present-show present-scene-replace present-quit-delivery confirm-present-maps-items mixed-fifo-order confirm-newdialog-failure-seals-error close-during-pending-revokes-both-payloads confirm-lifecycle confirm-retarget confirm-modal-destroy-suppresses confirm-items-failure-seals-error confirm-retarget-channels confirm-seals-before-admission confirm-filter-failure-seals-error)
     add_test(NAME testToolboxFileChoice_${_file_case} COMMAND LokaToolboxFileChoiceTests ${_file_case})
   endforeach()
 

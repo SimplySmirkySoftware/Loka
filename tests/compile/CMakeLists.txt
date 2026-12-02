@@ -1190,3 +1190,31 @@ loka_compile_pin(document-table-reader-leave
 loka_compile_pin(document-table-reader-read
   REFUSES pins/refuses_document_table_reader_read.cpp
   ACCEPTS pins/accepts_document_block_reader.cpp)
+
+loka_compile_pin(image-view-file-image
+  REFUSES pins/refuses_image_view_file_image.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-attr-file-image
+  REFUSES pins/refuses_image_view_attr_file_image.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-file-modifiers-image
+  REFUSES pins/refuses_image_view_file_modifiers_image.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-file-double-attr
+  REFUSES pins/refuses_image_view_file_double_attr.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-attr-file-attr
+  REFUSES pins/refuses_image_view_attr_file_attr.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-image-double-attr
+  REFUSES pins/refuses_image_view_image_double_attr.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-double-file
+  REFUSES pins/refuses_image_view_double_file.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
