@@ -48,7 +48,7 @@ export function fakeHost() {
     constructor(action: () => void) { this.action = action; }
     dispose() { const action = this.action; action?.(); this.action = undefined; }
   }
-  const uri = (file: string) => strict({fsPath: file, toString: () => pathToFileURL(file).href});
+  const uri = (file: string) => strict({scheme: 'file', fsPath: file, toString: () => pathToFileURL(file).href});
   const folder = strict({uri: uri(root), name: 'fixture', index: 0});
   const settings: Record<string, string> = {buildDirectory: '.', configureCommand: 'configure fixture'};
   const picks: {items: {label: string; description: string; id: string}[]; resolve(value: unknown): void; reject(error: unknown): void}[] = [];
@@ -77,6 +77,7 @@ export function fakeHost() {
       },
     }),
     window: strict({
+      activeTextEditor: undefined as {document: {uri: ReturnType<typeof uri>}} | undefined,
       createOutputChannel(name: string) { assert.equal(name, 'Loka Preview'); return strict({
         ...subscription('output'), appendLine(text: string) { use('output'); hooks.output(text); output.push(text); },
       }); },
@@ -121,6 +122,7 @@ export function fakeHost() {
   })}) as unknown as vscode.ExtensionContext;
   return {api: api as unknown as typeof vscode, context, root, folder, hooks, subscriptions, panels, tasks, commands,
     settings, apps, catalog, picks, writes, preferences, errors,
+    edit(path: string, scheme = 'file') { api.window.activeTextEditor = {document: {uri: {...uri(path), scheme}}}; },
     folders(values: typeof folder[]) { api.workspace.workspaceFolders = values; },
     statuses, output, trust(value: boolean) { trusted = value; },
     command(name: string) { const command = commands.get('loka.preview.' + name); assert.ok(command); return command(); },

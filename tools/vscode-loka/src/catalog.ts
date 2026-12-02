@@ -63,3 +63,15 @@ export function currentExample(catalog: Catalog, identity: string | undefined): 
   if (!identity) return catalog.apps[0];
   return catalog.apps.find(app => app.id === identity) ?? invalid('selection');
 }
+
+/** Cost: one admitted editor command; match the normalized repo-relative path
+ * and scan this catalog's rows once. Disk existence belongs to the caller. */
+export function previewForFile(catalog: Catalog, file: string) {
+  const sibling = /^(example\/[^/]+)\/src\/([^/]+)\.(?:h|hpp|cpp)$/.exec(file);
+  const expected = sibling ? sibling[1] + '/previews/' + sibling[2] + '.cpp' : file;
+  const app = catalog.apps.find(row => row.source === expected);
+  if (app) return {kind: 'found', app} as const;
+  if (sibling || /^example\/[^/]+\/previews\/[^/]+\.cpp$/.test(file))
+    return {kind: 'unregistered', expected} as const;
+  return {kind: 'unrelated'} as const;
+}

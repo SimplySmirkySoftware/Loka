@@ -880,6 +880,11 @@ and, within each example, by filename in lexicographic order. See
 flow's HelloWorld `apps[0]` and MineSweeper `apps[1]` fixtures. Tutorial uses the
 same Select Example, Build, and preview reload path.
 
+In a trusted workspace, run **Loka: Preview This File** from an example's
+`previews/<Stem>.cpp` or its matching `src/<Stem>.hpp`, `.h`, or `.cpp`.
+A successful build selects the preview and opens or reveals its panel. A later
+example selection or another admitted file preview takes precedence.
+
 App rows in schema v1 use `{"version":1,"apps":[{"id","name","target","exportName","sourceDir","js"}]}`.
 `id` equals the unique `target` (`[A-Za-z0-9_]+`); `name` is the example directory
 label, not identity. `exportName` is a JavaScript identifier

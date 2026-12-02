@@ -27,7 +27,7 @@ export function judge(cell, result, status, exit, {trusted = cell.kind !== 'R', 
   if (!result || typeof result !== 'object' || Array.isArray(result)) return ['Missing or malformed step facts'];
   if (Object.hasOwn(result, 'error')) errors.push('Suite error: ' + result.error);
   if (result.active !== true || !Array.isArray(result.commands)
-      || commands.length !== 6 || commands.some(id => !result.commands.includes(id))) errors.push('R1 activation/commands');
+      || commands.length !== 7 || commands.some(id => !result.commands.includes(id))) errors.push('R1 activation/commands');
   if (result.trustEnabled !== true || result.initialTrusted !== false) errors.push('Initial Workspace Trust');
   if (result.finalTrusted !== trusted || result.trustGranted !== trusted) errors.push('Trust outcome');
   if (!Array.isArray(result.folders) || result.folders.length !== 1 || result.folders[0] !== cell.workspace) errors.push('Workspace folder');

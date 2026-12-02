@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decodeCatalog, readCatalog, currentExample} from '../src/catalog.ts';
+import {decodeCatalog, readCatalog, currentExample, previewForFile} from '../src/catalog.ts';
 import type {App} from '../src/catalog.ts';
 
 const app: App = {id: 'Target', target: 'Target', name: 'Display 名; label', exportName: 'Factory',
@@ -83,4 +83,22 @@ for (const invalidSource of [null, 1, '', '/' + source, '../' + source, 'example
 }
 test('distinct preview targets cannot share a source', () => {
   assert.equal(decode([{...app, source}, {...app, id: 'Other', target: 'Other', source}]).kind, 'malformed');
+});
+
+test('file preview lookup compares complete case-sensitive paths and exact stems', () => {
+  const source = 'example/Tutorial/previews/Step3Node.cpp';
+  const preview = {...app, sourceDir: 'example/Tutorial', source};
+  const catalog = {kind: 'catalog', apps: [app, preview]} as const;
+  for (const file of [source, ...['hpp', 'h', 'cpp'].map(ext => 'example/Tutorial/src/Step3Node.' + ext)])
+    assert.deepEqual(previewForFile(catalog, file), {kind: 'found', app: preview}, file);
+  for (const [file, expected] of [
+    ['example/Other/src/Step3Node.hpp', 'example/Other/previews/Step3Node.cpp'],
+    ['example/tutorial/src/Step3Node.cpp', 'example/tutorial/previews/Step3Node.cpp'],
+    ['example/Tutorial/src/step3Node.h', 'example/Tutorial/previews/step3Node.cpp'],
+    ['example/Tutorial/src/Step3.hpp', 'example/Tutorial/previews/Step3.cpp'],
+    ['example/Other/previews/Step3Node.cpp', 'example/Other/previews/Step3Node.cpp'],
+  ]) assert.deepEqual(previewForFile(catalog, file), {kind: 'unregistered', expected}, file);
+  for (const file of ['Step3Node.cpp', 'example/Tutorial/src/sub/Step3Node.hpp',
+    'example/Tutorial/src/Step3Node.hxx', 'example/Tutorial/previews/assets/Step3Node.cpp'])
+    assert.deepEqual(previewForFile(catalog, file), {kind: 'unrelated'}, file);
 });

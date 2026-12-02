@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {dirname, join} from 'node:path';
 import {wire, createPanelAdapter} from '../src/wire.ts';
@@ -14,7 +15,7 @@ function fixture(t: {after(fn: () => void): void}) {
 }
 test('commands reach owners; panel options, resource roots, URI and task cwd are exact', async t => {
   const f = fixture(t);
-  assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin']);
+  assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin', 'loka.preview.thisFile']);
   f.command('reload'); assert.equal(f.panels.length, 0);
   f.command('open'); f.command('open'); const p = f.panels[0];
   assert.equal(f.panels.length, 1); assert.equal(p.reveals, 1);
@@ -587,4 +588,112 @@ test('Skin reload failure and reporting rejection remain inside command', async 
   await assert.doesNotReject(() => chooseSkin(f, 1));
   assert.match(f.errors.at(-1)!, /Select Skin failed: Error: reload failed/);
   f.hooks.status = () => {};
+});
+
+function editorFixture(t: {after(fn: () => void): void}) {
+  const f = fixture(t), sourceDir = 'example/Tutorial';
+  const preview = {...f.apps[1], sourceDir, source: sourceDir + '/previews/Step3Node.cpp'};
+  f.catalog([f.apps[0], preview]);
+  f.edit(join(f.root, sourceDir, 'src/Step3Node.hpp'));
+  return f;
+}
+for (const stage of ['no panel', 'other panel', 'already disposing']) {
+  test('successful file build opens the captured row from ' + stage, async t => {
+    const f = editorFixture(t), execution = {};
+    if (stage !== 'no panel') f.command('open');
+    if (stage === 'already disposing') f.command('reload');
+    f.command('thisFile');
+    assert.equal(f.writes.length, 0);
+    assert.equal(f.panels.length, stage === 'no panel' ? 0 : 1);
+    assert.deepEqual(f.tasks[0], new f.api.Task({type: 'loka'}, f.folder as never, 'Build', 'Loka',
+      new f.api.ProcessExecution('cmake', ['--build', f.root, '--target', 'TargetB'], {cwd: f.root})));
+    f.settings.buildDirectory = 'changed';
+    f.folders([{...f.folder, uri: f.api.Uri.file(join(f.root, 'other'))}]);
+    f.edit(join(f.root, 'unrelated.cpp'));
+    f.resolve(execution); await settle(); f.ended({});
+    assert.equal(f.writes.length, 0);
+    f.ended(execution);
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].key, 'loka.preview.example:' + f.folder.uri.toString());
+    assert.equal(f.writes[0].value, 'TargetB');
+    f.writes[0].commit(); f.writes[0].resolve();
+    assert.equal(f.panels.length, 1);
+    if (stage !== 'no panel') {
+      assert.equal(f.panels[0].reveals, 1);
+      assert.equal(f.panels[0].posts.length, 1);
+      f.panels[0].receive('completed');
+    }
+    displayed(f, 1, stage === 'no panel' ? 1 : 2);
+  });
+}
+for (const outcome of ['failure', 'busy while starting', 'busy while running', 'selection']) {
+  test('file build preserves previous display on ' + outcome, async t => {
+    const f = editorFixture(t), execution = {};
+    f.command('open'); f.command('thisFile');
+    if (outcome === 'busy while starting') f.command('thisFile');
+    f.resolve(execution); await settle();
+    if (outcome === 'busy while running') f.command('thisFile');
+    if (outcome.startsWith('busy')) assert.equal(f.statuses.at(-1), 'Loka: Build already active');
+    if (outcome === 'selection') {
+      await choose(f, 0); f.panels[0].receive('completed');
+    }
+    f.ended(execution, outcome === 'failure' ? 1 : 0);
+    if (outcome === 'failure') assert.equal(f.statuses.at(-1), 'Loka: Build failed: 1');
+    assert.equal(f.tasks.length, 1); assert.equal(f.panels[0].reveals, 0);
+    assert.equal(f.writes.length, outcome === 'selection' ? 1 : 0);
+    assert.equal(f.panels[0].posts.length, outcome === 'selection' ? 1 : 0);
+    displayed(f, 0, outcome === 'selection' ? 2 : 1);
+  });
+}
+test('file command refuses before catalog access', t => {
+  const f = editorFixture(t);
+  f.api.workspace.getConfiguration = () => assert.fail('read before admission');
+  f.trust(false); f.command('thisFile'); assert.match(f.statuses.at(-1)!, /Trust the workspace/);
+  f.trust(true); f.edit(join(f.root, 'file'), 'untitled'); f.command('thisFile');
+  assert.match(f.statuses.at(-1)!, /local file/);
+  f.edit(f.root + '-other/example/Tutorial/src/Step3Node.hpp'); f.command('thisFile');
+  assert.match(f.statuses.at(-1)!, /inside the first workspace folder/);
+  f.folders([]); f.command('thisFile'); assert.match(f.statuses.at(-1)!, /Open a workspace folder/);
+  assert.equal(f.tasks.length + f.panels.length + f.writes.length, 0);
+});
+test('file lookup diagnostics distinguish missing file, missing row and unrelated editor', t => {
+  const f = editorFixture(t), example = join(f.root, 'example/Tutorial');
+  f.edit(join(example, 'src/Card.h')); f.command('thisFile');
+  assert.match(f.statuses.at(-1)!, /add previews\/Card.cpp and run Configure/);
+  mkdirSync(join(example, 'previews'), {recursive: true});
+  writeFileSync(join(example, 'previews/Card.cpp'), '');
+  f.command('thisFile'); assert.match(f.statuses.at(-1)!, /absent from catalog; run Configure/);
+  f.edit(join(example, 'Card.h')); f.command('thisFile');
+  assert.match(f.statuses.at(-1)!, /No preview for this file; use Select Example/);
+  assert.equal(f.tasks.length + f.panels.length + f.writes.length, 0);
+});
+
+for (const finish of ['ack', 'timeout', 'new selection']) {
+  test('pending file replacement on ' + finish, async t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const f = editorFixture(t), execution = {};
+    f.command('open'); f.command('thisFile');
+    f.resolve(execution); await settle(); f.ended(execution);
+    f.writes[0].commit(); f.writes[0].resolve();
+    if (finish === 'new selection') {
+      await choose(f, 0);
+    } else {
+      f.settings.buildDirectory = 'changed';
+      t.mock.timers.tick(1500);
+      f.command('reload');
+    }
+    if (finish === 'timeout') t.mock.timers.tick(500); else f.panels[0].receive('completed');
+    assert.equal(f.panels[0].posts.length, 1);
+    displayed(f, finish === 'new selection' ? 0 : 1, 2);
+  });
+}
+
+test('a refused selection save leaves the pending file build eligible', async t => {
+  const f = editorFixture(t), execution = {};
+  f.command('thisFile');
+  const pick = f.command('selectExample'); f.picks[0].resolve(f.picks[0].items[0]);
+  await settle(); f.writes[0].reject('disk full'); await pick;
+  assert.match(f.errors.at(-1)!, /disk full/);
+  f.resolve(execution); await settle(); f.ended(execution);
+  displayed(f, 1, 1);
 });
