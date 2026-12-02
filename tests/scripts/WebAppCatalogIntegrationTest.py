@@ -19,9 +19,17 @@ def main():
         print('[skip] Web catalog integration requires emsdk (emcmake, emcc and node on PATH)')
         return 77
     examples = [('HelloWorld', 'LokaHelloWeb', None), ('MineSweeper', 'LokaMineWeb', None),
-                ('Tutorial', 'LokaTutorialWeb', None),
-                ('MineSweeper', 'LokaPreview_MineSweeper_MineCell', 'MineCell'),
-                ('Tutorial', 'LokaPreview_Tutorial_Step3Node', 'Step3Node')]
+                ('Tutorial', 'LokaTutorialWeb', None)]
+    preview_prefixes = [('MineSweeper', 'LokaMinePreview'), ('Tutorial', 'LokaTutorialPreview')]
+    for name, prefix in preview_prefixes:
+        previews = ROOT / 'example' / name / 'previews'
+        for source in sorted(previews.glob('*.cpp'), key=lambda path: path.name):
+            if source.is_file() and source.suffix == '.cpp':
+                examples.append((name, f'{prefix}_{source.stem}', source.stem))
+    required = {'LokaMinePreview_MineCell', 'LokaTutorialPreview_Step3Node'}
+    missing = required.difference(target for _, target, _ in examples)
+    if missing:
+        raise AssertionError(f'Missing sample previews: {sorted(missing)}')
     wanted = {'version': 1, 'apps': []}
     for name, target, stem in examples:
         directory = f'example/{name}'

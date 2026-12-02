@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 
 export async function runComponentPreviewCells(client, open, wait, dispose) {
   for (const [id, text] of [
-    ['LokaPreview_Tutorial_Step3Node', 'Toggle details'],
-    ['LokaPreview_MineSweeper_MineCell', '.'],
+    ['LokaTutorialPreview_Step3Node', 'Toggle details'],
+    ['LokaMinePreview_MineCell', '.'],
   ]) {
     await open(id);
     const button = "document.querySelector('button')";

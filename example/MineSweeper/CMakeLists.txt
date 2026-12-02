@@ -8,7 +8,7 @@ endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
   loka_add_web_app(LokaMineWeb LokaMineWeb src/WebMain.cpp)
-  loka_add_web_previews()
+  loka_add_web_previews(LokaMinePreview)
   return()
 endif()
 

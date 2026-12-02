@@ -846,11 +846,13 @@ WindowProps loka::web::PreviewWindow(PlatformContext *)
 Add this line once inside the example's Emscripten branch, before its `return()`:
 
 ```cmake
-loka_add_web_previews()
+loka_add_web_previews(LokaTutorialPreview)
 ```
 
+Choose a prefix matching `[A-Za-z_][A-Za-z0-9_]*`. The target and JavaScript
+export are both `<Prefix>_<Stem>`, such as `LokaTutorialPreview_Step3Node`.
 If the components need shared implementation files, list them in the same call,
-for example `loka_add_web_previews(SOURCES src/MainNode.cpp)`. Configure once.
+for example `loka_add_web_previews(LokaTutorialPreview SOURCES src/MainNode.cpp)`. Configure once.
 The next build picks up new preview files. In VS Code, choose **Loka: Select
 Example**, select **Tutorial / Step3Node**, then use **Build** and **Open Preview**.
 For a component that borrows a parent's live state, supply a small preview-only
@@ -872,7 +874,8 @@ The preview examples are HelloWorld, MineSweeper, and
 [Tutorial](../example/Tutorial/README.md#web-preview), in that order.
 The Emscripten branch in [`CMakeLists.txt`](../CMakeLists.txt) visits those
 example directories in sequence; `_loka_web_register` appends indexed rows and
-`loka_finalize_web_apps` emits app rows first, then component preview rows in registration order in
+`loka_finalize_web_apps` emits app rows first, then component preview rows by example visit order
+and, within each example, by filename in lexicographic order. See
 [`cmake/LokaWebApp.cmake`](../cmake/LokaWebApp.cmake). This preserves the smoke
 flow's HelloWorld `apps[0]` and MineSweeper `apps[1]` fixtures. Tutorial uses the
 same Select Example, Build, and preview reload path.
