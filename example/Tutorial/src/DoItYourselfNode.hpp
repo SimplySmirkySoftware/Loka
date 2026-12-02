@@ -21,16 +21,17 @@ namespace tutorial
     virtual void composeNode(loka::app::scene::NodeComposition &c)
     {
       using namespace loka::app;
-      c.declare(                                                             //
-          VStack()                                                           //
-          << TutorialTitle("Loka Tutorial").TEST_ID("Tutorial.Startup.Title") //
-          << Text("Edit DoItYourselfNode.hpp and build the scene yourself.") //
-          << TutorialHint("Then switch TutorialNode in MyAppConfig.hpp to Step1Node ... Step4Node for answers.")
-          << Text("Suggested order:")           //
-          << Text("1. Show Hello, Loka")        //
-          << Text("2. Add an Increment button") //
-          << Text("3. Add Show(condition) details")
-          << Text("4. Add a revealed item list and update derived summary text"));
+      c.declare(                                                                                         //
+          VStack()                                                                                       //
+          << TutorialTitle("Loka Tutorial").TEST_ID("Tutorial.Startup.Title")                            //
+          << Text("Edit DoItYourselfNode.hpp and build it yourself.")                                    //
+          << TutorialHint("Answers: TutorialNode = Step1Node ... Step6Node") << Text("Suggested order:") //
+          << Text("1. Show Hello, Loka")                                                                 //
+          << Text("2. Add an Increment button")                                                          //
+          << Text("3. Add Show(condition) details")                                                      //
+          << Text("4. Grow a numbered list with Keyed and For")                                          //
+          << Text("5. Put the list in a ScrollView")                                                     //
+          << Text("6. Move the buttons into a Toolbar"));
     }
   };
 } // namespace tutorial

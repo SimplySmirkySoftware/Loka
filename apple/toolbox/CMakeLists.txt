@@ -178,6 +178,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "RetroPPC")
   find_library(LOKA_TOOLBOX_UNICODE_CONVERTER_LIB UnicodeConverter)
   if(LOKA_TOOLBOX_TEXTENSION_LIB AND LOKA_TOOLBOX_TEC_LIB AND LOKA_TOOLBOX_UNICODE_CONVERTER_LIB)
     add_library(LokaAppleToolboxUnicodeCore STATIC EXCLUDE_FROM_ALL
+      src/text/ToolboxTextParking.cpp src/text/ToolboxTextStore.cpp
       ${LOKA_TOOLBOX_SOURCES} ${COMMON_SOURCES})
     target_compile_definitions(LokaAppleToolboxUnicodeCore PUBLIC LOKA_TOOLBOX_UNICODE=1)
     loka_configure_toolbox_core(LokaAppleToolboxUnicodeCore unicode)

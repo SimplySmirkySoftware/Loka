@@ -10,6 +10,13 @@ class NodeObservedUsesTestAccess
 public:
   static scene::NodeDirtyFlags mark(const scene::Node &node)
   { return node.uses_.mark; }
+  static scene::NodeDirtyFlags flagsFor(const scene::Node &node, core::StateBase *state)
+  {
+    for (const scene::ObservedUse *row = node.uses_.head; row; row = row->next)
+      if (row->subscription && row->source == scene::DirtySourceKey::ofState(state))
+        return row->flags;
+    return scene::NODE_DIRTY_NONE;
+  }
   static unsigned useCount(const scene::Node &node)
   {
     unsigned count = 0;

@@ -40,6 +40,7 @@
 #include "FocusPublisherTests.hpp"
 #include "TextDocumentKernelTests.hpp"
 #include "support/TextStoreConformance.hpp"
+#include "ToolboxTextStoreTests.hpp"
 #include "TextReaderTests.hpp"
 #include "FocusPostTests.hpp"
 #ifdef __APPLE__
@@ -185,6 +186,7 @@
 #include "LifecycleDetachTests.hpp"
 #include "NativeLifetimeTests.hpp"
 #include "NullLayoutTests.hpp"
+#include "PropsDirtySourceRefreshTests.hpp"
 #include "RowWidthConsultationTests.hpp"
 #include "HelloWorldResponsiveTests.hpp"
 #include "SimpleViewerResponsiveTests.hpp"
