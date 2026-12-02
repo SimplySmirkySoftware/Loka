@@ -289,7 +289,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
         DOCGEN_HEADER="FieldGuide.generated.hpp" DOCGEN_PAGE=FieldGuidePage)
 
       set(docgen_renders DocGenFieldGuideRender)
-      foreach(case Literal ListSiblings Ordinal99 QuoteBlocks PipeParagraphs)
+      foreach(case Literal ListSiblings Ordinal99 QuoteBlocks PipeParagraphs Inline CompoundLink)
         set(header ${case}.generated.hpp)
         add_custom_command(OUTPUT ${docgen_output}/${header}
           COMMAND LokaDocGen ${docgen_tests}/${case}.md ${docgen_output}/${header} ${case}Page
@@ -308,6 +308,22 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
           -DCASE=Fixture -DEXPECTED=${docgen_tests}/${case}.md -DRENDER=$<TARGET_FILE:${target}>
           -DWORK=${docgen_output}/${case} -P ${docgen_tests}/Compare.cmake)
       endforeach()
+      add_test(NAME testDocGenCompoundLinkHtml COMMAND ${CMAKE_COMMAND}
+        -DCASE=Html -DEXPECTED=${docgen_tests}/CompoundLink.html -DRENDER=$<TARGET_FILE:DocGenCompoundLinkRender>
+        -DWORK=${docgen_output}/CompoundLinkHtml -P ${docgen_tests}/Compare.cmake)
+      set(refusal_header ${docgen_output}/RefuseAppend.generated.hpp)
+      add_custom_command(OUTPUT ${refusal_header}
+        COMMAND ${CMAKE_COMMAND} -DINPUT=${docgen_output}/CompoundLink.generated.hpp -DOUTPUT=${refusal_header}
+          -P ${docgen_tests}/RefuseAppend.cmake
+        DEPENDS ${docgen_output}/CompoundLink.generated.hpp ${docgen_tests}/RefuseAppend.cmake VERBATIM)
+      add_executable(DocGenRefuseAppend ${docgen_tests}/Render.cpp ${refusal_header})
+      target_include_directories(DocGenRefuseAppend PRIVATE ${docgen_output})
+      target_compile_definitions(DocGenRefuseAppend PRIVATE
+        DOCGEN_HEADER="RefuseAppend.generated.hpp" DOCGEN_PAGE=CompoundLinkPage)
+      list(APPEND docgen_renders DocGenRefuseAppend)
+      add_test(NAME testDocGenRefuseAppend COMMAND ${CMAKE_COMMAND}
+        -DCASE=RefuseAppend -DRENDER=$<TARGET_FILE:DocGenRefuseAppend>
+        -DWORK=${docgen_output}/RefuseAppend -P ${docgen_tests}/Compare.cmake)
       foreach(target ${docgen_renders})
         target_link_libraries(${target} PRIVATE LokaCommonShippingCompileTest)
       endforeach()

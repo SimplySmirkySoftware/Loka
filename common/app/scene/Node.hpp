@@ -86,6 +86,7 @@ namespace loka
       };
 
       class Node;
+      class BoundaryNode;
       struct ObservedUseChain;
       struct BoundaryObservedState;
 
@@ -157,7 +158,12 @@ namespace loka
       class ObservedUses
       {
       public:
-        ObservedUses() : head(0), mark(NODE_DIRTY_NONE) {}
+        ObservedUses()
+            : head(0),
+              mark(NODE_DIRTY_NONE),
+              owner_(0)
+        {
+        }
         ~ObservedUses();
         void include(NodeDirtyFlags flags)
         { this->mark = static_cast<NodeDirtyFlags>(this->mark | flags); }
@@ -173,6 +179,9 @@ namespace loka
         ObservedUse *head;
         NodeDirtyFlags mark;
       private:
+        friend class BoundaryNode;
+        /** Set by declareBoundaryDirtySources, cleared by withdraw, and read by refreshDirtySources. */
+        BoundaryNode *owner_;
         ObservedUses(const ObservedUses &);
         ObservedUses &operator=(const ObservedUses &);
       };
@@ -280,7 +289,6 @@ namespace loka
       struct NodeDefinitionBase;
       struct IProjectedLayoutNode;
       class ComposableNode;
-      class BoundaryNode;
       class ComponentContext;
       class IStateOwner;
       struct DirtySourceRegistrar;
@@ -915,6 +923,7 @@ namespace loka
 
       private:
         template <class PropsT, class NodeT> friend struct NodeDefinition;
+        void finishPropsApply();
         /** After a successful props apply, attached composables' bindings
             follow their new props without rebuilding their composition. */
         void bindingsFollowProps();
@@ -1597,10 +1606,7 @@ namespace loka
           {
             typed->setNodeTag(this->nodeTag());
             typed->setNativeLifetimeHint(this->nativeLifetimeHint());
-            node->uses_.include(static_cast<NodeDirtyFlags>(NODE_DIRTY_PROPS | NODE_DIRTY_LAYOUT));
-            node->bindingsFollowProps();
-            if (node->context)
-              node->context->onPropsApplied();
+            node->finishPropsApply();
           }
           return applied;
         }

@@ -203,6 +203,16 @@ class CiPathsTest(unittest.TestCase):
             self.assertIn("if: ${{ github.event_name == 'pull_request' }}", steps[1])
             self.assertIn("shell: bash", steps[1])
             self.assertIn("--job " + job, steps[1])
+            if job == "linux-headless":
+                # This lint also owns macOS- and Win32-only PRs the build skips.
+                pragma_steps = [step for step in steps if step.startswith("name: Check Clang pragma guards\n")]
+                self.assertEqual(len(pragma_steps), 1)
+                pragma_step = pragma_steps[0]
+                self.assertNotIn("        if:", pragma_step)
+                self.assertIn("python3 tools/ci/check_clang_pragma_guards.py", pragma_step)
+                self.assertIn("python3 -m unittest discover -s tools/ci -p test_check_clang_pragma_guards.py",
+                              pragma_step)
+                steps.remove(pragma_step)
             for step in steps[2:]:
                 with self.subTest(workflow=name, step=step.splitlines()[0]):
                     self.assertEqual(step.count("        if:"), 1)
