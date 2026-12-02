@@ -198,6 +198,7 @@ namespace
                               .attr(ImageViewAttr().fit(IMAGE_FIT_COVER).sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC))
                               .file(path);
     core::OwnedDef<NodeDefinitionBase> copy(original.clone());
+    LOKA_VERIFY(copy.get());
     path[0] = 'x';
     return *static_cast<Definition *>(copy.get());
   }
