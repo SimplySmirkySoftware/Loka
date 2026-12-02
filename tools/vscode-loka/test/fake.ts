@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type {App} from '../src/catalog.ts';
 import type * as vscode from 'vscode';
 import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
@@ -18,7 +19,7 @@ export function strict<T extends object>(value: T): T {
     },
   });
 }
-export function fakeHost() {
+export function fakeHost(memento: 'explicit' | 'eager' = 'explicit') {
   const root = mkdtempSync(join(tmpdir(), 'loka-wire-'));
   mkdirSync(join(root, 'module'));
   for (const ext of ['js', 'wasm']) writeFileSync(join(root, 'module', 'Demo.' + ext), 'fixture');
@@ -59,7 +60,7 @@ export function fakeHost() {
   ];
   mkdirSync(join(root, 'other'));
   for (const ext of ['js', 'wasm']) writeFileSync(join(root, 'other', 'Payload.' + ext), 'fixture');
-  const catalog = (rows = apps, directory = root) => {
+  const catalog = (rows: readonly App[] = apps, directory = root) => {
     mkdirSync(directory, {recursive: true});
     writeFileSync(join(directory, 'loka-web-apps.json'), JSON.stringify({version: 1, apps: rows}));
   };
@@ -112,12 +113,15 @@ export function fakeHost() {
     }),
   });
   const preferences = new Map<string, unknown>();
+  const eagerValues = new Map<string, unknown>();
   const writes: {key: string; value: unknown; commit(): void; resolve(): void; reject(error: unknown): void}[] = [];
   const context = strict({subscriptions: [] as vscode.Disposable[], workspaceState: strict({
-    get(key: string) { return preferences.get(key); },
+    get(key: string) { return eagerValues.has(key) ? eagerValues.get(key) : preferences.get(key); },
     update(key: string, value: unknown) {
+      if (memento === 'eager') eagerValues.set(key, value);
       return new Promise<void>((resolve, reject) => writes.push({key, value,
-        commit() { preferences.set(key, value); }, resolve, reject}));
+        commit() { preferences.set(key, value); },
+        resolve() { if (memento === 'eager') preferences.set(key, value); resolve(); }, reject}));
     },
   })}) as unknown as vscode.ExtensionContext;
   return {api: api as unknown as typeof vscode, context, root, folder, hooks, subscriptions, panels, tasks, commands,

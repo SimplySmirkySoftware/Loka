@@ -8,8 +8,8 @@ import {fakeHost} from './fake.ts';
 import {createPreview} from '../src/preview.ts';
 import type {PreviewDoors} from '../src/preview.ts';
 
-function fixture(t: {after(fn: () => void): void}) {
-  const f = fakeHost(); const activation = wire(f.api, f.context);
+function fixture(t: {after(fn: () => void): void}, memento?: Parameters<typeof fakeHost>[0]) {
+  const f = fakeHost(memento); const activation = wire(f.api, f.context);
   t.after(() => { f.hooks.nativeDispose = () => {}; f.hooks.release = () => {}; activation.dispose(); f.cleanup(); });
   return {...f, activation};
 }
@@ -336,13 +336,13 @@ for (const stage of ['picker', 'save']) for (const outcome of ['success', 'rejec
     f.hooks.error = () => Promise.reject(new Error('late notification unavailable'));
     if (stage === 'picker') {
       if (outcome === 'reject') f.picks[0].reject('late picker');
-      else { f.picks[0].resolve(f.picks[0].items[1]); await settle(); f.writes[0].commit(); f.writes[0].resolve(); }
+      else { f.picks[0].resolve(f.picks[0].items[1]); await settle(); assert.equal(f.writes.length, 0); }
     } else if (outcome === 'reject') f.writes[0].reject('late save');
     else { f.writes[0].commit(); f.writes[0].resolve(); }
     await pending;
     assert.equal(f.statuses.length, statuses); assert.equal(f.output.length, output);
     assert.equal(f.panels[0].htmlWrites, 1); assert.equal(f.panels[0].posts.length, 0);
-    assert.equal(f.errors.length, outcome === 'reject' ? 1 : 0);
+    assert.equal(f.errors.length, stage === 'picker' && outcome === 'reject' ? 1 : 0);
   });
 }
 test('Select contains reload fault and rejecting error notification', async t => {
@@ -373,15 +373,16 @@ test('Select waiting loses trust; replacement refuses without reading settings',
   f.panels[0].receive('completed'); assert.equal(f.panels[0].htmlWrites, 2);
   assert.match(f.panels[0].html, /Trust the workspace/); assert.doesNotMatch(f.panels[0].html, /<script/);
 });
-test('picker captures folder key; overlapping Select follows actual commits, not invocation or settlement', async t => {
+test('picker captures folder key; overlapping Select saves in picker-post order', async t => {
   const f = fixture(t); f.command('open');
   const first = f.command('selectExample'), second = f.command('selectExample');
   f.picks[1].resolve(f.picks[1].items[1]); await settle();
   f.picks[0].resolve(f.picks[0].items[0]); await settle();
   assert.ok(f.writes.every(w => w.key === 'loka.preview.example:' + f.folder.uri.toString()));
-  f.writes[1].commit(); f.writes[0].commit();
-  f.writes[0].resolve(); await second; f.writes[1].resolve(); await first;
-  f.panels[0].receive('completed'); displayed(f, 1, 2);
+  assert.equal(f.writes.length, 1);
+  f.writes[0].commit(); f.writes[0].resolve(); await second;
+  f.writes[1].commit(); f.writes[1].resolve(); await first;
+  f.panels[0].receive('completed'); displayed(f, 0, 2);
   const late = f.command('selectExample');
   f.folders([{...f.folder, uri: f.api.Uri.file(join(f.root, 'changed'))}]);
   f.picks[2].resolve(f.picks[2].items[0]); await settle();
@@ -591,7 +592,7 @@ test('Skin reload failure and reporting rejection remain inside command', async 
 });
 
 function editorFixture(t: {after(fn: () => void): void}) {
-  const f = fixture(t), sourceDir = 'example/Tutorial';
+  const f = fixture(t, 'eager'), sourceDir = 'example/Tutorial';
   const preview = {...f.apps[1], sourceDir, source: sourceDir + '/previews/Step3Node.cpp'};
   f.catalog([f.apps[0], preview]);
   f.edit(join(f.root, sourceDir, 'src/Step3Node.hpp'));
@@ -699,33 +700,113 @@ test('a refused selection save leaves the pending file build eligible', async t 
   displayed(f, 1, 1);
 });
 
-test('rejected file preview save preserves the displayed and saved example and reports the error', async t => {
+test('eager rejected file save keeps Build on the committed example and leaves the panel alone', async t => {
   const f = editorFixture(t), execution = {};
   await choose(f, 0);
   f.command('open'); f.command('thisFile');
   f.resolve(execution); await settle(); f.ended(execution);
   const save = f.writes[1];
   save.reject('disk full'); await settle();
+  assert.equal(f.context.workspaceState.get(save.key), f.apps[1].id);
+  assert.equal(f.preferences.get(save.key), f.apps[0].id);
+  f.command('build');
+  assert.equal((f.tasks[1] as {execution: {args: string[]}}).execution.args.at(-1), 'TargetA');
   assert.equal(f.panels[0].reveals, 0);
   assert.equal(f.panels[0].posts.length, 0);
   displayed(f, 0, 1);
-  assert.equal(f.preferences.get(save.key), f.apps[0].id);
   assert.match(f.errors.at(-1)!, /Preview This File failed: disk full/);
 });
 
-for (const superseding of ['file command', 'saved selection', 'shutdown']) {
-  test('pending file preview save loses its display on ' + superseding, async t => {
+test('a first write seeds the folder from persisted selection before eager storage changes', async t => {
+  const f = editorFixture(t);
+  const key = 'loka.preview.example:' + f.folder.uri.toString();
+  f.preferences.set(key, 'TargetB');
+  const pick = f.command('selectExample'); f.picks[0].resolve(f.picks[0].items[0]); await settle();
+  f.writes[0].reject('disk full'); await pick;
+  assert.equal(f.context.workspaceState.get(key), 'TargetA');
+  f.command('open'); displayed(f, 1, 1);
+});
+
+test('Reload during a pending eager write reads the committed example', async t => {
+  const f = editorFixture(t), execution = {};
+  f.command('open'); f.command('thisFile');
+  f.resolve(execution); await settle(); f.ended(execution);
+  assert.equal(f.context.workspaceState.get(f.writes[0].key), 'TargetB');
+  f.command('reload'); f.panels[0].receive('completed'); displayed(f, 0, 2);
+  f.writes[0].reject('disk full'); await settle();
+});
+
+for (const outcome of ['commits', 'rejects']) {
+  test('file completion waits while picker B is pending and ' + outcome, async t => {
     const f = editorFixture(t), execution = {};
-    f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
-    const save = f.writes[0];
-    save.commit();
-    if (superseding === 'file command') f.command('thisFile');
-    else if (superseding === 'saved selection') await choose(f, 0);
-    else f.activation.dispose();
-    save.resolve(); await settle();
-    assert.equal(f.panels.length, 0);
+    f.catalog([{...f.apps[0], sourceDir: 'example/Tutorial', source: 'example/Tutorial/previews/Step3Node.cpp'}, f.apps[1]]);
+    f.command('open'); f.command('thisFile');
+    const pick = f.command('selectExample');
+    f.picks[0].resolve(f.picks[0].items[1]); await settle();
+    f.resolve(execution); await settle(); f.ended(execution);
+    assert.deepEqual(f.writes.map(w => w.value), ['TargetB']);
+    if (outcome === 'commits') {
+      f.writes[0].resolve(); await pick;
+      assert.deepEqual(f.writes.map(w => w.value), ['TargetB']);
+      assert.equal(f.panels[0].reveals, 0);
+    } else {
+      f.writes[0].reject('disk full'); await pick;
+      assert.deepEqual(f.writes.map(w => w.value), ['TargetB', 'TargetA']);
+      f.writes[1].resolve(); await settle();
+      assert.equal(f.panels[0].reveals, 1);
+    }
+    const winner = outcome === 'commits' ? 1 : 0;
+    assert.equal(f.preferences.get(f.writes[0].key), f.apps[winner].id);
+    f.panels[0].receive('completed'); displayed(f, winner, 2);
   });
 }
+
+test('a picker posted before file admission can commit while that file stays eligible', async t => {
+  const f = editorFixture(t), execution = {};
+  const pick = f.command('selectExample'); f.picks[0].resolve(f.picks[0].items[0]); await settle();
+  f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
+  assert.equal(f.writes.length, 1);
+  f.writes[0].resolve(); await pick; assert.equal(f.panels.length, 0);
+  f.writes[1].resolve(); await settle(); displayed(f, 1, 1);
+});
+
+test('only the second file command displays when the first write is in flight', async t => {
+  const f = editorFixture(t);
+  f.command('thisFile'); const first = {}; f.resolve(first); await settle(); f.ended(first);
+  f.catalog([{...f.apps[0], sourceDir: 'example/Tutorial', source: 'example/Tutorial/previews/Step3Node.cpp'}, f.apps[1]]);
+  f.command('thisFile'); const second = {}; f.resolve(second); await settle(); f.ended(second);
+  assert.equal(f.writes.length, 1);
+  f.writes[0].resolve(); await settle(); assert.equal(f.panels.length, 0);
+  f.writes[1].resolve(); await settle(); displayed(f, 0, 1);
+});
+
+test('picker posted during file save follows the file and wins on commit', async t => {
+  const f = editorFixture(t), execution = {};
+  f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
+  const pick = f.command('selectExample'); f.picks[0].resolve(f.picks[0].items[0]); await settle();
+  assert.equal(f.writes.length, 1);
+  f.writes[0].resolve(); await settle(); displayed(f, 1, 1);
+  f.writes[1].resolve(); await pick;
+  f.panels[0].receive('completed'); displayed(f, 0, 2);
+});
+
+test('shutdown releases the active file display and queued picker', async t => {
+  const f = editorFixture(t), execution = {};
+  f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
+  const pick = f.command('selectExample'); f.picks[0].resolve(f.picks[0].items[0]); await settle();
+  f.activation.dispose(); await pick;
+  f.writes[0].resolve(); await settle();
+  assert.equal(f.panels.length, 0); assert.equal(f.writes.length, 1); assert.deepEqual(f.errors, []);
+});
+
+test('shutdown during committed display precedes the next queued write', async t => {
+  const f = editorFixture(t), execution = {};
+  f.command('open'); f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
+  const pick = f.command('selectExample'); f.picks[0].resolve(f.picks[0].items[0]); await settle();
+  f.hooks.postMessage = () => { f.activation.dispose(); return Promise.resolve(true); };
+  f.writes[0].resolve(); await pick;
+  assert.equal(f.writes.length, 1); assert.equal(f.panels[0].disposeAttempts, 1);
+});
 
 test('an invalid preview stem advises another file name and Select Example', t => {
   const f = editorFixture(t);

@@ -8,6 +8,7 @@ import {readCatalog, currentExample, previewForFile} from './catalog.ts';
 import {currentSkin} from './skin.ts';
 import {skinNames} from './skins.ts';
 import type {FilePreview} from './build.ts';
+import {createSelection} from './selection.ts';
 import {createBuild} from './build.ts';
 
 type PanelAdapter = PreviewPanel & Readonly<{
@@ -86,11 +87,10 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
   return adapter;
 }
 
-/** Activation owns Build, the optional Preview and its UI subscriptions.
+/** Activation owns Selection, Build, the optional Preview and its UI subscriptions.
  * Cost: activation once; fixed eleven subscriptions, no task or workspace scans. */
 export function wire(api: typeof vscode, context: vscode.ExtensionContext): vscode.Disposable {
   let current: Slot | undefined;
-  let saving: FilePreview | undefined;
   const output = api.window.createOutputChannel('Loka Preview');
   const status = api.window.createStatusBarItem(api.StatusBarAlignment.Left);
   status.show();
@@ -109,8 +109,6 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
     api.workspace.getConfiguration('loka.preview', folder()?.uri).get<string>(name)!;
   /** Cost: each owner status publication; one status item write. */
   const report = (message: string): void => { status.text = 'Loka: ' + message; };
-  /** Cost: each selection read/write; one folder-qualified preference key. */
-  const selectionKey = (folderUri: string): string => 'loka.preview.example:' + folderUri;
   /** Cost: each skin read/write; one folder-qualified preference key. */
   const skinKey = (folderUri: string): string => 'loka.preview.skin:' + folderUri;
   /** Cost: each admitted Select/Build/replacement; one file, linear decoder, no retained descriptor. */
@@ -118,37 +116,37 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
     const directory = resolve(folder()!.uri.fsPath, setting('buildDirectory'));
     return {directory, value: readCatalog(resolve(directory, 'loka-web-apps.json'), file => readFileSync(file, 'utf8'))};
   };
-  /** Cost: each admitted Build/replacement; two preference reads, a skin-name scan and catalog scan. */
+  /** Cost: each admitted Build/replacement; one selection and one skin read, a skin-name scan and catalog scan. */
   const prepare = (display?: FilePreview) => {
     if (display) return {app: display.app, directory: display.directory,
       skin: currentSkin(context.workspaceState.get(skinKey(display.folderUri)))};
 
     const {directory, value} = catalog();
     if (value.kind !== 'catalog') return value;
-    const app = currentExample(value, context.workspaceState.get<string>(selectionKey(folder()!.uri.toString())));
+    const app = currentExample(value, selection.read(folder()!.uri.toString()));
     return 'message' in app ? app : {app, directory, skin: currentSkin(context.workspaceState.get(skinKey(folder()!.uri.toString())))};
   };
   /** Cost: command/task/Select settlement; borrow the current slot once, never capture a panel. */
   const reload = (): void => { current?.doors.reload(); };
-  /** Cost: each successful file build awaits one save and borrows the panel once if still current. */
-  async function saveAndOpen(display: FilePreview): Promise<void> {
-    saving = display;
-    try {
-      await context.workspaceState.update(selectionKey(display.folderUri), display.app.id);
-      if (saving === display) open(display);
-    } catch (error) {
-      try { await api.window.showErrorMessage('Preview This File failed: ' + String(error)); }
+  const selection = createSelection({storage: context.workspaceState, fault,
+    /** Cost: one committed selection borrows the current panel or opens one captured file. */
+    committed(origin) {
+      if (origin.kind === 'PICKER') current?.doors.reload('selection');
+      else open(origin.destination);
+    },
+    /** Cost: one failed save or display attempts one window notification. */
+    failed(origin, error) {
+      const command = origin.kind === 'PICKER' ? 'Select Example' : 'Preview This File';
+      try { void Promise.resolve(api.window.showErrorMessage(command + ' failed: ' + String(error))).catch(fault); }
       catch (error) { fault(error); }
-    } finally {
-      if (saving === display) saving = undefined;
-    }
-  }
+    },
+  });
   const build = createBuild<vscode.TaskExecution>({admitted, fault, report,
     /** Cost: one successful build; file builds save one preference and open or reveal once. */
     reload(display) {
       if (!display) { reload(); return; }
       if (!admitted()) { report('Trust the workspace to preview'); return; }
-      void saveAndOpen(display);
+      void selection.request(display.folderUri, display.app.id, {kind: 'FILE_BUILD', destination: display}).catch(fault);
     },
     /** Cost: admitted idle start once; Configure reads one setting, Build prepares one row. */
     prepare(kind) {
@@ -176,15 +174,12 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
       if (!admitted()) { await api.window.showErrorMessage('Trust the workspace to select an example'); return; }
       const workspace = folder();
       if (!workspace) { await api.window.showErrorMessage('Open a workspace folder'); return; }
-      const key = selectionKey(workspace.uri.toString());
+      const key = workspace.uri.toString();
       const {value} = catalog();
       if (value.kind !== 'catalog') { await api.window.showErrorMessage(value.message); return; }
       const picked = await api.window.showQuickPick(value.apps.map(app => ({label: app.name, description: app.target, id: app.id})));
       if (!picked) return;
-      await context.workspaceState.update(key, picked.id);
-      saving = undefined;
-      build.selected();
-      current?.doors.reload('selection');
+      await selection.request(key, picked.id, {kind: 'PICKER'});
     } catch (error) {
       try { await api.window.showErrorMessage('Select Example failed: ' + String(error)); }
       catch { /* Reporting failure must not escape the command's asynchronous continuation. */ }
@@ -246,10 +241,12 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
     if (value.kind !== 'catalog') { report(value.message); return; }
     const result = previewForFile(value, path.split(sep).join('/'));
     switch (result.kind) {
-      case 'found':
-        saving = undefined;
-        build.startFile(cwd, {app: result.app, directory, folderUri: workspace.uri.toString()});
+      case 'found': {
+        const display = {app: result.app, directory, folderUri: workspace.uri.toString()};
+        selection.admit(display);
+        build.startFile(cwd, display);
         return;
+      }
       case 'unregistered':
         report(existsSync(resolve(cwd, result.expected)) ? 'Preview absent from catalog; run Configure'
           : 'No registered preview; add previews/' + basename(result.expected) + ' and run Configure');
@@ -277,7 +274,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
   /** Cost: activation shutdown once, not fault retirement; retire current, close its healthy owner
    * to release its timer, then attempt each of eleven activation releases. */
   return new api.Disposable(() => {
-    saving = undefined;
+    selection.dispose();
     build.dispose();
     if (current) {
       const outgoing = current;

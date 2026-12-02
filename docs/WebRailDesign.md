@@ -620,12 +620,11 @@ producer order. It saves only the chosen identity in `workspaceState`, under a
 key containing the opening folder's URI. Cancellation does nothing. Successful
 persistence calls the activation's current-slot reload, never a captured panel.
 Picker, persistence, reload and error-notification failures are contained by the
-asynchronous handler. After activation disposal, late preference writes are
-allowed; success touches no panel, status item or output channel, and errors use
-only the window notification service. Overlapping Select commands leave the
-value actually committed to storage, regardless of invocation, picker-close or
-promise-settlement order. No selection phase, generation counter or descriptor
-cache is retained.
+asynchronous handler. An activation-owned Selection serializes picker and
+file-build saves in request order. Build and preview preparation read its last committed identity
+for the folder, loaded from workspace storage on first use. A rejected save
+keeps that identity. Shutdown releases queued requests and display continuations.
+A storage write already issued can still settle.
 
 **Loka: Select Skin** presents the generated `webSkins` names in vocabulary
 order. It stores the chosen name in `workspaceState` under
@@ -633,9 +632,9 @@ order. It stores the chosen name in `workspaceState` under
 opens. The picker marks the requested preference, not the skin actually applied
 by the module. Missing, non-string or unknown saved values resolve to the first
 name (`web`). Successful persistence reloads the current preview, if any; the
-next Open otherwise reads the preference. Cancellation changes nothing. Late
-picker/save continuations follow Select Example's captured-key/current-slot
-contract, including shutdown and contained notification failures.
+next Open otherwise reads the preference. Cancellation changes nothing. A late
+skin save can finish after shutdown. It uses the captured key, borrows the
+current panel on success and contains notification failures.
 
 Each successful preparation reads the skin into an immutable document input;
 the factory receives it as `lokaSkin` through the existing script escaping.
@@ -884,7 +883,9 @@ In a trusted workspace, run **Loka: Preview This File** from an example's
 `previews/<Stem>.cpp` or its matching `src/<Stem>.hpp`, `.h`, or `.cpp`.
 After the build succeeds and the selection is saved, the command opens or reveals
 the preview panel. If saving fails, it reports the error and keeps the prior display.
-A later example selection or another admitted file preview takes precedence.
+A newer admitted file preview supersedes the older destination. A picker posted
+after file admission supersedes that destination when its save commits. If the
+file save is already in flight, the picker waits for it and reloads on success.
 
 App rows in schema v1 use `{"version":1,"apps":[{"id","name","target","exportName","sourceDir","js"}]}`.
 `id` equals the unique `target` (`[A-Za-z0-9_]+`); `name` is the example directory
