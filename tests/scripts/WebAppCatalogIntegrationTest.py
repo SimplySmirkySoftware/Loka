@@ -18,27 +18,41 @@ def main():
     if not all(shutil.which(tool) for tool in ('emcmake', 'emcc', 'node')):
         print('[skip] Web catalog integration requires emsdk (emcmake, emcc and node on PATH)')
         return 77
-    expected = [('HelloWorld', 'LokaHelloWeb'), ('MineSweeper', 'LokaMineWeb'),
-                ('Tutorial', 'LokaTutorialWeb')]
+    examples = [('HelloWorld', 'LokaHelloWeb', None), ('MineSweeper', 'LokaMineWeb', None),
+                ('Tutorial', 'LokaTutorialWeb', None)]
+    preview_prefixes = [('MineSweeper', 'LokaMinePreview'), ('Tutorial', 'LokaTutorialPreview')]
+    for name, prefix in preview_prefixes:
+        previews = ROOT / 'example' / name / 'previews'
+        for source in sorted(previews.glob('*.cpp'), key=lambda path: path.name):
+            if source.is_file() and source.suffix == '.cpp':
+                examples.append((name, f'{prefix}_{source.stem}', source.stem))
+    required = {'LokaMinePreview_MineCell', 'LokaTutorialPreview_Step3Node'}
+    missing = required.difference(target for _, target, _ in examples)
+    if missing:
+        raise AssertionError(f'Missing sample previews: {sorted(missing)}')
+    wanted = {'version': 1, 'apps': []}
+    for name, target, stem in examples:
+        directory = f'example/{name}'
+        row = {'id': target, 'name': name, 'target': target, 'exportName': target,
+               'sourceDir': directory, 'js': f'{directory}/{target}.js'}
+        if stem:
+            row.update(name=f'{name} / {stem}', source=f'{directory}/previews/{stem}.cpp')
+        wanted['apps'].append(row)
     for preset, directory in (('web', 'web'), ('testing-web', 'testing')):
         subprocess.run(['emcmake', 'cmake', '--preset', preset], cwd=ROOT, check=True)
         # Remove the expected pairs first: a stale pair left by an earlier build
         # must not stand in for output that this build wrote somewhere else.
-        for name, target in expected:
+        binary = ROOT / 'build/wasm' / directory
+        for row in wanted['apps']:
             for suffix in ('.js', '.wasm'):
-                stale = ROOT / 'build/wasm' / directory / 'example' / name / (target + suffix)
+                stale = (binary / row['js']).with_suffix(suffix)
                 if stale.exists():
                     stale.unlink()
         subprocess.run(['cmake', '--build', '--preset', preset, '-j8', '--target',
-                        *[target for _, target in expected]], cwd=ROOT, check=True)
-        binary = ROOT / 'build/wasm' / directory
+                        *[row['target'] for row in wanted['apps']]], cwd=ROOT, check=True)
         text = (binary / 'loka-web-apps.json').read_text()
         print(f'{preset}: {text}', end='', flush=True)
         catalog = json.loads(text)
-        wanted = {'version': 1, 'apps': [
-            {'id': target, 'name': name, 'target': target, 'exportName': target,
-             'sourceDir': f'example/{name}', 'js': f'example/{name}/{target}.js'}
-            for name, target in expected]}
         if catalog != wanted:
             raise AssertionError(f'{preset}: unexpected catalog: {catalog!r}')
         for row in catalog['apps']:

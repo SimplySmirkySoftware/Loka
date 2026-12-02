@@ -1,7 +1,7 @@
 /** One document's immutable rendering input; identity and nonce are independent. */
 export type PreviewInput = Readonly<{
   id: string; nonce: string; cspSource: string;
-} & ({kind: 'module'; skin: string; jsUri: string; wasmUri: string; exportName: string}
+} & ({kind: 'module'; skin: string; jsUri: string; wasmUri: string; exportName: string; source?: string}
   | {kind: 'message'; text: string})>;
 
 function text(value: string): string {
@@ -68,6 +68,7 @@ try {
       else {
         const status = module.web.start();
         post('started', {status});
+        ${input.source === undefined ? '' : "if (status === 1) document.body.append('Component preview did not mount.');"}
         if (status === 2) report('Module start failed');
       }
     } catch (error) { report(error); }

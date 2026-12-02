@@ -63,3 +63,24 @@ test('unknown fields cannot masquerade as a diagnostic in a completed row', () =
   assert.equal(c.kind, 'catalog');
   if (c.kind === 'catalog') assert.deepEqual(currentExample(c, 'Target'), app);
 });
+
+const source = app.sourceDir + '/previews/Cell_2.cpp';
+test('preview retains its source on the frozen row', () => {
+  const row = {...app, source};
+  const c = decode([row]);
+  assert.equal(c.kind, 'catalog');
+  if (c.kind === 'catalog') {
+    assert.deepEqual(c.apps[0], row);
+    assert.ok(Object.isFrozen(c.apps[0]));
+  }
+});
+for (const invalidSource of [null, 1, '', '/' + source, '../' + source, 'example/Other/previews/X.cpp',
+  app.sourceDir + '/Cell_2.cpp', app.sourceDir + '/src/Cell_2.cpp', ...[
+    'sub/X.cpp', '../X.cpp', 'X.hpp', 'X.preview.cpp', '.cpp', 'Bad-Name.cpp', 'X.cpp\n',
+  ].map(file => app.sourceDir + '/previews/' + file)]) {
+  test('reject preview source ' + JSON.stringify(invalidSource), () =>
+    assert.equal(decode([{...app, source: invalidSource}]).kind, 'malformed'));
+}
+test('distinct preview targets cannot share a source', () => {
+  assert.equal(decode([{...app, source}, {...app, id: 'Other', target: 'Other', source}]).kind, 'malformed');
+});

@@ -128,7 +128,7 @@ class Preview<T> {
             roots = [this.ports.directory(js)];
             input = {kind: 'module', id, nonce, cspSource: this.ports.cspSource,
               jsUri: this.ports.asWebviewUri(js), wasmUri: this.ports.asWebviewUri(wasm),
-              skin: prepared.skin, exportName: prepared.app.exportName};
+              skin: prepared.skin, exportName: prepared.app.exportName, source: prepared.app.source};
           }
         }
       }
