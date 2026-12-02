@@ -197,7 +197,9 @@ function(loka_add_web_previews PREFIX)
   if(PREVIEW_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "loka_add_web_previews: expected SOURCES before extra sources")
   endif()
-  file(GLOB _files LIST_DIRECTORIES false CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/previews/*.cpp")
+  # The directory is literal: only the file name is a pattern.
+  string(REGEX REPLACE "([][*?])" "[\\1]" _literal "${CMAKE_CURRENT_SOURCE_DIR}")
+  file(GLOB _files LIST_DIRECTORIES false CONFIGURE_DEPENDS "${_literal}/previews/*.cpp")
   # GLOB also matches uppercase extensions on case-insensitive hosts.
   list(FILTER _files INCLUDE REGEX "[.]cpp$")
   list(SORT _files)
