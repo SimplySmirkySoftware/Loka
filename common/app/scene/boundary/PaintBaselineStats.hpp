@@ -19,13 +19,23 @@ namespace loka
               : boundaryUpdateVisits(0),
                 dirtySourceDeclarations(0),
                 boundaryApplyCallbacks(0),
-                observedUses(0)
+                observedUses(0),
+                unionRowsVisited(0),
+                notificationRowsVisited(0),
+                registeredRefreshCalls(0),
+                unlinkRowsVisited(0),
+                registrationEntryComparisons(0)
           {
           }
           unsigned long boundaryUpdateVisits;
           unsigned long dirtySourceDeclarations;
           unsigned long boundaryApplyCallbacks;
           unsigned long observedUses;
+          unsigned long unionRowsVisited;
+          unsigned long notificationRowsVisited;
+          unsigned long registeredRefreshCalls;
+          unsigned long unlinkRowsVisited;
+          unsigned long registrationEntryComparisons;
         };
 
         inline PaintBaselineStats &paintBaselineStats()

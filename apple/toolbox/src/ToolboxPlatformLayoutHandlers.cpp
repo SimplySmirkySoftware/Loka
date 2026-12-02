@@ -466,7 +466,9 @@ int ComputeToolboxRowLayout(loka::app::StackNode *row,
   for (loka::app::scene::Node *child = it.next(); child; child = it.next())
   {
     loka::app::scene::LayoutState rowState = state;
-    const loka::app::layout::RowChildWidth allocation = widths.next(child);
+    loka::app::layout::SeatLeaves alignedLeaves;
+    const loka::app::layout::RowChildWidth allocation =
+        widths.next(child, row->props.hasVerticalAlignment_ ? &alignedLeaves : 0);
     if (allocation.hasGapBefore())
     {
       rowStartX += state.spacing;
@@ -481,7 +483,7 @@ int ComputeToolboxRowLayout(loka::app::StackNode *row,
     if (row->props.hasVerticalAlignment_)
     {
       short childHeight =
-          static_cast<short>(loka::app::layout::preferredChildHeightForRow(child,
+          static_cast<short>(loka::app::layout::preferredChildHeightForRow(alignedLeaves,
                                                                            rowHeight,
                                                                            controlHeight,
                                                                            editTextHeight,

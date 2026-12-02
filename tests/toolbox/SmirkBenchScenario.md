@@ -111,6 +111,12 @@ pane with the Add face button and the surface unchanged. Red side: with
 terminal fails. The other five kinds and the "omit the TextHit refresh" mutation
 are not pinned by a cell; #604 tracks that runtime matrix.
 
+Since the retained apply refreshes the Text's dirty-source registration, the
+logical layer watches B as well: the turn 6 write runs one boundary apply
+(`final` records `total.boundary_applies 1` and `total.collector_visits 8`,
+where both were 0 when only the native TextHit followed B). Two structural
+runs on the maciix rig recorded the same audit; the capture is unchanged.
+
 ## Attributed editor line (#834)
 
 `smirkbench attributed-editor-line` declares the scenario-only

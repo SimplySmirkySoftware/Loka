@@ -89,37 +89,9 @@ namespace loka
         return value;
       }
 
-      /** Unclamped Column width claim, or a negative value when undeclared. */
-      inline int declaredChildWidthForColumn(loka::app::scene::Node *child)
-      {
-        if (!child)
-        {
-          return -1;
-        }
-        if (loka::app::ImageViewNode *image = child->asImageViewNode())
-        {
-          if (image->props.width_ > 0)
-          {
-            return image->props.width_;
-          }
-        }
-        if (loka::app::RectSurfaceNode *surface = child->asRectSurfaceNode())
-        {
-          if (surface->props.width_ > 0)
-          {
-            return surface->props.width_;
-          }
-        }
-        if (loka::app::BoxNode *box = child->asBoxNode())
-        {
-          const int width = box->props.effectiveWidth();
-          if (width > 0)
-          {
-            return width;
-          }
-        }
-        return -1;
-      }
+      /** Unclamped Column width claim, or a negative value when undeclared. A transparent
+          wrapper exposes its sole live terminal. A direct Fragment keeps the Column offer. */
+      int declaredChildWidthForColumn(scene::Node *child);
 
       inline int preferredChildWidthForColumn(loka::app::scene::Node *child, int availableWidth)
       {
@@ -129,8 +101,9 @@ namespace loka
 
       /** Returns a Row child's fixed-width claim, a negative value for a flex
           seat, or zero for an empty Fragment that consumes no seat. A
-          single-child Fragment forwards the child's answer so branch seats
-          preserve the active arm's claim. A Box claims its positive declared
+          single-child Fragment forwards the direct claim so branch seats
+          preserve the active arm's claim. Other transparent wrappers expose their
+          sole live terminal. A Box claims its positive declared
           width independently of height; the Row owns the child's height. The
           declared claim is never clamped to the row: the child lays out at its
           declared width, so shrinking only the seat would overlap the next
@@ -204,7 +177,7 @@ namespace loka
           leaf answers (including intrinsic images) at most twice when the Row fits. A short Row
           adds up to k constructor scans, k being the number of shrinkable seats; each scan consults
           every single-line ELLIPSIS Text seat once, including one whose answer is declined, because
-          nothing is remembered between scans. SHARED rows never consult them or classify seat shapes.
+          nothing is remembered between scans. SHARED rows consult only declared widths.
           NATURAL classifies only LABEL after a positive undeclared natural answer; nested natural
           measurement needs no shape. Water-filling retains its existing pre-measurement eligibility scan.
           Row layout constructs one consultation per pass. LABELS_SHARE classifies each live
@@ -225,6 +198,8 @@ namespace loka
                              const INaturalSizeSource *source);
 
         RowChildWidth next(loka::app::scene::Node *child);
+        /** An aligned placement also borrows this seat's resolved leaves for its height query. */
+        RowChildWidth next(loka::app::scene::Node *child, SeatLeaves *alignedLeaves);
 
       private:
         const RowUndeclaredWidth policy_;
@@ -251,7 +226,7 @@ namespace loka
       }
 
       /** Aligned Row height table; transparent wrappers expose exactly one live leaf. */
-      inline int preferredChildHeightForRow(loka::app::scene::Node *child,
+      inline int preferredChildHeightForRow(const SeatLeaves &leaves,
                                             int fallbackHeight,
                                             int buttonHeight,
                                             int editTextHeight,
@@ -260,25 +235,11 @@ namespace loka
                                             int imageFallbackHeight,
                                             const INaturalSizeSource *source)
       {
-        if (!child)
-        {
-          return fallbackHeight;
-        }
-        if (isLayoutPassThrough(child))
-        {
-          const SeatLeaves leaves = singleLiveLeaf(child);
-          if (leaves.kind() == SeatLeaves::NO_SEAT)
-            return 0;
-          if (leaves.kind() == SeatLeaves::MANY_LEAVES)
-            return fallbackHeight;
-          child = leaves.leaf();
-        }
-        if (!childTakesLayoutSeat(child))
-        {
-          // Seats nothing (see preferredChildWidthForRow): it must not raise
-          // an aligned Row's height either.
+        if (leaves.kind() == SeatLeaves::NO_SEAT)
           return 0;
-        }
+        if (leaves.kind() == SeatLeaves::MANY_LEAVES)
+          return fallbackHeight;
+        scene::Node *child = leaves.leaf();
         if (child->asButtonNode())
         {
           return buttonHeight;
@@ -327,6 +288,27 @@ namespace loka
           return fallbackHeight;
         }
         return fallbackHeight;
+      }
+
+      inline int preferredChildHeightForRow(loka::app::scene::Node *child,
+                                            int fallbackHeight,
+                                            int buttonHeight,
+                                            int editTextHeight,
+                                            int popupMenuHeight,
+                                            int textHeight,
+                                            int imageFallbackHeight,
+                                            const INaturalSizeSource *source)
+      {
+        if (!child)
+          return fallbackHeight;
+        return preferredChildHeightForRow(singleLiveLeaf(child),
+                                          fallbackHeight,
+                                          buttonHeight,
+                                          editTextHeight,
+                                          popupMenuHeight,
+                                          textHeight,
+                                          imageFallbackHeight,
+                                          source);
       }
     } // namespace layout
   } // namespace app

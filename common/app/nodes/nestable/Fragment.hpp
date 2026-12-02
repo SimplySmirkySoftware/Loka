@@ -35,6 +35,10 @@ namespace loka
           : props(p)
       {
       }
+      virtual FragmentNode *asFragmentNode()
+      {
+        return this;
+      }
       virtual void render(scene::IPlatformController *controller)
       {
         scene::Node *child = this->childrenHead();
