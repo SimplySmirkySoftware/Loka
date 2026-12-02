@@ -376,6 +376,21 @@ void MacImageViewContext::onFactChanged(loka::app::scene::NodeLifecycleFact prev
   }
 }
 
+void MacImageViewContext::onPropsApplied()
+{
+  if (!this->node_ || !this->imageView_)
+    return;
+  if (this->node_->props.image_ != this->imageState_)
+  {
+    this->unbindImage();
+    this->bindImage();
+  }
+  else
+  {
+    this->applyImage();
+  }
+}
+
 void MacImageViewContext::applyAttachedPresentation()
 {
   NSView *view = (NSView *)imageView_;
@@ -427,6 +442,11 @@ void MacImageViewContext::bindImage()
   {
     imageState_->deferBind(&MacImageViewContext::ImageChangedThunk, this);
     applyImage();
+  }
+  else
+  {
+    [(LokaImageView *)this->imageView_ setImage:nil];
+    this->image_ = loka::core::resource::Image::Empty();
   }
 }
 
