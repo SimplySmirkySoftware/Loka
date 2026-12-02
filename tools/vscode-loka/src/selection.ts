@@ -5,7 +5,8 @@ type Origin = Readonly<{kind: 'PICKER'} | {kind: 'FILE_BUILD'; destination: File
 type Request = Readonly<{folderKey: string; id: string; origin: Origin; done(): void}>;
 type Pending = Request & Readonly<{fileAtPost?: WeakRef<FilePreview>}>;
 type Event = Readonly<{kind: 'LOAD'; key: string; id?: string} | {kind: 'ADMIT'; file: FilePreview}
-  | {kind: 'REQUEST'; request: Request} | {kind: 'COMMITTED'} | {kind: 'REJECTED'; error: unknown}
+  | {kind: 'REQUEST'; request: Request} | {kind: 'COMMITTED'}
+  | {kind: 'REJECTED'; error: unknown; key: string; previous: string | undefined}
   | {kind: 'NEXT'} | {kind: 'DISPOSE'}>;
 
 type Ports = Readonly<{
@@ -55,7 +56,13 @@ export function createSelection(ports: Ports) {
       this.committed.clear();
       for (const request of pending ?? []) request.done();
     }
-    /** Cost: each native write settlement posts once; its callbacks retain only the owner. */
+    /** Memento eagerly assigns each key before flushing the whole object.
+     * Cost: one compensating write per rejection; a repair fault is reported once. */
+    private repair(key: string, previous: string | undefined): void {
+      try { void Promise.resolve(ports.storage.update(key, previous)).catch(ports.fault); }
+      catch (error) { ports.fault(error); }
+    }
+    /** Cost: each native write settlement posts once. */
     private settle(event: Event): void {
       try { this.mailbox.post(event); } catch (error) { ports.fault(error); }
     }
@@ -64,6 +71,7 @@ export function createSelection(ports: Ports) {
     private handle(event: Event): void {
       const queue = this.pending;
       if (!queue) {
+        if (event.kind === 'REJECTED') this.repair(event.key, event.previous);
         if (event.kind === 'REQUEST') event.request.done();
         return;
       }
@@ -80,12 +88,7 @@ export function createSelection(ports: Ports) {
           const {origin} = request;
           try {
             if (event.kind === 'REJECTED') {
-              // Memento assigns synchronously and later flushes the whole object. Restore before
-              // the failure callback or NEXT can issue a newer write; settlement only reports faults.
-              try {
-                const repair = ports.storage.update(storageKey(request.folderKey), this.committed.get(request.folderKey));
-                void Promise.resolve(repair).catch(ports.fault);
-              } catch (error) { ports.fault(error); }
+              this.repair(event.key, event.previous);
               ports.failed(origin, event.error);
             } else {
               this.committed.set(request.folderKey, request.id);
@@ -107,11 +110,12 @@ export function createSelection(ports: Ports) {
           queue.shift()!.done();
           continue;
         }
+        const key = storageKey(folderKey), previous = this.committed.get(folderKey);
         try {
-          const write = ports.storage.update(storageKey(folderKey), id);
+          const write = ports.storage.update(key, id);
           Promise.resolve(write).then(() => this.settle({kind: 'COMMITTED'}),
-            error => this.settle({kind: 'REJECTED', error}));
-        } catch (error) { this.mailbox.post({kind: 'REJECTED', error}); }
+            error => this.settle({kind: 'REJECTED', error, key, previous}));
+        } catch (error) { this.mailbox.post({kind: 'REJECTED', error, key, previous}); }
         return;
       }
     }

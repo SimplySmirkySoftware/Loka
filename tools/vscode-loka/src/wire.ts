@@ -162,8 +162,9 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
           case 'found': return {kind: 'BUILD', cwd, directory, target: result.app.target,
             display: {app: result.app, directory, folderUri}};
           case 'unregistered': return {message: existsSync(resolve(cwd, result.expected))
-            ? 'Preview absent from catalog; run Configure'
-            : 'No registered preview; add previews/' + basename(result.expected) + ' and run Configure'};
+            ? 'Preview absent from catalog; the example must call loka_add_web_previews in its CMakeLists, then run Configure'
+            : 'No registered preview; add previews/' + basename(result.expected)
+              + ', make sure the example calls loka_add_web_previews in its CMakeLists, and run Configure'};
           case 'invalidName': return {message: 'A preview file name may contain only letters, digits and underscore. Use another file name and Select Example'};
           case 'unrelated': return {message: 'No preview for this file; use Select Example'};
         }

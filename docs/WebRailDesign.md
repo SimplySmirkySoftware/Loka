@@ -882,7 +882,8 @@ same Select Example, Build, and preview reload path.
 In a trusted workspace, run **Loka: Preview This File** from an example's
 `previews/<Stem>.cpp` or its matching `src/<Stem>.hpp`, `.h`, or `.cpp`.
 After the build succeeds and the selection is saved, the command opens or reveals
-the preview panel. If saving fails, it reports the error and keeps the prior display.
+the preview panel. If saving fails, it restores the prior selection in the Memento
+and reports the error only while the activation is live.
 A newer admitted file preview supersedes the older destination. A picker posted
 after file admission supersedes that destination when its save commits. If the
 file save is already in flight, the picker waits for it and reloads on success.

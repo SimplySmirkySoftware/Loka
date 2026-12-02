@@ -709,10 +709,11 @@ test('file command refuses before catalog access', t => {
 test('file lookup diagnostics distinguish missing file, missing row and unrelated editor', t => {
   const f = editorFixture(t), example = join(f.root, 'example/Tutorial');
   f.edit(join(example, 'src/Card.h')); f.command('thisFile');
-  assert.match(f.statuses.at(-1)!, /add previews\/Card.cpp and run Configure/);
+  assert.equal(f.statuses.at(-1), 'Loka: No registered preview; add previews/Card.cpp, make sure the example calls loka_add_web_previews in its CMakeLists, and run Configure');
   mkdirSync(join(example, 'previews'), {recursive: true});
   writeFileSync(join(example, 'previews/Card.cpp'), '');
-  f.command('thisFile'); assert.match(f.statuses.at(-1)!, /absent from catalog; run Configure/);
+  f.command('thisFile');
+  assert.equal(f.statuses.at(-1), 'Loka: Preview absent from catalog; the example must call loka_add_web_previews in its CMakeLists, then run Configure');
   f.edit(join(example, 'Card.h')); f.command('thisFile');
   assert.match(f.statuses.at(-1)!, /No preview for this file; use Select Example/);
   assert.equal(f.tasks.length + f.panels.length + f.writes.length, 0);
@@ -766,19 +767,27 @@ test('eager rejected file save keeps Build on the committed example and leaves t
   assert.match(f.errors.at(-1)!, /Preview This File failed: disk full/);
 });
 
-test('fresh activation after a rejected file save and a successful skin save builds the committed example', async t => {
-  const f = editorFixture(t), execution = {};
-  await choose(f, 0);
-  f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
-  f.writes[1].reject('disk full'); await settle();
-  await chooseSkin(f, 1);
-  f.activation.dispose();
-  f.catalog([f.apps[1], f.apps[0]]); // A fresh default would now build B.
-  const fresh = fixture(t, 'eager', f.preferences);
-  fresh.folders([f.folder]);
-  fresh.command('build');
-  assert.equal((fresh.tasks[0] as {execution: {args: string[]}}).execution.args.at(-1), 'TargetA');
-});
+for (const timing of ['before', 'after']) {
+  test(`fresh activation keeps the committed example when the file save rejects ${timing} disposal`, async t => {
+    const f = editorFixture(t), execution = {};
+    await choose(f, 0);
+    const skin = f.command('selectSkin'), picker = f.picks.at(-1)!;
+    f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
+    if (timing === 'after') f.activation.dispose();
+    f.writes[1].reject('disk full'); await settle();
+    picker.resolve(picker.items[1]); await settle();
+    const write = f.writes.at(-1)!;
+    assert.equal(write.key, 'loka.preview.skin:' + f.folder.uri.toString());
+    write.resolve(); await skin;
+    if (timing === 'before') f.activation.dispose();
+    else { assert.deepEqual(f.errors, []); assert.equal(f.panels.length, 0); }
+    f.catalog([f.apps[1], f.apps[0]]); // A fresh default would now build B.
+    const fresh = fixture(t, 'eager', f.preferences);
+    fresh.folders([f.folder]);
+    fresh.command('build');
+    assert.equal((fresh.tasks[0] as {execution: {args: string[]}}).execution.args.at(-1), 'TargetA');
+  });
+}
 
 test('a rejected first file save restores an absent key even if compensation rejects', async t => {
   const f = editorFixture(t), execution = {};
