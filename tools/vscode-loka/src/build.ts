@@ -13,6 +13,8 @@ export type BuildPorts<E extends object> = Readonly<{
   admitted(): boolean;
   /** Cost: idle trusted start once; folder admission and one completed operation or diagnostic. */
   prepare(kind: Operation['kind']): Operation | Readonly<{message: string}>;
+  /** Cost: Build calls once per accepted file start; Selection records one destination identity. */
+  fileAccepted(display: FilePreview): void;
   execute(operation: Operation): PromiseLike<E>;
   reload(display?: FilePreview): void;
   report(message: string): void;
@@ -75,6 +77,7 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
             : ports.prepare(event.operationKind);
           if ('message' in operation) { ports.report(operation.message); return; }
           this.run = {kind: 'STARTING', operation, early: []};
+          if (event.kind === 'FILE') ports.fileAccepted(event.display);
           let pending: PromiseLike<E>;
           try { pending = ports.execute(operation); }
           catch (error) { this.mailbox.post({kind: 'REJECTED', error}); return; }

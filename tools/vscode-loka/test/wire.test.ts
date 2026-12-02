@@ -627,14 +627,52 @@ for (const stage of ['no panel', 'other panel', 'already disposing']) {
     displayed(f, 1, stage === 'no panel' ? 1 : 2);
   });
 }
-for (const outcome of ['failure', 'busy while starting', 'busy while running', 'selection']) {
+for (const stage of ['busy while starting', 'busy while running']) {
+  test('first file still saves and displays when ' + stage, async t => {
+    const f = editorFixture(t), execution = {};
+    f.command('thisFile');
+    if (stage === 'busy while running') { f.resolve(execution); await settle(); }
+    f.command('thisFile');
+    assert.equal(f.tasks.length, 1);
+    assert.equal(f.statuses.at(-1), 'Loka: Build already active');
+    if (stage === 'busy while starting') { f.resolve(execution); await settle(); }
+    f.ended(execution);
+    assert.deepEqual(f.writes.map(write => write.value), ['TargetB']);
+    f.writes[0].resolve(); await settle();
+    assert.equal(f.preferences.get('loka.preview.example:' + f.folder.uri.toString()), 'TargetB');
+    displayed(f, 1, 1);
+  });
+}
+test('Build trust refusal preserves the first file awaiting save', async t => {
+  const f = editorFixture(t), execution = {};
+  f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
+  const getConfiguration = f.api.workspace.getConfiguration;
+  f.api.workspace.getConfiguration = (...args) => {
+    f.trust(false); return getConfiguration(...args);
+  };
+  f.command('thisFile');
+  assert.equal(f.statuses.at(-1), 'Loka: Trust the workspace to build');
+  assert.equal(f.tasks.length, 1);
+  f.trust(true); f.writes[0].resolve(); await settle();
+  displayed(f, 1, 1);
+});
+
+test('file build success while still untrusted skips save and display', async t => {
+  const f = editorFixture(t), execution = {};
+  f.command('thisFile'); f.resolve(execution); await settle();
+  f.trust(false); f.command('thisFile');
+  assert.equal(f.statuses.at(-1), 'Loka: Trust the workspace to preview');
+  assert.equal(f.tasks.length, 1);
+  f.ended(execution);
+  assert.deepEqual(f.statuses.slice(-2), ['Loka: Built TargetB', 'Loka: Trust the workspace to preview']);
+  assert.equal(f.writes.length, 0); assert.equal(f.panels.length, 0);
+});
+
+for (const outcome of ['failure', 'selection']) {
   test('file build preserves previous display on ' + outcome, async t => {
     const f = editorFixture(t), execution = {};
     f.command('open'); f.command('thisFile');
-    if (outcome === 'busy while starting') f.command('thisFile');
     f.resolve(execution); await settle();
-    if (outcome === 'busy while running') f.command('thisFile');
-    if (outcome.startsWith('busy')) assert.equal(f.statuses.at(-1), 'Loka: Build already active');
     if (outcome === 'selection') {
       await choose(f, 0); f.panels[0].receive('completed');
     }

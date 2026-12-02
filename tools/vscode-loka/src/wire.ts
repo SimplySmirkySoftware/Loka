@@ -142,6 +142,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
     },
   });
   const build = createBuild<vscode.TaskExecution>({admitted, fault, report,
+    fileAccepted: display => selection.admit(display),
     /** Cost: one successful build; file builds save one preference and open or reveal once. */
     reload(display) {
       if (!display) { reload(); return; }
@@ -243,7 +244,6 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
     switch (result.kind) {
       case 'found': {
         const display = {app: result.app, directory, folderUri: workspace.uri.toString()};
-        selection.admit(display);
         build.startFile(cwd, display);
         return;
       }
