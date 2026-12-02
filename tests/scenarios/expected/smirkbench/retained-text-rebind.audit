@@ -46,7 +46,7 @@ surface.rects	71,72,24,24
 test	SmirkBench
 text.value	Rebind B updated
 tick	7
-total.boundary_applies	0
-total.collector_visits	0
+total.boundary_applies	1
+total.collector_visits	8
 total.control_draws	4
 terminal status=succeeded

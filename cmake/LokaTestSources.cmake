@@ -50,6 +50,7 @@ set(LOKA_SHARED_TEST_SOURCES
   ${_LOKA_TEST_SOURCE_ROOT}/tests/platform/null/context/NullRectSurfaceContext.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/RectSurfaceSeatExtentTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/NullLayoutTests.cpp
+  ${_LOKA_TEST_SOURCE_ROOT}/tests/PropsDirtySourceRefreshTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/RowWidthConsultationTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/HelloWorldResponsiveTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/SimpleViewerResponsiveTests.cpp
