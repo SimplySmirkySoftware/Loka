@@ -1,5 +1,7 @@
 #include "MacImageViewTests.hpp"
 #include "MacObjCCompat.hpp"
+#include "MacScenePlatformController.hpp"
+#include "app/nodes/ImageView.hpp"
 #include "support/TestVerify.hpp"
 #include <cstring>
 #include <objc/runtime.h>
@@ -22,6 +24,22 @@
 
 namespace
 {
+  using namespace loka::app;
+  using namespace loka::app::scene;
+  using loka::core::MutableState;
+  using loka::core::resource::Image;
+
+  NSView *installImageView(MacScenePlatformController &controller, ImageViewNode &node, NSView *parent)
+  {
+    node.setPropsTypeId(ImageViewProps::staticTypeId());
+    controller.onChange(&node, NODE_DIRTY_NONE, false);
+    controller.relayout(16, 16);
+    LOKA_VERIFY([[parent subviews] count] == 1);
+    NSView *view = [[parent subviews] objectAtIndex:0];
+    LOKA_VERIFY([view isKindOfClass:NSClassFromString(@"LokaImageView")]);
+    return view;
+  }
+
   NSBitmapImageRep *bitmap(NSString *space)
   {
     NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
@@ -126,5 +144,59 @@ void testMacImageViewPreservesNonBitmapImage()
   [mixed addRepresentation:custom];
   [view setImage:mixed];
   LOKA_VERIFY(drawnImage(view) == mixed);
+  [pool drain];
+}
+
+void testMacImageViewRetainedApplyRefreshesFit()
+{
+  NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+  [NSApplication sharedApplication];
+  NSView *parent = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)] autorelease];
+  {
+    MacScenePlatformController controller(parent, RailMetrics());
+    MutableState<Image> source;
+    ImageViewNode node(ImageView().image(&source).attr(ImageViewAttr().fit(IMAGE_FIT_CONTAIN)).props);
+    NSView *view = installImageView(controller, node, parent);
+    // A stale fitMode_ leaves drawRect using CONTAIN. KVC reads the private slot by its exact name.
+    LOKA_VERIFY([[view valueForKey:@"fitMode_"] intValue] == IMAGE_FIT_CONTAIN);
+    LOKA_VERIFY(ImageView().image(&source).attr(ImageViewAttr().fit(IMAGE_FIT_COVER)).applyPropsToNode(&node));
+    LOKA_VERIFY([[view valueForKey:@"fitMode_"] intValue] == IMAGE_FIT_COVER);
+    controller.onChange(0, NODE_DIRTY_NONE, false);
+  }
+  [pool drain];
+}
+
+void testMacImageViewRetainedApplyFollowsNewImageState()
+{
+  NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+  [NSApplication sharedApplication];
+  NSView *parent = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)] autorelease];
+  {
+    MacScenePlatformController controller(parent, RailMetrics());
+    NSImage *first = [[[NSImage alloc] initWithSize:NSMakeSize(2, 2)] autorelease];
+    NSImage *second = [[[NSImage alloc] initWithSize:NSMakeSize(4, 4)] autorelease];
+    [second addRepresentation:bitmap(NSCalibratedRGBColorSpace)];
+    const Image firstImage = Image::FromNative(first, 2, 2, 0, 0);
+    MutableState<Image> a(firstImage);
+    MutableState<Image> b(Image::FromNative(second, 4, 4, 0, 0));
+    ImageViewNode node(ImageView().image(&a).props);
+    NSView *view = installImageView(controller, node, parent);
+    LOKA_VERIFY(drawnImage(view) == first);
+    LOKA_VERIFY(ImageView().image(&b).applyPropsToNode(&node));
+    NSImage *converted = [[drawnImage(view) retain] autorelease];
+    LOKA_VERIFY(converted != nil && converted != second && NSEqualSizes([converted size], [second size]));
+
+    // A stale deferBind on A would reapply B and replace its converted bitmap.
+    // These untracked states deliver deferred observers before set returns.
+    a.set(Image::Empty());
+    LOKA_VERIFY(drawnImage(view) == converted);
+    b.set(firstImage);
+    LOKA_VERIFY(drawnImage(view) == first);
+
+    // Dropping B's subscription must also clear the image it last installed.
+    LOKA_VERIFY(ImageView().applyPropsToNode(&node));
+    LOKA_VERIFY(drawnImage(view) == nil);
+    controller.onChange(0, NODE_DIRTY_NONE, false);
+  }
   [pool drain];
 }
