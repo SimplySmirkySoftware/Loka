@@ -1,18 +1,21 @@
 import type {App} from './catalog.ts';
 import {createMailbox} from './mailbox.ts';
 
-/** File build destination fixed at command admission, including the folder URI used for preferences. */
+/** File build destination fixed at build acceptance, including the folder URI used for preferences. */
 export type FilePreview = Readonly<{app: App; directory: string; folderUri: string}>;
 
 /** Immutable admitted task input, retained through acquisition and completion. */
 export type Operation = Readonly<{cwd: string} & ({kind: 'CONFIGURE'; command: string}
   | {kind: 'BUILD'; directory: string; target: string; display?: FilePreview})>;
 
+export type BuildStart = Readonly<{kind: Operation['kind']}
+  | {kind: 'FILE'; cwd: string; folderUri: string; path: string}>;
+
 /** Activation-owned task ports. Execution identity belongs to the task service. */
 export type BuildPorts<E extends object> = Readonly<{
   admitted(): boolean;
   /** Cost: idle trusted start once; folder admission and one completed operation or diagnostic. */
-  prepare(kind: Operation['kind']): Operation | Readonly<{message: string}>;
+  prepare(start: BuildStart): Operation | Readonly<{message: string}>;
   /** Cost: Build calls once per accepted file start; Selection records one destination identity. */
   fileAccepted(display: FilePreview): void;
   execute(operation: Operation): PromiseLike<E>;
@@ -25,8 +28,7 @@ export type BuildPorts<E extends object> = Readonly<{
 export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
   | {kind: 'STARTING'; operation: Operation; early: ReadonlyArray<Readonly<{execution: E; exit: number | undefined; process: boolean}>>}
   | {kind: 'RUNNING'; operation: Operation; execution: E}>;
-type Event<E> = Readonly<{kind: 'DISPOSE'} | {kind: 'START'; operationKind: Operation['kind']}
-  | {kind: 'FILE'; cwd: string; display: FilePreview} | {kind: 'ACQUIRED'; execution: E}
+type Event<E> = Readonly<{kind: 'DISPOSE'} | BuildStart | {kind: 'ACQUIRED'; execution: E}
   | {kind: 'REJECTED'; error: unknown} | {kind: 'PROCESS_ENDED'; execution: E; exit: number | undefined}
   | {kind: 'TASK_ENDED'; execution: E}>;
 
@@ -38,9 +40,11 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
     private readonly mailbox = createMailbox<Event<E>>(event => this.handle(event), () => {});
 
     /** Cost: command once; posts one owner event. */
-    start(operationKind: Operation['kind'] = 'BUILD'): void { this.mailbox.post({kind: 'START', operationKind}); }
-    /** Cost: admitted editor once; post one captured destination, no task scan. */
-    startFile(cwd: string, display: FilePreview): void { this.mailbox.post({kind: 'FILE', cwd, display}); }
+    start(kind: Operation['kind'] = 'BUILD'): void { this.mailbox.post({kind}); }
+    /** Cost: admitted editor once; post the captured path and folder, no task scan. */
+    startFile(cwd: string, folderUri: string, path: string): void {
+      this.mailbox.post({kind: 'FILE', cwd, folderUri, path});
+    }
     /** Cost: process listener per end; posts one identity/result pair. */
     ended(execution: E, exit: number | undefined): void { this.mailbox.post({kind: 'PROCESS_ENDED', execution, exit}); }
     /** Cost: task listener per end; posts one execution identity. */
@@ -68,16 +72,13 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         else ports.report('Build failed: ' + String(exit));
       };
       switch (event.kind) {
-        case 'FILE': case 'START': {
+        case 'FILE': case 'BUILD': case 'CONFIGURE': {
           if (this.run.kind !== 'IDLE') { ports.report('Build already active'); return; }
           if (!ports.admitted()) { ports.report('Trust the workspace to build'); return; }
-          const operation: Operation | Readonly<{message: string}> = event.kind === 'FILE'
-            ? {kind: 'BUILD', cwd: event.cwd, target: event.display.app.target,
-              directory: event.display.directory, display: event.display}
-            : ports.prepare(event.operationKind);
+          const operation = ports.prepare(event);
           if ('message' in operation) { ports.report(operation.message); return; }
           this.run = {kind: 'STARTING', operation, early: []};
-          if (event.kind === 'FILE') ports.fileAccepted(event.display);
+          if (operation.kind === 'BUILD' && operation.display) ports.fileAccepted(operation.display);
           let pending: PromiseLike<E>;
           try { pending = ports.execute(operation); }
           catch (error) { this.mailbox.post({kind: 'REJECTED', error}); return; }

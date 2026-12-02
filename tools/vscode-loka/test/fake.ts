@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type {App} from '../src/catalog.ts';
 import type * as vscode from 'vscode';
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -19,7 +19,7 @@ export function strict<T extends object>(value: T): T {
     },
   });
 }
-export function fakeHost(memento: 'explicit' | 'eager' = 'explicit') {
+export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences = new Map<string, unknown>()) {
   const root = mkdtempSync(join(tmpdir(), 'loka-wire-'));
   mkdirSync(join(root, 'module'));
   for (const ext of ['js', 'wasm']) writeFileSync(join(root, 'module', 'Demo.' + ext), 'fixture');
@@ -70,8 +70,8 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit') {
     __esModule: false, // CommonJS __importStar probes this marker before copying exports.
     Disposable, Uri: strict({file: uri}), ViewColumn: strict({Beside: 2}), StatusBarAlignment: strict({Left: 1}),
     workspace: strict({get isTrusted() { return trusted; }, workspaceFolders: [folder],
-      getConfiguration(section: string, scope: unknown): {get(name: string): string} {
-        assert.equal(section, 'loka.preview'); assert.equal(scope, api.workspace.workspaceFolders[0]?.uri);
+      getConfiguration(section: string, scope: ReturnType<typeof uri>): {get(name: string): string} {
+        assert.equal(section, 'loka.preview'); assert.equal(scope.toString(), api.workspace.workspaceFolders[0]?.uri.toString());
         return strict({get(name: string) {
           assert.ok(name in settings, 'unknown setting'); return settings[name];
         }});
@@ -112,19 +112,26 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit') {
       onDidEndTask(callback: (e: {execution: object}) => void) { taskListeners.push(callback); return subscription('task'); },
     }),
   });
-  const preferences = new Map<string, unknown>();
+  const catalogReads: string[] = [];
   const eagerValues = new Map<string, unknown>();
   const writes: {key: string; value: unknown; commit(): void; resolve(): void; reject(error: unknown): void}[] = [];
   const context = strict({subscriptions: [] as vscode.Disposable[], workspaceState: strict({
     get(key: string) { return eagerValues.has(key) ? eagerValues.get(key) : preferences.get(key); },
     update(key: string, value: unknown) {
       if (memento === 'eager') eagerValues.set(key, value);
-      return new Promise<void>((resolve, reject) => writes.push({key, value,
-        commit() { preferences.set(key, value); },
-        resolve() { if (memento === 'eager') preferences.set(key, value); resolve(); }, reject}));
+      const commit = () => {
+        if (memento === 'explicit') { preferences.set(key, value); return; }
+        // Untouched keys already have their persisted values; undefined is omitted on disk.
+        for (const [k, v] of eagerValues) {
+          if (v === undefined) preferences.delete(k); else preferences.set(k, v);
+        }
+      };
+      return new Promise<void>((resolve, reject) => writes.push({key, value, commit,
+        resolve() { if (memento === 'eager') commit(); resolve(); }, reject}));
     },
   })}) as unknown as vscode.ExtensionContext;
   return {api: api as unknown as typeof vscode, context, root, folder, hooks, subscriptions, panels, tasks, commands,
+    catalogReads, readText(file: string) { catalogReads.push(file); return readFileSync(file, 'utf8'); },
     settings, apps, catalog, picks, writes, preferences, errors,
     edit(path: string, scheme = 'file') { api.window.activeTextEditor = {document: {uri: {...uri(path), scheme}}}; },
     folders(values: typeof folder[]) { api.workspace.workspaceFolders = values; },

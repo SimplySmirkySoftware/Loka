@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, unlinkSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {dirname, join} from 'node:path';
 import {wire, createPanelAdapter} from '../src/wire.ts';
@@ -8,8 +8,8 @@ import {fakeHost} from './fake.ts';
 import {createPreview} from '../src/preview.ts';
 import type {PreviewDoors} from '../src/preview.ts';
 
-function fixture(t: {after(fn: () => void): void}, memento?: Parameters<typeof fakeHost>[0]) {
-  const f = fakeHost(memento); const activation = wire(f.api, f.context);
+function fixture(t: {after(fn: () => void): void}, memento?: Parameters<typeof fakeHost>[0], preferences?: Map<string, unknown>) {
+  const f = fakeHost(memento, preferences); const activation = wire(f.api, f.context, f.readText);
   t.after(() => { f.hooks.nativeDispose = () => {}; f.hooks.release = () => {}; activation.dispose(); f.cleanup(); });
   return {...f, activation};
 }
@@ -451,7 +451,7 @@ test('Select closes and reopens panel while saving; completion borrows current s
 });
 for (const failure of ['missing', 'malformed', 'unsupported', 'empty', 'unreadable']) {
   test(`catalog ${failure}: all consumers diagnose, Configure succeeds without reload`, async t => {
-    const f = fixture(t), {rmSync, mkdirSync, writeFileSync} = await import('node:fs');
+    const f = fixture(t), {rmSync, mkdirSync, unlinkSync, writeFileSync} = await import('node:fs');
     const file = join(f.root, 'loka-web-apps.json'); rmSync(file);
     if (failure === 'unreadable') mkdirSync(file);
     else if (failure !== 'missing') writeFileSync(file, failure === 'malformed' ? '{' : JSON.stringify({version: failure === 'unsupported' ? 2 : 1, apps: []}));
@@ -643,13 +643,24 @@ for (const stage of ['busy while starting', 'busy while running']) {
     displayed(f, 1, 1);
   });
 }
+test('busy Configure refuses a file with a missing catalog before reading it', async t => {
+  const f = editorFixture(t), execution = {};
+  unlinkSync(join(f.root, 'loka-web-apps.json'));
+  f.command('configure'); f.resolve(execution); await settle();
+  f.command('thisFile');
+  assert.deepEqual(f.statuses, ['Loka: Build already active']);
+  assert.deepEqual(f.catalogReads, []);
+  assert.equal(f.tasks.length, 1);
+  f.ended(execution);
+  assert.equal(f.statuses.at(-1), 'Loka: Configured');
+  assert.equal(f.panels.length + f.writes.length, 0);
+});
 test('Build trust refusal preserves the first file awaiting save', async t => {
   const f = editorFixture(t), execution = {};
   f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
-  const getConfiguration = f.api.workspace.getConfiguration;
-  f.api.workspace.getConfiguration = (...args) => {
-    f.trust(false); return getConfiguration(...args);
-  };
+  f.folders([{...f.folder, uri: {...f.folder.uri, toString() {
+    f.trust(false); return f.folder.uri.toString();
+  }}}]);
   f.command('thisFile');
   assert.equal(f.statuses.at(-1), 'Loka: Trust the workspace to build');
   assert.equal(f.tasks.length, 1);
@@ -734,7 +745,7 @@ test('a refused selection save leaves the pending file build eligible', async t 
   await settle(); f.writes[0].reject('disk full'); await pick;
   assert.match(f.errors.at(-1)!, /disk full/);
   f.resolve(execution); await settle(); f.ended(execution);
-  f.writes[1].commit(); f.writes[1].resolve(); await settle();
+  f.writes[2].resolve(); await settle();
   displayed(f, 1, 1);
 });
 
@@ -745,7 +756,7 @@ test('eager rejected file save keeps Build on the committed example and leaves t
   f.resolve(execution); await settle(); f.ended(execution);
   const save = f.writes[1];
   save.reject('disk full'); await settle();
-  assert.equal(f.context.workspaceState.get(save.key), f.apps[1].id);
+  assert.equal(f.context.workspaceState.get(save.key), f.apps[0].id);
   assert.equal(f.preferences.get(save.key), f.apps[0].id);
   f.command('build');
   assert.equal((f.tasks[1] as {execution: {args: string[]}}).execution.args.at(-1), 'TargetA');
@@ -755,13 +766,41 @@ test('eager rejected file save keeps Build on the committed example and leaves t
   assert.match(f.errors.at(-1)!, /Preview This File failed: disk full/);
 });
 
+test('fresh activation after a rejected file save and a successful skin save builds the committed example', async t => {
+  const f = editorFixture(t), execution = {};
+  await choose(f, 0);
+  f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
+  f.writes[1].reject('disk full'); await settle();
+  await chooseSkin(f, 1);
+  f.activation.dispose();
+  f.catalog([f.apps[1], f.apps[0]]); // A fresh default would now build B.
+  const fresh = fixture(t, 'eager', f.preferences);
+  fresh.folders([f.folder]);
+  fresh.command('build');
+  assert.equal((fresh.tasks[0] as {execution: {args: string[]}}).execution.args.at(-1), 'TargetA');
+});
+
+test('a rejected first file save restores an absent key even if compensation rejects', async t => {
+  const f = editorFixture(t), execution = {};
+  f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
+  f.writes[0].reject('disk full'); await settle();
+  const repair = f.writes[1];
+  assert.equal(repair.key, f.writes[0].key);
+  assert.equal(repair.value, undefined);
+  repair.reject('repair failed'); await settle();
+  assert.deepEqual(f.output, ['Loka Preview fault: repair failed']);
+  assert.equal(f.writes.length, 2);
+  await chooseSkin(f, 1);
+  assert.equal(f.preferences.has(repair.key), false);
+});
+
 test('a first write seeds the folder from persisted selection before eager storage changes', async t => {
   const f = editorFixture(t);
   const key = 'loka.preview.example:' + f.folder.uri.toString();
   f.preferences.set(key, 'TargetB');
   const pick = f.command('selectExample'); f.picks[0].resolve(f.picks[0].items[0]); await settle();
   f.writes[0].reject('disk full'); await pick;
-  assert.equal(f.context.workspaceState.get(key), 'TargetA');
+  assert.equal(f.context.workspaceState.get(key), 'TargetB');
   f.command('open'); displayed(f, 1, 1);
 });
 
@@ -789,8 +828,8 @@ for (const outcome of ['commits', 'rejects']) {
       assert.equal(f.panels[0].reveals, 0);
     } else {
       f.writes[0].reject('disk full'); await pick;
-      assert.deepEqual(f.writes.map(w => w.value), ['TargetB', 'TargetA']);
-      f.writes[1].resolve(); await settle();
+      assert.deepEqual(f.writes.map(w => w.value), ['TargetB', undefined, 'TargetA']);
+      f.writes[2].resolve(); await settle();
       assert.equal(f.panels[0].reveals, 1);
     }
     const winner = outcome === 'commits' ? 1 : 0;

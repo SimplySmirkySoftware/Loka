@@ -9,7 +9,7 @@ type Event = Readonly<{kind: 'LOAD'; key: string; id?: string} | {kind: 'ADMIT';
   | {kind: 'NEXT'} | {kind: 'DISPOSE'}>;
 
 type Ports = Readonly<{
-  storage: {get<T>(key: string): T | undefined; update(key: string, value: string): PromiseLike<void>};
+  storage: {get<T>(key: string): T | undefined; update(key: string, value: string | undefined): PromiseLike<void>};
   committed(origin: Origin): void;
   failed(origin: Origin, error: unknown): void;
   fault(error: unknown): void;
@@ -60,7 +60,7 @@ export function createSelection(ports: Ports) {
       try { this.mailbox.post(event); } catch (error) { ports.fault(error); }
     }
     /** Cost: each admission or outcome considers one identity. Drain skips obsolete heads,
-     * shifting own remaining rows per removal, and starts at most one native write. */
+     * shifting own remaining rows per removal, and starts at most one request write. */
     private handle(event: Event): void {
       const queue = this.pending;
       if (!queue) {
@@ -79,8 +79,15 @@ export function createSelection(ports: Ports) {
           const request = queue[0];
           const {origin} = request;
           try {
-            if (event.kind === 'REJECTED') ports.failed(origin, event.error);
-            else {
+            if (event.kind === 'REJECTED') {
+              // Memento assigns synchronously and later flushes the whole object. Restore before
+              // the failure callback or NEXT can issue a newer write; settlement only reports faults.
+              try {
+                const repair = ports.storage.update(storageKey(request.folderKey), this.committed.get(request.folderKey));
+                void Promise.resolve(repair).catch(ports.fault);
+              } catch (error) { ports.fault(error); }
+              ports.failed(origin, event.error);
+            } else {
               this.committed.set(request.folderKey, request.id);
               if (origin.kind === 'PICKER' && this.latestFile === request.fileAtPost) this.latestFile = undefined;
               if (origin.kind === 'PICKER' || this.latestFile?.deref() === origin.destination)

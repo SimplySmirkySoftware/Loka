@@ -89,7 +89,8 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
 
 /** Activation owns Selection, Build, the optional Preview and its UI subscriptions.
  * Cost: activation once; fixed eleven subscriptions, no task or workspace scans. */
-export function wire(api: typeof vscode, context: vscode.ExtensionContext): vscode.Disposable {
+export function wire(api: typeof vscode, context: vscode.ExtensionContext,
+  readText = (file: string) => readFileSync(file, 'utf8')): vscode.Disposable {
   let current: Slot | undefined;
   const output = api.window.createOutputChannel('Loka Preview');
   const status = api.window.createStatusBarItem(api.StatusBarAlignment.Left);
@@ -105,16 +106,16 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
   /** Cost: each settings/task/preview preparation; select the first folder without scanning. */
   const folder = () => api.workspace.workspaceFolders?.[0];
   /** Cost: each task or replacement once; read one folder-scoped setting. */
-  const setting = (name: 'buildDirectory' | 'configureCommand'): string =>
-    api.workspace.getConfiguration('loka.preview', folder()?.uri).get<string>(name)!;
+  const setting = (name: 'buildDirectory' | 'configureCommand', scope = folder()?.uri): string =>
+    api.workspace.getConfiguration('loka.preview', scope).get<string>(name)!;
   /** Cost: each owner status publication; one status item write. */
   const report = (message: string): void => { status.text = 'Loka: ' + message; };
   /** Cost: each skin read/write; one folder-qualified preference key. */
   const skinKey = (folderUri: string): string => 'loka.preview.skin:' + folderUri;
   /** Cost: each admitted Select/Build/replacement; one file, linear decoder, no retained descriptor. */
-  const catalog = () => {
-    const directory = resolve(folder()!.uri.fsPath, setting('buildDirectory'));
-    return {directory, value: readCatalog(resolve(directory, 'loka-web-apps.json'), file => readFileSync(file, 'utf8'))};
+  const catalog = (scope = folder()!.uri) => {
+    const directory = resolve(scope.fsPath, setting('buildDirectory', scope));
+    return {directory, value: readCatalog(resolve(directory, 'loka-web-apps.json'), readText)};
   };
   /** Cost: each admitted Build/replacement; one selection and one skin read, a skin-name scan and catalog scan. */
   const prepare = (display?: FilePreview) => {
@@ -150,7 +151,23 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
       void selection.request(display.folderUri, display.app.id, {kind: 'FILE_BUILD', destination: display}).catch(fault);
     },
     /** Cost: admitted idle start once; Configure reads one setting, Build prepares one row. */
-    prepare(kind) {
+    prepare(start) {
+      const {kind} = start;
+      if (kind === 'FILE') {
+        const {cwd, folderUri, path} = start;
+        const {directory, value} = catalog(api.Uri.file(cwd));
+        if (value.kind !== 'catalog') return value;
+        const result = previewForFile(value, path);
+        switch (result.kind) {
+          case 'found': return {kind: 'BUILD', cwd, directory, target: result.app.target,
+            display: {app: result.app, directory, folderUri}};
+          case 'unregistered': return {message: existsSync(resolve(cwd, result.expected))
+            ? 'Preview absent from catalog; run Configure'
+            : 'No registered preview; add previews/' + basename(result.expected) + ' and run Configure'};
+          case 'invalidName': return {message: 'A preview file name may contain only letters, digits and underscore. Use another file name and Select Example'};
+          case 'unrelated': return {message: 'No preview for this file; use Select Example'};
+        }
+      }
       const workspace = folder();
       if (!workspace) return {message: 'Open a workspace folder'};
       const cwd = workspace.uri.fsPath;
@@ -167,7 +184,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
           : new api.ProcessExecution('cmake', ['--build', operation.directory, '--target', operation.target], {cwd: operation.cwd})));
     },
   });
-  /** Cost: Select once; one picker, at most one preference write and current-slot reload.
+  /** Cost: Select once; one picker, one selection request and current-slot reload.
    * Like selectSkin below, the captured key belongs to the opening folder. Late success only borrows the slot,
    * which shutdown clears before releasing UI. Late failures use only the window service. */
   const select = async (): Promise<void> => {
@@ -225,8 +242,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
       error: message => { void Promise.resolve(api.window.showErrorMessage(message)).catch(fault); }, fault,
     }, doors => adapter.connect(doors), display);
   }
-  /** Cost: once per command; admit one local path before reading one catalog.
-   * A missing row probes only the expected file. */
+  /** Cost: once per command; admit one local path and post its folder and relative path. */
   const thisFile = (): void => {
     if (!admitted()) { report('Trust the workspace to preview'); return; }
     const workspace = folder();
@@ -238,24 +254,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
     if (!path || isAbsolute(path) || path === '..' || path.startsWith('..' + sep)) {
       report('Open a file inside the first workspace folder'); return;
     }
-    const {directory, value} = catalog();
-    if (value.kind !== 'catalog') { report(value.message); return; }
-    const result = previewForFile(value, path.split(sep).join('/'));
-    switch (result.kind) {
-      case 'found': {
-        const display = {app: result.app, directory, folderUri: workspace.uri.toString()};
-        build.startFile(cwd, display);
-        return;
-      }
-      case 'unregistered':
-        report(existsSync(resolve(cwd, result.expected)) ? 'Preview absent from catalog; run Configure'
-          : 'No registered preview; add previews/' + basename(result.expected) + ' and run Configure');
-        return;
-      case 'invalidName':
-        report('A preview file name may contain only letters, digits and underscore. Use another file name and Select Example');
-        return;
-      case 'unrelated': report('No preview for this file; use Select Example'); return;
-    }
+    build.startFile(cwd, workspace.uri.toString(), path.split(sep).join('/'));
   };
   // Each native event forwards one owner event; each command reads the current slot once.
   // Preview fs ports perform two synchronous existence checks per replacement; path/UUID ports are constant work.

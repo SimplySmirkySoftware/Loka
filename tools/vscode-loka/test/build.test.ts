@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type {Operation} from '../src/build.ts';
+import type {BuildStart, Operation} from '../src/build.ts';
 import {createBuild} from '../src/build.ts';
 
-function prepare(kind: Operation['kind']): Operation {
+function prepare({kind}: BuildStart): Operation {
+  assert.ok(kind !== 'FILE');
   return kind === 'BUILD' ? {kind, cwd: '/workspace', directory: '/build', target: 'Target'}
     : {kind, cwd: '/workspace', command: 'configure'};
 }
