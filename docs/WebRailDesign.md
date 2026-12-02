@@ -882,8 +882,9 @@ same Select Example, Build, and preview reload path.
 
 In a trusted workspace, run **Loka: Preview This File** from an example's
 `previews/<Stem>.cpp` or its matching `src/<Stem>.hpp`, `.h`, or `.cpp`.
-A successful build selects the preview and opens or reveals its panel. A later
-example selection or another admitted file preview takes precedence.
+After the build succeeds and the selection is saved, the command opens or reveals
+the preview panel. If saving fails, it reports the error and keeps the prior display.
+A later example selection or another admitted file preview takes precedence.
 
 App rows in schema v1 use `{"version":1,"apps":[{"id","name","target","exportName","sourceDir","js"}]}`.
 `id` equals the unique `target` (`[A-Za-z0-9_]+`); `name` is the example directory

@@ -102,3 +102,17 @@ test('file preview lookup compares complete case-sensitive paths and exact stems
     'example/Tutorial/src/Step3Node.hxx', 'example/Tutorial/previews/assets/Step3Node.cpp'])
     assert.deepEqual(previewForFile(catalog, file), {kind: 'unrelated'}, file);
 });
+
+test('nested project matches its own sibling and reports its full missing row path', () => {
+  const sourceDir = 'example/group/demo', source = sourceDir + '/previews/Card.cpp';
+  const preview = {...app, sourceDir, source};
+  for (const file of [source, sourceDir + '/src/Card.hpp']) {
+    assert.deepEqual(previewForFile({kind: 'catalog', apps: [app, preview]}, file), {kind: 'found', app: preview});
+    assert.deepEqual(previewForFile({kind: 'catalog', apps: [app]}, file), {kind: 'unregistered', expected: source});
+  }
+});
+
+test('an unregistrable stem has a distinct lookup outcome', () => {
+  for (const file of ['src/My-Card.hpp', 'previews/My-Card.cpp', 'src/.hpp'])
+    assert.deepEqual(previewForFile({kind: 'catalog', apps: [app]}, 'example/Tutorial/' + file), {kind: 'invalidName'});
+});

@@ -90,6 +90,7 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
  * Cost: activation once; fixed eleven subscriptions, no task or workspace scans. */
 export function wire(api: typeof vscode, context: vscode.ExtensionContext): vscode.Disposable {
   let current: Slot | undefined;
+  let saving: FilePreview | undefined;
   const output = api.window.createOutputChannel('Loka Preview');
   const status = api.window.createStatusBarItem(api.StatusBarAlignment.Left);
   status.show();
@@ -129,13 +130,25 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
   };
   /** Cost: command/task/Select settlement; borrow the current slot once, never capture a panel. */
   const reload = (): void => { current?.doors.reload(); };
+  /** Cost: each successful file build awaits one save and borrows the panel once if still current. */
+  async function saveAndOpen(display: FilePreview): Promise<void> {
+    saving = display;
+    try {
+      await context.workspaceState.update(selectionKey(display.folderUri), display.app.id);
+      if (saving === display) open(display);
+    } catch (error) {
+      try { await api.window.showErrorMessage('Preview This File failed: ' + String(error)); }
+      catch (error) { fault(error); }
+    } finally {
+      if (saving === display) saving = undefined;
+    }
+  }
   const build = createBuild<vscode.TaskExecution>({admitted, fault, report,
     /** Cost: one successful build; file builds save one preference and open or reveal once. */
     reload(display) {
       if (!display) { reload(); return; }
       if (!admitted()) { report('Trust the workspace to preview'); return; }
-      void Promise.resolve(context.workspaceState.update(selectionKey(display.folderUri), display.app.id)).catch(fault);
-      open(display);
+      void saveAndOpen(display);
     },
     /** Cost: admitted idle start once; Configure reads one setting, Build prepares one row. */
     prepare(kind) {
@@ -169,6 +182,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
       const picked = await api.window.showQuickPick(value.apps.map(app => ({label: app.name, description: app.target, id: app.id})));
       if (!picked) return;
       await context.workspaceState.update(key, picked.id);
+      saving = undefined;
       build.selected();
       current?.doors.reload('selection');
     } catch (error) {
@@ -233,11 +247,15 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
     const result = previewForFile(value, path.split(sep).join('/'));
     switch (result.kind) {
       case 'found':
+        saving = undefined;
         build.startFile(cwd, {app: result.app, directory, folderUri: workspace.uri.toString()});
         return;
       case 'unregistered':
         report(existsSync(resolve(cwd, result.expected)) ? 'Preview absent from catalog; run Configure'
           : 'No registered preview; add previews/' + basename(result.expected) + ' and run Configure');
+        return;
+      case 'invalidName':
+        report('A preview file name may contain only letters, digits and underscore. Use another file name and Select Example');
         return;
       case 'unrelated': report('No preview for this file; use Select Example'); return;
     }
@@ -259,6 +277,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext): vsco
   /** Cost: activation shutdown once, not fault retirement; retire current, close its healthy owner
    * to release its timer, then attempt each of eleven activation releases. */
   return new api.Disposable(() => {
+    saving = undefined;
     build.dispose();
     if (current) {
       const outgoing = current;

@@ -616,7 +616,7 @@ for (const stage of ['no panel', 'other panel', 'already disposing']) {
     assert.equal(f.writes.length, 1);
     assert.equal(f.writes[0].key, 'loka.preview.example:' + f.folder.uri.toString());
     assert.equal(f.writes[0].value, 'TargetB');
-    f.writes[0].commit(); f.writes[0].resolve();
+    f.writes[0].commit(); f.writes[0].resolve(); await settle();
     assert.equal(f.panels.length, 1);
     if (stage !== 'no panel') {
       assert.equal(f.panels[0].reveals, 1);
@@ -674,7 +674,7 @@ for (const finish of ['ack', 'timeout', 'new selection']) {
     const f = editorFixture(t), execution = {};
     f.command('open'); f.command('thisFile');
     f.resolve(execution); await settle(); f.ended(execution);
-    f.writes[0].commit(); f.writes[0].resolve();
+    f.writes[0].commit(); f.writes[0].resolve(); await settle();
     if (finish === 'new selection') {
       await choose(f, 0);
     } else {
@@ -695,5 +695,41 @@ test('a refused selection save leaves the pending file build eligible', async t 
   await settle(); f.writes[0].reject('disk full'); await pick;
   assert.match(f.errors.at(-1)!, /disk full/);
   f.resolve(execution); await settle(); f.ended(execution);
+  f.writes[1].commit(); f.writes[1].resolve(); await settle();
   displayed(f, 1, 1);
+});
+
+test('rejected file preview save preserves the displayed and saved example and reports the error', async t => {
+  const f = editorFixture(t), execution = {};
+  await choose(f, 0);
+  f.command('open'); f.command('thisFile');
+  f.resolve(execution); await settle(); f.ended(execution);
+  const save = f.writes[1];
+  save.reject('disk full'); await settle();
+  assert.equal(f.panels[0].reveals, 0);
+  assert.equal(f.panels[0].posts.length, 0);
+  displayed(f, 0, 1);
+  assert.equal(f.preferences.get(save.key), f.apps[0].id);
+  assert.match(f.errors.at(-1)!, /Preview This File failed: disk full/);
+});
+
+for (const superseding of ['file command', 'saved selection', 'shutdown']) {
+  test('pending file preview save loses its display on ' + superseding, async t => {
+    const f = editorFixture(t), execution = {};
+    f.command('thisFile'); f.resolve(execution); await settle(); f.ended(execution);
+    const save = f.writes[0];
+    save.commit();
+    if (superseding === 'file command') f.command('thisFile');
+    else if (superseding === 'saved selection') await choose(f, 0);
+    else f.activation.dispose();
+    save.resolve(); await settle();
+    assert.equal(f.panels.length, 0);
+  });
+}
+
+test('an invalid preview stem advises another file name and Select Example', t => {
+  const f = editorFixture(t);
+  f.edit(join(f.root, 'example/Tutorial/src/My-Card.hpp')); f.command('thisFile');
+  assert.equal(f.statuses.at(-1), 'Loka: A preview file name may contain only letters, digits and underscore. Use another file name and Select Example');
+  assert.equal(f.tasks.length + f.panels.length + f.writes.length, 0);
 });
