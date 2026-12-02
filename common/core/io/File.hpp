@@ -57,6 +57,14 @@ namespace loka
       {
       }
 
+      /** A sticky refusal that cannot be resolved or reopened by display text. */
+      static File Refused()
+      {
+        File item;
+        item.base_ = BASE_REFUSED;
+        return item;
+      }
+
       static File Desktop()
       {
         File item;
@@ -114,9 +122,7 @@ namespace loka
       {
         if (this->base_ == BASE_REFUSED || child.base_ == BASE_REFUSED || !this->locator_.empty())
         {
-          File refused;
-          refused.base_ = BASE_REFUSED;
-          return refused;
+          return Refused();
         }
         if (!child.locator_.empty())
           return child;
@@ -143,6 +149,20 @@ namespace loka
                && this->basePath_.sharesRepresentation(other.basePath_)
                && this->relative_.sharesRepresentation(other.relative_)
                && this->locator_.sharesRepresentation(other.locator_);
+      }
+
+      /** Value order for declarations that contain a File. */
+      int compare(const File &other) const
+      {
+        const int locatorOrder = this->locator_.compare(other.locator_);
+        if (locatorOrder)
+          return locatorOrder;
+        if (this->kind_ != other.kind_)
+          return this->kind_ < other.kind_ ? -1 : 1;
+        if (this->base_ != other.base_)
+          return this->base_ < other.base_ ? -1 : 1;
+        const int baseOrder = this->basePath_.compare(other.basePath_);
+        return baseOrder ? baseOrder : this->relative_.compare(other.relative_);
       }
 
       Kind kind() const

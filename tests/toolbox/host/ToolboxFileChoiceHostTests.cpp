@@ -5,6 +5,7 @@
 #include "ToolboxFileChoice.hpp"
 #include "ToolboxByteSource.hpp"
 #include "app/FileImageSource.hpp"
+#include "app/nodes/ImageView.hpp"
 #include "app/TextDocumentFile.hpp"
 #include "support/TestVerify.hpp"
 #include "support/FileRefusalPin.hpp"
@@ -735,6 +736,12 @@ int main(int argc, char **argv)
            || !std::strcmp(argv[1], "close-during-pending-revokes-both-payloads"))
     ConfirmPinTest(argv[1]);
   else if (!std::strncmp(argv[1], "present-", 8)) PresentPin(argv[1] + 8);
+  else if (!std::strcmp(argv[1], "image-path"))
+  {
+    const File portable = loka::app::ImageView().file("Pictures/map.png").props.file;
+    LOKA_VERIFY(!(portable != (File::Application() << File("Pictures") << File("map.png"))));
+    LOKA_VERIFY(portable.relativePath().equals(loka::core::String("Pictures:map.png")));
+  }
   else if (!std::strcmp(argv[1], "tuple")) Tuple();
   else if (!std::strcmp(argv[1], "single")) Single();
   else if (!std::strcmp(argv[1], "application")) Application(false, false);
