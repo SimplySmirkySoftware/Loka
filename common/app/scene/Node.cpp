@@ -130,6 +130,7 @@ namespace loka
 
       void ObservedUses::withdraw()
       {
+        this->owner_ = 0;
         for (ObservedUse *row = this->head; row; row = row->next)
           if (row->subscription)
             row->subscription->boundary->observedState_.withdraw(*row);
@@ -145,6 +146,15 @@ namespace loka
         ComposableNode *composable = this->asComposable();
         if (composable)
           composable->withdrawParticipants();
+      }
+
+      void Node::finishPropsApply()
+      {
+        this->uses_.include(static_cast<NodeDirtyFlags>(NODE_DIRTY_PROPS | NODE_DIRTY_LAYOUT));
+        BoundaryNode::refreshDirtySources(*this);
+        this->bindingsFollowProps();
+        if (this->context)
+          this->context->onPropsApplied();
       }
 
       void Node::bindingsFollowProps()
