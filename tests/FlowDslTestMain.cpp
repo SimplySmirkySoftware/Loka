@@ -40,6 +40,7 @@
 #include "FocusPublisherTests.hpp"
 #include "TextDocumentKernelTests.hpp"
 #include "support/TextStoreConformance.hpp"
+#include "ToolboxTextStoreTests.hpp"
 #include "TextReaderTests.hpp"
 #include "FocusPostTests.hpp"
 #ifdef __APPLE__
