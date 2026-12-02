@@ -403,7 +403,7 @@ try {
   })()`);
   assert.equal(tutorial.roots,1,'Tutorial root');
   assert(tutorial.leaves.includes('Loka Tutorial'),'Tutorial projected title leaf');
-  assert(tutorial.leaves.includes('Edit DoItYourselfNode.hpp and build the scene yourself.'),
+  assert(tutorial.leaves.includes('Edit DoItYourselfNode.hpp and build it yourself.'),
     'Tutorial projected first hint leaf');
   assert.equal(await client.evaluate(`web.resize(${tutorial.token},320,240)`),0,'Tutorial resize');
   await client.evaluate('web.dispose();web.completed.then(()=>true)');
