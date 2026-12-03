@@ -18,6 +18,7 @@ void testDirtyRefreshLazyContent();
 void testDirtyRefreshBeforeBindings();
 void testDirtyRefreshDuringNotification();
 void testDirtyRefreshLazyCost();
+void testObservedUseLazyUnlinkCost();
 void testDirtyRefreshLazyInPass();
 void testDirtyRefreshPreviouslyVisited();
 void testDirtyRefreshDirectRootPass();

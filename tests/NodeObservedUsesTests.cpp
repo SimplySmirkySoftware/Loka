@@ -1359,10 +1359,10 @@ void testOwnInputDiagnosticsAndNestedDetach()
 // Numeric values measured from object symbols, before and after this change.
 // The 68k branch is also compiled directly by the target-size probe.
 #if defined(__LP64__)
-typedef char OwnInputUseSizePin[sizeof(ObservedUse) == 56 ? 1 : -1];
+typedef char OwnInputUseSizePin[sizeof(ObservedUse) == 64 ? 1 : -1];
 typedef char OwnInputLedgerDeltaPin[sizeof(BoundaryObservedState) == 40 + 16 ? 1 : -1];
 #elif defined(__m68k__)
-typedef char OwnInputUseSizePin[sizeof(ObservedUse) == 28 ? 1 : -1];
+typedef char OwnInputUseSizePin[sizeof(ObservedUse) == 32 ? 1 : -1];
 typedef char OwnInputLedgerDeltaPin[sizeof(BoundaryObservedState) == 20 + 8 ? 1 : -1];
 #endif
 
@@ -1399,4 +1399,114 @@ void testObservedUsesDeferredStateBindingSurvivesWithdrawal()
   }
   LOKA_VERIFY(!scene.hasPendingInvalidation());
   LOKA_VERIFY(NodeObservedUsesTestAccess::useCount(leaf) == 0);
+}
+
+namespace
+{
+  struct ChainFixture
+  {
+    MutableState<int> source;
+    ObservedUseChain chain;
+    ObservedUse rows[4];
+
+    void link(unsigned index, unsigned long generation)
+    {
+      chain.link(rows[index], DirtySourceKey::ofState(&source), 0);
+      rows[index].flags = flags(index);
+      rows[index].generation = generation;
+    }
+    static NodeDirtyFlags flags(unsigned index)
+    {
+      return index % 2 ? NODE_DIRTY_LAYOUT : NODE_DIRTY_PROPS;
+    }
+    // Each digit is a row index in expected subscription order.
+    bool matches(const char *order)
+    {
+      const ObservedUse *expected[4];
+      bool live[4] = {};
+      unsigned count = 0;
+      for (; order[count]; ++count)
+      {
+        unsigned index = order[count] - '0';
+        if (index >= 4 || live[index] || rows[index].flags != flags(index)
+            || !(rows[index].source == DirtySourceKey::ofState(&source)))
+          return false;
+        expected[count] = &rows[index];
+        live[index] = true;
+      }
+      for (unsigned i = 0; i < 4; ++i)
+        if (!live[i] && !NodeObservedUsesTestAccess::unlinked(rows[i]))
+          return false;
+      return NodeObservedUsesTestAccess::matchesChain(chain, expected, count);
+    }
+
+    void unlink(unsigned index, const char *remaining)
+    {
+      const unsigned long before = scene::testing::paintBaselineStats().unlinkRowsVisited;
+      chain.unlink(rows[index]);
+      LOKA_VERIFY(matches(remaining));
+      LOKA_VERIFY(scene::testing::paintBaselineStats().unlinkRowsVisited == before + 1);
+    }
+    void fill()
+    {
+      link(0, 1);
+      LOKA_VERIFY(matches("0"));
+      link(1, 2);
+      LOKA_VERIFY(matches("10"));
+      link(2, 2);
+      LOKA_VERIFY(matches("210"));
+      link(3, 1);
+      LOKA_VERIFY(matches("3210"));
+    }
+  };
+} // namespace
+
+void testObservedUseChainUnlinkOrders()
+{
+  ChainFixture f;
+  f.fill();
+  f.unlink(3, "210");
+  f.unlink(2, "10");
+  f.unlink(1, "0");
+  f.unlink(0, "");
+  f.fill();
+  f.unlink(1, "320");
+  f.unlink(0, "32");
+  f.unlink(3, "2");
+  f.unlink(2, "");
+}
+
+void testObservedUseChainPruneClear()
+{
+  ChainFixture f;
+  f.chain.clear();
+  LOKA_VERIFY(f.matches(""));
+  f.fill();
+  LOKA_VERIFY(f.chain.prune(1) == both);
+  LOKA_VERIFY(f.matches("30"));
+  f.chain.clear();
+  LOKA_VERIFY(f.matches(""));
+}
+
+void testObservedUseChainBindingReuse()
+{
+  typedef loka::dsl::testing::BoundaryObservedStateTestAccess LedgerAccess;
+  BoundaryObservedState ledger;
+  MutableState<int> source(0);
+  EmptyBoundary owner;
+  OwnInputLeaf leaf;
+  LOKA_VERIFY(ledger.registerState(&owner, &source, NODE_DIRTY_PROPS, 0, &leaf));
+  const ObservedUseChain &original = LedgerAccess::firstBinding(ledger)->chain;
+  const ObservedUse *row = original.uses;
+  LOKA_VERIFY(row && row->flags == NODE_DIRTY_PROPS && NodeObservedUsesTestAccess::matchesChain(original, &row, 1));
+  ledger.withdraw(*original.uses);
+  LOKA_VERIFY(LedgerAccess::entryCount(ledger) == 0 && NodeObservedUsesTestAccess::unlinked(*row));
+  LOKA_VERIFY(leaf.prepareObservedUses());
+  LOKA_VERIFY(NodeObservedUsesTestAccess::unlinked(*row, DirtySourceKey::ownInput()));
+  LOKA_VERIFY(ledger.registerOwnInput(&owner, &leaf, NODE_DIRTY_LAYOUT));
+  LOKA_VERIFY(row->source.isOwnInput() && row->flags == NODE_DIRTY_LAYOUT && row->subscription
+              && NodeObservedUsesTestAccess::matchesChain(*row->subscription, &row, 1)
+              && LedgerAccess::ownInputUseCount(ledger) == 1);
+  ledger.clearEntries(0);
+  LOKA_VERIFY(LedgerAccess::ownInputUseCount(ledger) == 0 && NodeObservedUsesTestAccess::unlinked(*row));
 }

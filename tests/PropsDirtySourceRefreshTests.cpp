@@ -390,6 +390,7 @@ void testDirtyRefreshPlainWriteCost()
 namespace
 {
   const unsigned windowItems = 6;
+  const unsigned largestWindow = 128;
   class Item;
   struct ItemProps : NodePropsBase<ItemProps>
   {
@@ -448,10 +449,10 @@ namespace
       c.declare(Text("item"));
     }
     BoundaryNode *observationOwner;
-    static Item *residents[windowItems];
+    static Item *residents[largestWindow];
     NodeDirtyFlags atBinding;
   };
-  Item *Item::residents[windowItems];
+  Item *Item::residents[largestWindow];
 
   class ListRoot : public BoundaryNodeFor<ListRoot>
   {
@@ -463,7 +464,7 @@ namespace
     virtual void composeNode(NodeComposition &c)
     {
       typedef reservation::Nodes<Item, 1, reservation::Nodes<TextNode, 1> > Nodes;
-      c.declare(LazyColumn(*list, reservation::SeatNodes<Nodes>(), windowItems).cells(100, 20).viewport(*view));
+      c.declare(LazyColumn(*list, reservation::SeatNodes<Nodes>(), list->size()).cells(100, 20).viewport(*view));
     }
     static ObservableList<ItemProps> *list;
     static State<Frame> *view;
@@ -471,18 +472,28 @@ namespace
   ObservableList<ItemProps> *ListRoot::list;
   State<Frame> *ListRoot::view;
 
+  struct ItemSource : MutableState<int>
+  {
+    ItemSource()
+        : MutableState<int>(0)
+    {
+    }
+    size_t subscriptions() const
+    {
+      return this->handlers.size();
+    }
+  };
+
   struct Items
   {
-    explicit Items(bool observesRevision = false)
-        : a(0),
-          b(0),
-          view(Frame(0, 0, 100, 200)),
+    explicit Items(bool observesRevision = false, unsigned short width = windowItems)
+        : view(Frame(0, 0, 100, 20 * width)),
           scene((Boundary<ListRoot>()))
     {
       ListRoot::list = &this->list;
       ListRoot::view = &this->view;
-      LOKA_VERIFY(this->list.attach(&this->tracker, windowItems) == ATTACH_OK);
-      for (unsigned short i = 0; i < windowItems; ++i)
+      LOKA_VERIFY(this->list.attach(&this->tracker, width) == ATTACH_OK);
+      for (unsigned short i = 0; i < width; ++i)
       {
         Item::residents[i] = 0;
         StateBase *source = &this->a;
@@ -493,7 +504,7 @@ namespace
       this->scene.mount(&this->rail);
       SceneTestAccess::updateAttached(this->scene, true);
       this->scene.flushInvalidation();
-      for (unsigned i = 0; i < windowItems; ++i)
+      for (unsigned i = 0; i < width; ++i)
         LOKA_VERIFY(Item::residents[i]);
     }
     ~Items()
@@ -506,7 +517,7 @@ namespace
     }
     PushStateTracker tracker;
     ObservableList<ItemProps> list;
-    MutableState<int> a, b;
+    ItemSource a, b;
     MutableState<Frame> view;
     NullScenePlatformController rail;
     Scene scene;
@@ -584,6 +595,61 @@ void testDirtyRefreshLazyCost()
   LOKA_VERIFY(owner->observedDirtyFlags() == NODE_DIRTY_PROPS);
   for (unsigned i = 0; i < windowItems; ++i)
     LOKA_VERIFY(Item::residents[i]->props.revision == 3 && Item::residents[i]->atBinding == NODE_DIRTY_PROPS);
+}
+
+namespace
+{
+  template <unsigned Width> unsigned long retirementVisits(bool installReplacement)
+  {
+    Items f(false, Width);
+    ListOp<ItemProps> ops[Width];
+    ArrayListOpCursor<ItemProps> edits(ops, Width);
+    const scene::testing::PaintBaselineStats &stats = scene::testing::paintBaselineStats();
+    LOKA_VERIFY(f.a.subscriptions() == 1 && f.b.subscriptions() == 0);
+    for (unsigned i = 0; i < Width; ++i)
+      ops[i] = ListOp<ItemProps>(UPDATE, f.list.at(i).id, 0, ItemProps(installReplacement ? &f.b : 0, i, 1));
+    unsigned long before = stats.unlinkRowsVisited;
+    LOKA_VERIFY(f.list.apply(edits) == EDIT_OK);
+    LOKA_VERIFY(stats.unlinkRowsVisited - before == Width);
+    LOKA_VERIFY(f.a.subscriptions() == 0 && f.b.subscriptions() == (installReplacement ? 1u : 0u));
+
+    for (unsigned i = 0; i < Width; ++i)
+      ++ops[i].after.revision;
+    before = stats.unlinkRowsVisited;
+    LOKA_VERIFY(f.list.apply(edits) == EDIT_OK);
+    LOKA_VERIFY(stats.unlinkRowsVisited == before);
+    for (unsigned i = 0; i < Width; ++i)
+    {
+      LOKA_VERIFY(Item::residents[i]->props.revision == 2);
+      Item::residents[i]->takeLayoutInputs();
+    }
+    f.b.set(1);
+    for (unsigned i = 0; i < Width; ++i)
+    {
+      LOKA_VERIFY(Item::residents[i]->takeLayoutInputs() == (installReplacement ? NODE_DIRTY_PROPS : NODE_DIRTY_NONE));
+      ops[i] = ListOp<ItemProps>(REMOVE, f.list.at(i).id);
+    }
+    before = stats.unlinkRowsVisited;
+    LOKA_VERIFY(f.list.apply(edits) == EDIT_OK);
+    f.scene.flushInvalidation();
+    LOKA_VERIFY(f.b.subscriptions() == 0);
+    return stats.unlinkRowsVisited - before;
+  }
+
+  template <unsigned Width> void verifyRetirementCost()
+  {
+    const unsigned long subscribed = retirementVisits<Width>(true);
+    const unsigned long background = retirementVisits<Width>(false);
+    std::printf("W=%u retirement visits=%lu background=%lu\n", Width, subscribed, background);
+    LOKA_VERIFY(subscribed - background == Width);
+  }
+} // namespace
+
+void testObservedUseLazyUnlinkCost()
+{
+  verifyRetirementCost<8>();
+  verifyRetirementCost<32>();
+  verifyRetirementCost<largestWindow>();
 }
 
 void testDirtyRefreshLazyInPass()
