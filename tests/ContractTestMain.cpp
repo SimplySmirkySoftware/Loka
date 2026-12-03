@@ -1,3 +1,14 @@
+#ifdef LOKA_FILE_IMAGE_TESTS
+void testFileImageViewDetachAndRetire();
+void testFileImageViewAllocationRefusals();
+void testFileImageViewLayout();
+void testImageViewDefinitionChains();
+void testImageViewFileAfterImage();
+void testFileImageViewHeadless();
+void testFileImageViewPark();
+void testFileImageViewRefusals();
+void testFileImageViewLocatorAndPaths();
+#endif
 #include "support/RefusedScrollViewSeat.hpp"
 #include "TextDocumentViewTests.hpp"
 #include "LinkActivationTests.hpp"
