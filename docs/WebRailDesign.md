@@ -119,7 +119,9 @@ profile. Both HelloWeb and counter use this same function.
 
 Build `LokaWebTests` with the existing testing, testing-release and testing-asan presets and run `ctest --test-dir <build> -R '^webRail$' --output-on-failure`. The fake boundary implements the same imports as the real adapter. `LOKA_WEB_CAPTURE_GOLDEN=1` prints the initial instruction sequence; ordinary runs compare the committed golden.
 
-The driver requires Node 22.x from 22.18, or Node 24 or newer (not Node 23). With emsdk 7.0.0 sourced, use `emcmake cmake --preset testing-web`, then build `build/wasm/testing`. The node fixture alone links NODERAWFS. The browser fixture links production Web/common libraries without TEST_BUILD and keeps EXIT_RUNTIME disabled. Run `node tests/web/driver/run.mjs build/wasm/testing/web`; absence of Chromium is an explicit skip, and `CHROMIUM=<executable>` names a browser outside PATH. No npm installation is needed.
+The driver requires Node 22.x from 22.18, or Node 24 or newer (not Node 23). With emsdk 7.0.0 sourced, use `emcmake cmake --preset testing-web`, then build `build/wasm/testing`. The node fixture alone links NODERAWFS. The browser fixture links production Web/common libraries without TEST_BUILD and keeps EXIT_RUNTIME disabled. Run `node tests/web/driver/run.mjs build/wasm/testing/web`. Absence of Chromium is an explicit skip, or a failure with `LOKA_REQUIRE_CHROMIUM=1`; `CHROMIUM=<executable>` names a browser outside PATH, and a value that cannot be started fails at launch. No npm installation is needed.
+
+The `linux-web` CI job runs both wasm builds, the node fixture, the JS adapter tests and the browser driver with the emsdk and Chromium pins recorded in `tests/web/driver/ci-pins.json`.
 
 For PR before/after observations, run
 `node tests/web/driver/capture.mjs [web build dir]` (default `build/wasm/web`)
