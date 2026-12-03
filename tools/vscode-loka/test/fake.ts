@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import type {App} from '../src/catalog.ts';
 import type * as vscode from 'vscode';
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -18,7 +19,7 @@ export function strict<T extends object>(value: T): T {
     },
   });
 }
-export function fakeHost() {
+export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences = new Map<string, unknown>()) {
   const root = mkdtempSync(join(tmpdir(), 'loka-wire-'));
   mkdirSync(join(root, 'module'));
   for (const ext of ['js', 'wasm']) writeFileSync(join(root, 'module', 'Demo.' + ext), 'fixture');
@@ -48,7 +49,7 @@ export function fakeHost() {
     constructor(action: () => void) { this.action = action; }
     dispose() { const action = this.action; action?.(); this.action = undefined; }
   }
-  const uri = (file: string) => strict({fsPath: file, toString: () => pathToFileURL(file).href});
+  const uri = (file: string) => strict({scheme: 'file', fsPath: file, toString: () => pathToFileURL(file).href});
   const folder = strict({uri: uri(root), name: 'fixture', index: 0});
   const settings: Record<string, string> = {buildDirectory: '.', configureCommand: 'configure fixture'};
   const picks: {items: {label: string; description: string; id: string}[]; resolve(value: unknown): void; reject(error: unknown): void}[] = [];
@@ -59,7 +60,7 @@ export function fakeHost() {
   ];
   mkdirSync(join(root, 'other'));
   for (const ext of ['js', 'wasm']) writeFileSync(join(root, 'other', 'Payload.' + ext), 'fixture');
-  const catalog = (rows = apps, directory = root) => {
+  const catalog = (rows: readonly App[] = apps, directory = root) => {
     mkdirSync(directory, {recursive: true});
     writeFileSync(join(directory, 'loka-web-apps.json'), JSON.stringify({version: 1, apps: rows}));
   };
@@ -69,14 +70,15 @@ export function fakeHost() {
     __esModule: false, // CommonJS __importStar probes this marker before copying exports.
     Disposable, Uri: strict({file: uri}), ViewColumn: strict({Beside: 2}), StatusBarAlignment: strict({Left: 1}),
     workspace: strict({get isTrusted() { return trusted; }, workspaceFolders: [folder],
-      getConfiguration(section: string, scope: unknown): {get(name: string): string} {
-        assert.equal(section, 'loka.preview'); assert.equal(scope, api.workspace.workspaceFolders[0]?.uri);
+      getConfiguration(section: string, scope: ReturnType<typeof uri>): {get(name: string): string} {
+        assert.equal(section, 'loka.preview'); assert.equal(scope.toString(), api.workspace.workspaceFolders[0]?.uri.toString());
         return strict({get(name: string) {
           assert.ok(name in settings, 'unknown setting'); return settings[name];
         }});
       },
     }),
     window: strict({
+      activeTextEditor: undefined as {document: {uri: ReturnType<typeof uri>}} | undefined,
       createOutputChannel(name: string) { assert.equal(name, 'Loka Preview'); return strict({
         ...subscription('output'), appendLine(text: string) { use('output'); hooks.output(text); output.push(text); },
       }); },
@@ -110,17 +112,28 @@ export function fakeHost() {
       onDidEndTask(callback: (e: {execution: object}) => void) { taskListeners.push(callback); return subscription('task'); },
     }),
   });
-  const preferences = new Map<string, unknown>();
+  const catalogReads: string[] = [];
+  const eagerValues = new Map<string, unknown>();
   const writes: {key: string; value: unknown; commit(): void; resolve(): void; reject(error: unknown): void}[] = [];
   const context = strict({subscriptions: [] as vscode.Disposable[], workspaceState: strict({
-    get(key: string) { return preferences.get(key); },
+    get(key: string) { return eagerValues.has(key) ? eagerValues.get(key) : preferences.get(key); },
     update(key: string, value: unknown) {
-      return new Promise<void>((resolve, reject) => writes.push({key, value,
-        commit() { preferences.set(key, value); }, resolve, reject}));
+      if (memento === 'eager') eagerValues.set(key, value);
+      const commit = () => {
+        if (memento === 'explicit') { preferences.set(key, value); return; }
+        // Untouched keys already have their persisted values; undefined is omitted on disk.
+        for (const [k, v] of eagerValues) {
+          if (v === undefined) preferences.delete(k); else preferences.set(k, v);
+        }
+      };
+      return new Promise<void>((resolve, reject) => writes.push({key, value, commit,
+        resolve() { if (memento === 'eager') commit(); resolve(); }, reject}));
     },
   })}) as unknown as vscode.ExtensionContext;
   return {api: api as unknown as typeof vscode, context, root, folder, hooks, subscriptions, panels, tasks, commands,
+    catalogReads, readText(file: string) { catalogReads.push(file); return readFileSync(file, 'utf8'); },
     settings, apps, catalog, picks, writes, preferences, errors,
+    edit(path: string, scheme = 'file') { api.window.activeTextEditor = {document: {uri: {...uri(path), scheme}}}; },
     folders(values: typeof folder[]) { api.workspace.workspaceFolders = values; },
     statuses, output, trust(value: boolean) { trusted = value; },
     command(name: string) { const command = commands.get('loka.preview.' + name); assert.ok(command); return command(); },

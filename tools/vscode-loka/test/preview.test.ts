@@ -164,7 +164,7 @@ test('Build lifetime spans Preview close and reopen; second starts stay refused'
   let f = fixture(), calls = 0;
   let resolve!: (execution: object) => void;
   const {createBuild} = await import('../src/build.ts');
-  const newBuild = () => createBuild({prepare: () => ({kind: 'BUILD', cwd: '/workspace', directory: '/build', target: 'Target'}),admitted: () => true,
+  const newBuild = () => createBuild({fileAccepted() {}, prepare: () => ({kind: 'BUILD', cwd: '/workspace', directory: '/build', target: 'Target'}),admitted: () => true,
     execute() { ++calls; return new Promise<object>(yes => { resolve = yes; }); },
     reload: () => f.preview.reload(), report: () => {}, fault: () => {}});
   let build = newBuild();
@@ -314,7 +314,7 @@ for (const door of ['cancel', 'nested RELOAD']) {
 test('Preview -> Build -> Preview: outer-before, outer-after, nested', async () => {
   const {createBuild} = await import('../src/build.ts');
   const f = fixture(), trace: string[] = []; let executions = 0;
-  const build = createBuild({prepare: () => ({kind: 'BUILD', cwd: '/workspace', directory: '/build', target: 'Target'}),
+  const build = createBuild({fileAccepted() {}, prepare: () => ({kind: 'BUILD', cwd: '/workspace', directory: '/build', target: 'Target'}),
     admitted() { f.receive('started', {status: 0}); return true; },
     execute() { ++executions; return new Promise<object>(() => {}); },
     reload() {}, report() {}, fault() {},

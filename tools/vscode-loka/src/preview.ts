@@ -1,5 +1,6 @@
 import {createMailbox} from './mailbox.ts';
 import {renderPreviewHtml} from './previewHtml.ts';
+import type {FilePreview} from './build.ts';
 import type {App, Diagnostic} from './catalog.ts';
 import type {PreviewInput} from './previewHtml.ts';
 
@@ -22,7 +23,7 @@ export type PreviewPanel = Readonly<{
 export type PreviewPorts<T> = Readonly<{
   admitted(): boolean;
   folder(): string | undefined;
-  prepare(): Readonly<{app: App; directory: string; skin: string}> | Diagnostic;
+  prepare(display?: FilePreview): Readonly<{app: App; directory: string; skin: string}> | Diagnostic;
   resolve(folder: string, relative: string): string;
   directory(file: string): string;
   existsSync(file: string): boolean;
@@ -39,15 +40,18 @@ export type PreviewPorts<T> = Readonly<{
 type Phase<T> = Readonly<
   {kind: 'MESSAGE'; text: string} | {kind: 'LOADING'}
   | {kind: 'RUNNING'; status: 0 | 1} | {kind: 'FAILED'; reason: string}
-  | {kind: 'ENDED'} | {kind: 'DISPOSING'; timer: T} | {kind: 'CLOSED'}>;
+  | {kind: 'ENDED'} | {kind: 'DISPOSING'; timer: T; display?: FilePreview} | {kind: 'CLOSED'}>;
 type State<T> = Readonly<{id: string; phase: Phase<T>}>;
 
-/** Owner entries available while the initial event connects native listeners. */
-export type PreviewDoors = Readonly<{reload(): void; receive(raw: unknown): void; close(): void}>;
+/** An explicit example selection replaces any pending file destination. */
+type ReloadTarget = FilePreview | 'selection';
 
-type Event<T> = Readonly<{kind: 'INITIAL_INSTALL'; connect: (doors: PreviewDoors) => void}
-  | {kind: 'RELOAD' | 'CLOSE'}
-  | {kind: 'MESSAGE'; raw: unknown} | {kind: 'TIMEOUT'; state: State<T>}>;
+/** Owner entries available while the initial event connects native listeners. */
+export type PreviewDoors = Readonly<{reload(target?: ReloadTarget): void; receive(raw: unknown): void; close(): void}>;
+
+type Event = Readonly<{kind: 'INITIAL_INSTALL'; connect: (doors: PreviewDoors) => void; display?: FilePreview}
+  | {kind: 'RELOAD'; target?: ReloadTarget} | {kind: 'CLOSE'}
+  | {kind: 'MESSAGE'; raw: unknown} | {kind: 'TIMEOUT'; id: string}>;
 
 class Preview<T> {
   private readonly panel: PreviewPanel;
@@ -61,14 +65,14 @@ class Preview<T> {
   /** Construct one panel's lifetime owner; the raw panel stays in the adapter.
    * Cost: once per panel; the initial event drains one synchronous replacement. */
   static create<T>(panel: PreviewPanel, ports: PreviewPorts<T>,
-    connect: (doors: PreviewDoors) => void): PreviewDoors {
+    connect: (doors: PreviewDoors) => void, display?: FilePreview): PreviewDoors {
     const preview = new Preview(panel, ports);
-    preview.mailbox.post({kind: 'INITIAL_INSTALL', connect});
+    preview.mailbox.post({kind: 'INITIAL_INSTALL', connect, display});
     return preview;
   }
 
   private state: State<T> = {id: '', phase: {kind: 'MESSAGE', text: ''}};
-  private readonly mailbox = createMailbox<Event<T>>(event => this.handle(event), () => {
+  private readonly mailbox = createMailbox<Event>(event => this.handle(event), () => {
     /** Fault cleanup also runs after CLOSED publication fails.
      * Cost: mailbox once on fault; retire one capability and release at most one owned timer. */
     try { this.panel.retire(); } finally {
@@ -79,7 +83,7 @@ class Preview<T> {
   });
 
   /** Cost: command or successful build once; posts one owner event. */
-  reload(): void { this.mailbox.post({kind: 'RELOAD'}); }
+  reload(target?: ReloadTarget): void { this.mailbox.post({kind: 'RELOAD', target}); }
   /** Cost: each webview notification; posts one raw event without reading state. */
   receive(raw: unknown): void { this.mailbox.post({kind: 'MESSAGE', raw}); }
   /** Cost: native destruction once; posts one owner event. */
@@ -87,7 +91,7 @@ class Preview<T> {
 
   /** Cost: mailbox once per event; own state, at most one replacement/post/timer.
    * Replacement prepares one catalog row and checks two files; no foreign owner rows walked. */
-  private handle(event: Event<T>): void {
+  private handle(event: Event): void {
     if (this.state.phase.kind === 'CLOSED') return;
 
     /** Cost: internal phase change; releases at most one outgoing timer. */
@@ -104,7 +108,7 @@ class Preview<T> {
         : phase.kind === 'LOADING' ? 'Waiting for startup response' : phase.kind);
     };
     /** Cost: INITIAL_INSTALL or reload completion once; two files and one capability install. */
-    const replace = (): 'installed' | 'closed' => {
+    const replace = (display?: FilePreview): 'installed' | 'closed' => {
       const admitted = this.ports.admitted();
       const folder = this.ports.folder();
       const id = this.ports.identity(), nonce = this.ports.identity();
@@ -114,7 +118,7 @@ class Preview<T> {
         input = {kind: 'message', id, nonce, cspSource: this.ports.cspSource,
           text: !admitted ? 'Trust the workspace to preview' : 'Open a workspace folder'};
       } else {
-        const prepared = this.ports.prepare();
+        const prepared = this.ports.prepare(display);
         if ('message' in prepared) {
           input = {kind: 'message', id, nonce, cspSource: this.ports.cspSource, text: prepared.message};
         } else {
@@ -144,25 +148,30 @@ class Preview<T> {
     };
 
     switch (event.kind) {
-      case 'INITIAL_INSTALL': event.connect(this); replace(); return;
+      case 'INITIAL_INSTALL': event.connect(this); replace(event.display); return;
       case 'CLOSE': enter({id: this.state.id, phase: {kind: 'CLOSED'}}); return;
       case 'TIMEOUT': {
-        if (this.state !== event.state) return;
+        if (this.state.phase.kind !== 'DISPOSING' || this.state.id !== event.id) return;
         const reason = 'Previous document did not acknowledge completion or absence within 2 s; replacing';
         this.ports.output(reason);
-        if (replace() === 'closed') return;
+        if (replace(this.state.phase.display) === 'closed') return;
         this.ports.status(reason);
         return;
       }
       case 'RELOAD': {
+        const display = event.target === 'selection' ? undefined : event.target;
         switch (this.state.phase.kind) {
-          case 'DISPOSING': return;
-          case 'MESSAGE': case 'ENDED': replace(); return;
+          case 'DISPOSING':
+            // Ordinary reloads share the pending replacement and its deadline.
+            if (event.target) this.state = {...this.state, phase: {...this.state.phase, display}};
+            return;
+          case 'MESSAGE': case 'ENDED': replace(display); return;
           case 'LOADING': case 'RUNNING': case 'FAILED': {
-            const next: State<T> = {id: this.state.id, phase: {kind: 'DISPOSING',
+            const id = this.state.id;
+            const next: State<T> = {id, phase: {kind: 'DISPOSING', display,
               timer: this.ports.clock.after(2000, () => {
                 /** Cost: clock once per timer; posts one identity, reports at most one fault. */
-                try { this.mailbox.post({kind: 'TIMEOUT', state: next}); }
+                try { this.mailbox.post({kind: 'TIMEOUT', id}); }
                 catch (error) { this.ports.fault(error); }
               })}};
             enter(next);
@@ -187,7 +196,7 @@ class Preview<T> {
         const {id, phase} = this.state;
         if (phase.kind === 'DISPOSING' && (m.type === 'completed' || m.type === 'absent')) {
           this.ports.output('Previous document: ' + m.type);
-          replace();
+          replace(phase.display);
           return;
         }
         if (phase.kind === 'LOADING' && m.type === 'started') {

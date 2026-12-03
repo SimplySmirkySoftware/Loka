@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type {Operation} from '../src/build.ts';
+import type {BuildStart, Operation} from '../src/build.ts';
 import {createBuild} from '../src/build.ts';
 
-function prepare(kind: Operation['kind']): Operation {
+function prepare({kind}: BuildStart): Operation {
+  assert.ok(kind !== 'FILE');
   return kind === 'BUILD' ? {kind, cwd: '/workspace', directory: '/build', target: 'Target'}
     : {kind, cwd: '/workspace', command: 'configure'};
 }
@@ -13,7 +14,7 @@ function fixture() {
   let resolve!: (value: object) => void, reject!: (reason: unknown) => void;
   let throws = false;
   const reports: string[] = [];
-  const build = createBuild({prepare, fault: () => {},
+  const build = createBuild({fileAccepted() {}, prepare, fault: () => {},
     admitted: () => trusted,
     execute() {
       ++calls;
@@ -115,7 +116,7 @@ test('dispose or rejection drops early facts', async () => {
 
 test('admission nested START is queued and launches once', () => {
   const trace: string[] = []; let calls = 0;
-  const build = createBuild({prepare, fault: () => {},
+  const build = createBuild({fileAccepted() {}, prepare, fault: () => {},
     admitted() { trace.push('outer-before'); build.start(); trace.push('outer-after'); return true; },
     execute() { ++calls; return new Promise<object>(() => {}); },
     report() { trace.push('nested'); }, reload() {},
@@ -127,7 +128,7 @@ test('admission nested START is queued and launches once', () => {
 
 test('admission nested DISPOSE launches current task then becomes terminal', async () => {
   let calls = 0, reloads = 0; const reports: string[] = [];
-  const build = createBuild({prepare, fault() {},
+  const build = createBuild({fileAccepted() {}, prepare, fault() {},
     admitted() { build.dispose(); return true; },
     execute() { ++calls; return Promise.resolve({}); },
     reload() { ++reloads; }, report(message) { reports.push(message); },
@@ -138,7 +139,7 @@ test('admission nested DISPOSE launches current task then becomes terminal', asy
 
 test('execute synchronous notifications: outer-before, outer-after, nested; early success once', async () => {
   const trace: string[] = [], execution = {}; let reloads = 0;
-  const build = createBuild({prepare, fault() {}, admitted: () => true,
+  const build = createBuild({fileAccepted() {}, prepare, fault() {}, admitted: () => true,
     execute(): Promise<object> {
       trace.push('outer-before'); build.ended(execution, 0); build.taskEnded(execution); build.start();
       assert.deepEqual(Object.getOwnPropertyDescriptor(build, 'run')!.value.early, []);
@@ -156,7 +157,7 @@ for (const settlement of ['ACQUIRED', 'REJECTED']) {
   for (const original of [{fault: settlement}, undefined]) {
     test(`${settlement} callback reports original ${String(original)} once and fail-stops`, async () => {
       const faults: unknown[] = [], execution = {}; let calls = 0, reports = 0;
-      const build = createBuild({prepare, admitted: () => true,
+      const build = createBuild({fileAccepted() {}, prepare, admitted: () => true,
         execute() {
           ++calls; build.ended(execution, 0);
           return settlement === 'ACQUIRED' ? Promise.resolve(execution) : Promise.reject('expected rejection');
@@ -175,7 +176,7 @@ for (const settlement of ['ACQUIRED', 'REJECTED']) {
 
 test('synchronous execute rejection is queued; reporting fault is not another rejection', () => {
   const original = {}; let reports = 0, faults = 0;
-  const build = createBuild({prepare, admitted: () => true, execute() { throw 'expected'; }, reload() {},
+  const build = createBuild({fileAccepted() {}, prepare, admitted: () => true, execute() { throw 'expected'; }, reload() {},
     report() { ++reports; throw original; }, fault() { ++faults; },
   });
   assert.throws(() => build.start(), error => error === original);
@@ -184,7 +185,7 @@ test('synchronous execute rejection is queued; reporting fault is not another re
 
 test('thenable assimilation settles once asynchronously; throwing getter becomes REJECTED', async () => {
   let reloads = 0; const reports: string[] = [], execution = {};
-  const build = createBuild({prepare, admitted: () => true, fault() {},
+  const build = createBuild({fileAccepted() {}, prepare, admitted: () => true, fault() {},
     execute() {
       build.ended(execution, 0);
       return {then(resolve: (value: object) => void, reject: (error: unknown) => void) {
@@ -194,7 +195,7 @@ test('thenable assimilation settles once asynchronously; throwing getter becomes
   });
   build.start(); assert.equal(reloads, 0); await tick(); await tick();
   assert.equal(reloads, 1); assert.deepEqual(reports, ['Built Target']);
-  const other = createBuild({prepare, admitted: () => true, fault() {}, reload() {},
+  const other = createBuild({fileAccepted() {}, prepare, admitted: () => true, fault() {}, reload() {},
     execute() { return Object.defineProperty({}, 'then', {get() { throw 'getter'; }}) as PromiseLike<object>; },
     report(message) { reports.push(message); },
   });
