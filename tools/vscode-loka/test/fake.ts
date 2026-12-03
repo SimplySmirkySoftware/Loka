@@ -51,7 +51,8 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
   }
   const uri = (file: string) => strict({scheme: 'file', fsPath: file, toString: () => pathToFileURL(file).href});
   const folder = strict({uri: uri(root), name: 'fixture', index: 0});
-  const settings: Record<string, string> = {buildDirectory: '.', configureCommand: 'configure fixture'};
+  let saveListener: ((doc: {uri: ReturnType<typeof uri>}) => void) | undefined;
+  const settings = {buildOnSave: true, buildDirectory: '.', configureCommand: 'configure fixture'};
   const picks: {items: {label: string; description: string; id: string}[]; resolve(value: unknown): void; reject(error: unknown): void}[] = [];
   const errors: string[] = [];
   const apps = [
@@ -68,12 +69,18 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
   const use = (label: string) => assert.ok(subscriptions.find(s => s.label === label)?.active, label + ' use after disposal');
   const api = strict({
     __esModule: false, // CommonJS __importStar probes this marker before copying exports.
-    Disposable, Uri: strict({file: uri}), ViewColumn: strict({Beside: 2}), StatusBarAlignment: strict({Left: 1}),
+    Disposable, TaskRevealKind: strict({Never: 3}), Uri: strict({file: uri}), ViewColumn: strict({Beside: 2}), StatusBarAlignment: strict({Left: 1}),
     workspace: strict({get isTrusted() { return trusted; }, workspaceFolders: [folder],
-      getConfiguration(section: string, scope: ReturnType<typeof uri>): {get(name: string): string} {
+      /** Cost: activation once; install one fixture-owned document listener. */
+      onDidSaveTextDocument(callback: NonNullable<typeof saveListener>) {
+        saveListener = callback;
+        const sub = subscription('save');
+        return {dispose() { saveListener = undefined; sub.dispose(); }};
+      },
+      getConfiguration(section: string, scope: ReturnType<typeof uri>): {get(name: string): string | boolean} {
         assert.equal(section, 'loka.preview'); assert.equal(scope.toString(), api.workspace.workspaceFolders[0]?.uri.toString());
         return strict({get(name: string) {
-          assert.ok(name in settings, 'unknown setting'); return settings[name];
+          assert.ok(name in settings, 'unknown setting'); return settings[name as keyof typeof settings];
         }});
       },
     }),
@@ -133,6 +140,8 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
   return {api: api as unknown as typeof vscode, context, root, folder, hooks, subscriptions, panels, tasks, commands,
     catalogReads, readText(file: string) { catalogReads.push(file); return readFileSync(file, 'utf8'); },
     settings, apps, catalog, picks, writes, preferences, errors,
+    /** Cost: fixture once per emitted document, calls its one active listener. */
+    save(path: string, scheme = 'file') { saveListener?.({uri: {...uri(path), scheme}}); },
     edit(path: string, scheme = 'file') { api.window.activeTextEditor = {document: {uri: {...uri(path), scheme}}}; },
     folders(values: typeof folder[]) { api.workspace.workspaceFolders = values; },
     statuses, output, trust(value: boolean) { trusted = value; },
@@ -189,3 +198,6 @@ export class FakePanel {
     this.messages.forEach(f => f({id, type, ...fields}));
   }
 }
+
+/** Cost: command-only fixtures, no eligible scope or timer rows. */
+export const noSaves = {saveScope: () => undefined, after: () => assert.fail('unexpected save timer')};

@@ -859,6 +859,17 @@ Example**, select **Tutorial / Step3Node**, then use **Build** and **Open Previe
 For a component that borrows a parent's live state, supply a small preview-only
 Boundary that owns the state for as long as the component is mounted.
 
+With a preview panel open, saving a local `.cpp`, `.hpp`, `.h`, `.c`, `.cmake`, or
+`CMakeLists.txt` in the first trusted workspace folder rebuilds the example selected
+at build admission. This includes hidden and diagnostic panels. The resource setting
+`loka.preview.buildOnSave` defaults to true. The resolved build directory is excluded,
+so choosing the workspace folder or an ancestor excludes every file. JavaScript inputs
+and changes made outside the editor do not trigger a build. Idle saves share a 200 ms
+window from the first save. Saves during a task can request one follow-up, which waits
+for any successful Preview This File selection write to settle. A hung task holds that
+follow-up, and repeated editor saves can sustain one build per run. Automatic tasks
+keep terminal focus and reveal disabled and request the normal panel reload on success.
+
 ## Generated Web example catalog
 
 The root Emscripten configure finalizes `loka-web-apps.json` in each binary
