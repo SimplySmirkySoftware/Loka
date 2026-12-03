@@ -1171,6 +1171,11 @@ LOKA_TEST(testNextTickRunScopePublishesRequestOnClose)
 LOKA_TEST(testLazyViewFlushCounters)
 LOKA_TEST(testLazyLayoutBoundsAndEdges)
 LOKA_TEST(testLazyLayoutValuesAndWalls)
+LOKA_TEST(testLazySpansOracle)
+LOKA_TEST(testLazySpansSelection)
+LOKA_TEST(testLazySpansRefusals)
+LOKA_TEST(testLazySpansAllocation)
+LOKA_TEST(testLazySliceFrames)
 
 LOKA_TEST(testLazyViewContentMapsWindowLocally)
 
