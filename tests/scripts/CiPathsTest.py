@@ -113,7 +113,7 @@ class CiPathsTest(unittest.TestCase):
                 self.assertTrue(CI.classify("linux-headless", ["docs/replacement.md"])[0])
 
     def test_linux_inputs_and_platform_only_paths(self):
-        for job in ("linux-headless", "linux-asan", "linux-release"):
+        for job in ("linux-headless", "linux-asan", "linux-release", "linux-web"):
             for path in ("common/x.hpp", "tests/x.cpp", "example/x.cpp",
                          "apple/toolbox/x.cpp", "tools/ci/ci_paths.py", "cmake/x.cmake",
                          "CMakeLists.txt", "CMakePresets.json", "scripts/x.sh",

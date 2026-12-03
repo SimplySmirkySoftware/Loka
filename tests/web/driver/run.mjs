@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import {spawn, spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
-import {readFile, mkdtemp, rm} from 'node:fs/promises';
+import {constants} from 'node:fs';
+import {access, readFile, mkdtemp, rm, stat} from 'node:fs/promises';
 import {resolve, join, extname, basename} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -24,9 +25,28 @@ const mineBuild=resolve('build/wasm/web/example/MineSweeper');
 const tutorialBuild=resolve('build/wasm/web/example/Tutorial');
 const helloBuild=resolve('build/wasm/web/example/HelloWorld');
 const catalogRoot=resolve('build/wasm/web');
-const chromium=process.env.CHROMIUM || ['chromium','chromium-browser','google-chrome']
-  .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
-if(!chromium) { console.log('[skip] browser driver: no chromium'); process.exit(0); }
+let chromium;
+if(process.env.CHROMIUM !== undefined) {
+  chromium=resolve(process.env.CHROMIUM);
+  try {
+    if(!(await stat(chromium)).isFile()) throw new Error('Expected a file');
+    await access(chromium, constants.X_OK);
+  } catch {
+    console.error('browser driver: CHROMIUM is not an executable file: ' + chromium);
+    process.exit(1);
+  }
+} else {
+  chromium=['chromium','chromium-browser','google-chrome']
+    .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
+}
+if(!chromium) {
+  if(process.env.LOKA_REQUIRE_CHROMIUM === '1') {
+    console.error('browser driver: no chromium and LOKA_REQUIRE_CHROMIUM=1');
+    process.exit(1);
+  }
+  console.log('[skip] browser driver: no chromium');
+  process.exit(0);
+}
 if(typeof WebSocket==='undefined') throw new Error('This Node has no built-in WebSocket client; use the emsdk Node.');
 // Emscripten routes wasm stderr to console.error. The debug build's educational
 // diagnostic (common/platform/debug/DebugLog.hpp) about unobserved private state is
