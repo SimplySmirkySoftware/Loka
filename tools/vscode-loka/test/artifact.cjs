@@ -29,6 +29,9 @@ try {
   assert.deepEqual(manifest.contributes.commands.find(c => c.command === 'loka.preview.selectSkin'),
     {command: 'loka.preview.selectSkin', title: 'Select Skin', category: 'Loka'});
   assert.deepEqual(manifest.contributes.commands.map(c => c.command).sort(), [...f.commands.keys()].sort());
+  const onSave = manifest.contributes.configuration.properties['loka.preview.buildOnSave'];
+  assert.deepEqual({type: onSave.type, default: onSave.default, scope: onSave.scope},
+    {type: 'boolean', default: true, scope: 'resource'}, 'shipped setting matches the default the save tests assume');
   f.preferences.set('loka.preview.skin:' + f.folder.uri.toString(), 'classic');
   f.command('open');
   assert.ok(f.panels[0].html.includes('lokaSkin: "classic"'), 'compiled preference reaches document');

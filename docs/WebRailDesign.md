@@ -663,7 +663,8 @@ and receive a script-free MESSAGE page; Select Example does not read the catalog
 For a workspace-installed copy in Restricted Mode, VS Code does not load the
 extension at all: Loka commands do not exist and its own refusal page is not reached.
 Catalog reads and validation are synchronous at Select, Build and replacement
-preparation, with no watcher or editor/configuration listener. Missing, malformed,
+preparation, with no file watcher or configuration listener; the save listener
+queues demand without reading the catalog. Missing, malformed,
 unsupported-version, empty and unreadable catalogs diagnose **Configure**.
 A nonempty saved identity absent from a valid catalog diagnoses **Select Example**;
 it never falls back silently. Missing or empty selection uses `apps[0]`, without
