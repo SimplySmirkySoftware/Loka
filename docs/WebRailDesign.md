@@ -54,7 +54,7 @@ Each continuation has a fresh lexical turn. K = 4 counts additional tails after 
 
 ## Timing and shutdown
 
-WebIdle alone owns policy identity, last sample, interval deadline, accumulated frame elapsed, and independent frame/task slots. Every outer entry advances the sample timestamp, even under NONE. INTERVAL uses App's accumulation and advances its deadline after dispatch. EVERY_TICK accumulates intervening event elapsed and dispatches only at frame provenance. Policy changes reset timing and reconcile both slots. Valid callbacks consume their handles before entering; replaced, cancelled and already-consumed callbacks do nothing.
+WebIdle alone owns policy identity, last sample, interval deadline, accumulated frame elapsed, and independent frame, task and measurement retry slots. Every outer entry advances the sample timestamp, even under NONE. INTERVAL uses App's accumulation and advances its deadline after dispatch. EVERY_TICK accumulates intervening event elapsed and dispatches only at frame provenance. Policy changes reset timing and reconcile the frame and task slots. The retry keeps its original deadline. Valid callbacks consume their handles before entering; replaced, cancelled and already-consumed callbacks do nothing.
 
 Scheduling runs once after an outer batch. EVERY_TICK independently arms rAF. Pending admission selects immediate; otherwise INTERVAL selects a timeout; otherwise the task slot is empty. QUITTING cancels normal registrations and selects shutdown. Immediate currently uses `setTimeout(0)`. Its nested-timer clamp can add delay; MessageChannel is a permitted future adapter implementation of the same task door, not a stronger input-order guarantee.
 
@@ -252,9 +252,11 @@ Metrics use A = ceil(raw ascent), D = ceil(raw descent), H = A + D, checked with
 byte lengths through TextDecoder and retains no heap view. Context loss and
 allocation failure return REFUSED. A null descriptor decode returns PROTOCOL.
 
-REFUSED retains the last successful snapshot and uses the existing requeue and
-after-flush relayout seam. Persistent refusal is persistent work: one build
-attempt per run, without a retry budget. PROTOCOL asserts in debug and ends the
+REFUSED retains the last successful snapshot, restores the attempted layout
+inputs and arms the session's WebIdle retry slot with a fixed 500 ms delay.
+Further refusals keep the same handle and deadline. Refusal alone queues no
+Scene work and arms no immediate continuation. An independent layout can use
+the restored inputs before the timer fires. PROTOCOL asserts in debug and ends the
 build without requeue or a relayout request in release. Later legitimate input
 may try again. A first failure displays empty text at height zero. Neither failure
 clears an existing snapshot. Retire drops the slot; park retains it.
@@ -386,8 +388,8 @@ Text height is not limited by Button chrome. Leaf chrome arithmetic is unchanged
 
 An estimate failure **does not refuse the Stack visit**. The handler dispatches
 children through the common computation with all-zero metrics. REFUSED (including
-out-of-range heights) requests relayout once per visit through the existing
-controller door; it does not restore Stack layout inputs. PROTOCOL asserts in
+out-of-range heights) arms the measurement retry clock and leaves Stack layout
+inputs consumed. PROTOCOL asserts in
 debug, and release dispatches with zero metrics without a handler-originated
 retry. Leaf measurement can independently refuse and request a retry.
 
@@ -406,11 +408,12 @@ a reusable snapshot can continue to display. A leaf refusal in a ScrollView can
 stop later dispatch and prevent commit. There is no such channel on the
 projection root.
 
-Persistent REFUSED retries have no budget, like the existing Text leaf path.
-After-run requests avoid re-entering the current Scene drain, but finite Web tail
-batches can arm another IMMEDIATE task indefinitely. There is no promise of one
-attempt per event-loop turn or of stopping between flushes. Backoff for both
-paths remains separate work.
+A matching RETRY timer admitted as an outer entry visits the session's live roots
+and requests layout on each. Continued refusal arms another 500 ms timer.
+A callback during bootstrap, dispatch or completion re-arms the timer. Quit
+cancels it, and public `wake(RETRY)` cannot trigger the root visit. A refused
+natural-width probe alone still has no retry. Its flexible offer can persist
+until an independent layout.
 
 SHARED rows divide remaining width without natural width consultations. NATURAL
 and Toolbar's NATURAL_LABELS_SHARE use the traversal as their natural source;
@@ -442,8 +445,8 @@ common loop itself; the Web dispatch entry refuses its later visits.
 Cost: one estimate boundary crossing per reached aligned-row visit, no extra tree
 walk. Common aligned height consultation occurs at most twice per child; natural
 width consultation can recurse through wrappers and rescan when shrinking.
-Natural Web text consultations normalize and measure each time. Retry revisits
-the existing Scene root. No metrics, retry flag or last-height member is retained.
+Natural Web text consultations normalize and measure each time. A retry walks the session's route rows once
+and requests layout on every live root. No metrics, retry flag or last-height member is retained.
 
 Build-verified: Linux x86_64 C++98 native testing, Release and ASan builds,
 Emscripten 7.0.0 testing-web, and production LokaHelloWeb, with the host fake and
@@ -769,10 +772,10 @@ the content-bottom check refuses before the rect write and prevents extent and
 origin commit. This is an existing root limitation, not a new Grid safety wall.
 
 Measurement REFUSED preserves the last successful snapshot, restores the layout
-inputs, and schedules the existing after-flush retry. An initial failure stays hidden; a retained snapshot
+inputs, and schedules the shared 500 ms retry. An initial failure stays hidden; a retained snapshot
 stays visible. Refusal inside ScrollView conservatively prevents its commit even
 though Cell's height does not require measurement. PROTOCOL retains its existing
-debug assertion and release behavior without retry. No new retry clock exists.
+debug assertion and release behavior without retry.
 
 The accepted preview appearance is Web chrome with square Cell corners: padding, border,
 `appearance:none`, no wrapping, and hidden overflow. At width 27, the content
@@ -1341,8 +1344,8 @@ and four continuations have no callback-return convergence guarantee. A nested
 select may return before the DOM catches up.
 
 Layout uses the offered width and Button's default-font height (line height plus
-vertical insets and border). Measurement refusal uses the existing text refusal
-and after-run retry doors. Protocol failure asserts in debug and uses zero height
+vertical insets and border). Measurement refusal restores the attempted inputs and arms the
+shared measurement retry clock. Protocol failure asserts in debug and uses zero height
 in release. Layout alone publishes visibility: successful measurement, coordinate
 checks and projection write rect then projected=true; every refusal exit writes
 projected=false. Render never measures or publishes visibility, and still updates
@@ -1457,9 +1460,9 @@ An invalid source value clears the slot and unprojects at height zero without
 building or requesting a retry; it still refuses the measurement channel. A later
 valid value builds and projects normally. A transient build refusal for a valid
 source retains the prior snapshot's geometry and paint, restores dirty inputs
-and requests after-run layout. DOM REFUSED requests after-run layout
-without restoring already-consumed leaf inputs; persistent failure costs one
-attempt per flush and recovery needs no app mutation. PROTOCOL asserts in debug
+and arms the shared measurement retry clock. DOM REFUSED arms the same clock
+and leaves leaf inputs consumed. Its next root layout reapplies the built
+snapshot without requiring an app mutation. PROTOCOL asserts in debug
 and requests no retry in release. A first build failure only hides projection,
 without a runs import. Atomicity covers child replacement only: the rectangle
 and C++ snapshot may already have changed before DOM refusal.

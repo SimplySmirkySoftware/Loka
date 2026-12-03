@@ -146,7 +146,7 @@ namespace
           LOKA_VERIFY(AttributedText(unreadableValue).applyPropsToNode(node));
           controller.requestRelayout();
           scene.flushInvalidation();
-          LOKA_VERIFY(row.projected && row.text == "after invalid" && scene.hasPendingInvalidation());
+          LOKA_VERIFY(row.projected && row.text == "after invalid" && !scene.hasPendingInvalidation());
           LOKA_VERIFY(AttributedText(Styled("readable again", Blue)).applyPropsToNode(node));
           controller.requestRelayout();
           scene.flushInvalidation();
@@ -188,6 +188,7 @@ namespace
           LOKA_VERIFY(!webtest::resources[token].projected && webtest::runsCalls == 0);
           LOKA_VERIFY(Node::LayoutInputsCheckpoint(*FindAttributed(boundary)).inputs() != NODE_DIRTY_NONE);
           webtest::failMeasure = 0;
+          controller.requestRelayout();
           scene.flushInvalidation();
           LOKA_VERIFY(webtest::resources[token].text == "redblue");
         }
@@ -389,15 +390,17 @@ void WebAttributedDOMTests()
     }
     unsigned calls = webtest::runsCalls;
     scene.flushInvalidation();
-    LOKA_VERIFY(webtest::runsCalls == calls + 1 && row.text == "redblue" && scene.hasPendingInvalidation());
+    LOKA_VERIFY(webtest::runsCalls == calls + 1 && row.text == "redblue" && !scene.hasPendingInvalidation());
     LOKA_VERIFY(Node::LayoutInputsCheckpoint(*node).inputs() == NODE_DIRTY_NONE);
+    LOKA_VERIFY(webtest::task(loka::web::RETRY) && !webtest::task(loka::web::IMMEDIATE));
     calls = webtest::runsCalls;
     const unsigned builtMeasures = webtest::measureCalls;
     scene.flushInvalidation();
-    LOKA_VERIFY(webtest::runsCalls == calls + 1 && webtest::measureCalls == builtMeasures);
+    LOKA_VERIFY(webtest::runsCalls == calls && webtest::measureCalls == builtMeasures);
     webtest::runsStatus = WEB_RUNS_APPLIED;
+    controller.requestRelayout();
     scene.flushInvalidation();
-    LOKA_VERIFY(row.text == "changed" && !scene.hasPendingInvalidation());
+    LOKA_VERIFY(row.text == "changed" && !scene.hasPendingInvalidation() && webtest::measureCalls == builtMeasures);
 #ifdef NDEBUG
     webtest::runsStatus = WEB_RUNS_PROTOCOL;
     controller.requestRelayout();
@@ -460,9 +463,10 @@ void WebAttributedDOMTests()
       boundary->content.set(Styled("refused", Red));
     }
     scene.flushInvalidation();
-    LOKA_VERIFY(row.text.empty() && row.height == 26 && scene.hasPendingInvalidation());
+    LOKA_VERIFY(row.text.empty() && row.height == 26 && !scene.hasPendingInvalidation());
     LOKA_VERIFY(Node::LayoutInputsCheckpoint(*node).inputs() != NODE_DIRTY_NONE);
     webtest::failMeasure = 0;
+    controller.requestRelayout();
     scene.flushInvalidation();
     LOKA_VERIFY(row.text == "refused");
     SceneTestAccess::unmount(scene);

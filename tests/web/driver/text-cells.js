@@ -118,7 +118,8 @@ window.runTextCells = async function() {
     check(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) !== empty,
       'first failure excludes Button from hit testing');
     CanvasRenderingContext2D.prototype.measureText = nativeMeasure;
-    failed._web_wake(2, performance.now());
+    // #1809: the retry timer (500 ms) recovers without any wake from the driver.
+    await new Promise(r => setTimeout(r, 800));
     check(getComputedStyle(empty).visibility === 'visible', 'recovery projects Button');
     check(empty.textContent === 'Increment', 'recovery publishes label');
   } finally {

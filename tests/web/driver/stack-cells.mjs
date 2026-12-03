@@ -34,16 +34,19 @@ export async function runStackCells(client, navigate) {
     window.savedMetricsService=normal;
     fixture.textTest.replaceService(Object.create(normal,{metrics:{value:()=>{++estimateCalls;return null}}}));
     fixture._fixture_layout_command(3,0);
-    return {rows:labels(),calls:estimateCalls,pending:fixture.textTest.immediatePending()};
+    return {rows:labels(),calls:estimateCalls,immediate:fixture.textTest.immediatePending(),retries:fixture.textTest.retryPending()};
   })()`);
-  assert(degraded.calls>0 && degraded.pending,'persistent estimates request another batch');
+  // #1809: a refused estimate arms one delayed retry, never an immediate batch.
+  assert(degraded.calls>0 && !degraded.immediate && degraded.retries===1,'persistent estimates arm one delayed retry');
   assert.equal(degraded.rows[0].y,0);
   assert.equal(degraded.rows[1].y,0);
   assert.equal(degraded.rows[2].y,rows[1].h+4);
   assert.equal(degraded.rows[3].y,rows[1].h+4);
-  await client.evaluate('fixture.textTest.replaceService(savedMetricsService);fixture._web_wake(2,performance.now())');
+  // Recovery needs no app-side invalidation: the browser's own retry timer (500 ms) relays out every root.
+  await client.evaluate('fixture.textTest.replaceService(savedMetricsService);new Promise(r=>setTimeout(r,800))');
   assert.deepEqual(await client.evaluate('labels()'),rows);
   assert.equal(await client.evaluate('fixture.textTest.immediatePending()'),false);
+  assert.equal(await client.evaluate('fixture.textTest.retryPending()'),0);
   console.log('AlignedRowEstimateDegradeAndRecovery browser passed: '+JSON.stringify(degraded));
   await stop();
   await start(4);
@@ -94,7 +97,8 @@ export async function runStackCells(client, navigate) {
   })()`);
   assert(extent.before.extent>extent.after.extent && extent.before.origin>0);
   assert.equal(extent.after.origin,0);
-  await client.evaluate('fixture.textTest.replaceService(savedMetricsService);fixture._web_wake(2,performance.now())');
+  // #1809: recovery comes from the retry timer, not an immediate wake.
+  await client.evaluate('fixture.textTest.replaceService(savedMetricsService);new Promise(r=>setTimeout(r,800))');
   assert.equal(await client.evaluate('scrollExtent()'),extent.before.extent);
   assert.equal(await client.evaluate('fixture._fixture_layout_fact(1)'),0);
   console.log('AlignedRowEstimateDegradeAndRecovery ScrollView browser passed: '+JSON.stringify(extent));
@@ -116,7 +120,8 @@ export async function runStackCells(client, navigate) {
   assert(refused.length===2 && refused.every(b=>b.text==='' && b.h===0), JSON.stringify(refused));
   // Negative control: with LOKA_WEB_NEGATIVE_KEEP_REFUSAL set the refusal stays and this cell must fail.
   if(!process.env.LOKA_WEB_NEGATIVE_KEEP_REFUSAL) await client.evaluate('restoreMeasure()');
-  await client.evaluate('fixture._web_wake(2,performance.now())');
+  // #1809: the retry timer re-lays out every root; no wake from the driver.
+  await client.evaluate('new Promise(r=>setTimeout(r,800))');
   const recovered=await client.evaluate(buttons);
   assert(recovered.length===2 && recovered.every(b=>b.text==='Go' && b.h>0), JSON.stringify(recovered));
   console.log('AlignedRowEstimate initial refusal browser passed');
