@@ -1393,6 +1393,65 @@ void testLazyViewOutgoingDetachDelivery()
   verifyDelivery(f, 10, "first");
   verifyDelivery(f, 17, "second");
 }
+namespace
+{
+  bool parkArmed;
+  void parkWalkEdit(int n)
+  {
+    if (parkArmed && n == 18)
+    {
+      parkArmed = false;
+      updateCard(10, "first");
+      updateCard(18, "last");
+    }
+  }
+  void parkArmWalk(int n)
+  {
+    if (n == 18)
+    {
+      record->onAttach = 0;
+      updateCard(17, "init");
+      record->onBind = parkWalkEdit;
+    }
+  }
+  unsigned cleanBinds;
+  void countCleanBind(int)
+  {
+    ++cleanBinds;
+  }
+} // namespace
+/** A clean install delivers nothing beyond each resident's own first binding. */
+void testLazyViewCleanInstallAppliesNoRows()
+{
+  Fixture f;
+  cleanBinds = 0;
+  f.r.onBind = countCleanBind;
+  f.page(200);
+  f.drain();
+  LOKA_VERIFY(cleanBinds == 10);
+  f.r.onBind = 0;
+}
+/** A generation parked while it still owes rows re-samples the whole window on reattach. */
+void testLazyViewParkedGenerationWithDebtReattaches()
+{
+  Fixture f(32, 20, false, false, false, false, true, 10);
+  f.r.observeProjection = true;
+  parkArmed = true;
+  f.r.onAttach = parkArmWalk;
+  select(f, 200);
+  f.scene.flushInvalidation();
+  LOKA_VERIFY(!parkArmed);
+  Root *root = static_cast<Root *>(loka::dsl::testing::SceneTestAccess::rootBoundary(f.scene));
+  root->shown.set(false);
+  f.drain();
+  updateCard(17, "parked");
+  root->shown.set(true);
+  f.drain();
+  verifyDelivery(f, 10, "first");
+  verifyDelivery(f, 17, "parked");
+  LOKA_VERIFY(!f.scene.hasPendingInvalidation());
+  record->onBind = 0;
+}
 void testLazyViewEqualRevisionSourceSwap()
 {
   for (int duringWalk = 0; duringWalk < 2; ++duringWalk)

@@ -426,6 +426,9 @@ When rows remain, the generation requests layout after the run. Each owner
 compose tail services at most one walk. A source, structure or key mismatch
 stops the walk and leaves the full window owed. Replacement discards the old
 index and its debt.
+A generation reattached after parking re-indexes its children, drops the old
+queue and owes its full window, since edits made while it was parked were not
+delivered.
 
 `LazyLayout` is the props-owned policy value, answering extent, selection and
 placement. `FixedGrid` supplies both axes and a default margin of one main-axis

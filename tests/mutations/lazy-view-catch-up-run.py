@@ -34,7 +34,7 @@ MUTATIONS = [
      "first = list.revision().get().change.first;\n          end = first + list.revision().get().change.count;",
      "testLazyViewWarmInstallDelivery", STALE_PROPS),
     ("ack-at-candidate-start", VIEW, "delivery_(FRESH)", "delivery_(READY)",
-     "testLazyViewDeliverySurvivesRefusalAndSlotReuse", STALE_PROPS),
+     "testLazyViewCleanInstallAppliesNoRows", "cleanBinds == 10"),
     ("ack-failed-pass", VIEW, "if (!this->matches(list))\n          this->items_.owe(0, window.count);",
      "if (!this->matches(list))\n          " + DISCARD, "testLazyViewEqualRevisionSourceSwap", STALE_PROPS),
     ("service-before-outgoing-detach", VIEW, AFTER_CAPTURE,
@@ -57,6 +57,9 @@ MUTATIONS = [
     ("widen-owed-range", VIEW, OWE_RANGE,
      OWE_RANGE + "\n        if (carried && composeTail) this->items_.owe(0, window.count);",
      NESTED, "rowVisits == 13"),
+    ("reattach-without-resample", VIEW,
+     "        if (this->delivery_ != FRESH)\n          this->items_.owe(0, this->key_.window.count);\n", "",
+     "testLazyViewParkedGenerationWithDebtReattaches", STALE_PROPS),
 ]
 
 if __name__ == "__main__":

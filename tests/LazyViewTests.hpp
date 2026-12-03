@@ -3,6 +3,8 @@
 void testLazyViewColdInstallDelivery();
 void testLazyViewWarmInstallDelivery();
 void testLazyViewOutgoingDetachDelivery();
+void testLazyViewParkedGenerationWithDebtReattaches();
+void testLazyViewCleanInstallAppliesNoRows();
 void testLazyViewEqualRevisionSourceSwap();
 void testLazyViewBuildsFromCapturedRows();
 void testLazyViewIncompatibleDelivery();

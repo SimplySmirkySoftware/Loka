@@ -255,6 +255,7 @@ namespace loka
         }
         void capture(scene::Node *first)
         {
+          this->lastOwed_ = NONE;
           for (unsigned i = 0; first; ++i, first = first->nextInComposition)
           {
             this->rows_[i].node = first;
@@ -486,8 +487,13 @@ namespace loka
       {
         scene::Node *fragment = this->childrenHead();
         scene::Node *canvas = fragment ? fragment->asNestable()->childrenHead() : 0;
-        if (canvas)
-          this->items_.capture(canvas->asNestable()->childrenHead());
+        if (!canvas)
+          return;
+        this->items_.capture(canvas->asNestable()->childrenHead());
+        // A reattached (parked) generation may have missed edits while parked:
+        // owe the whole window; the owner's compose tail services it.
+        if (this->delivery_ != FRESH)
+          this->items_.owe(0, this->key_.window.count);
       }
 
     private:
