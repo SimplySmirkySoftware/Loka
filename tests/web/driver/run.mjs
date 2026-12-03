@@ -27,7 +27,10 @@ const helloBuild=resolve('build/wasm/web/example/HelloWorld');
 const catalogRoot=resolve('build/wasm/web');
 let chromium;
 if(process.env.CHROMIUM !== undefined) {
-  chromium=resolve(process.env.CHROMIUM);
+  // A bare name is looked up on PATH, as spawn would; a path is taken as given.
+  const named=process.env.CHROMIUM;
+  const found=named.includes('/') ? '' : spawnSync('which',[named],{encoding:'utf8'}).stdout.trim();
+  chromium=resolve(found || named);
   try {
     if(!(await stat(chromium)).isFile()) throw new Error('Expected a file');
     await access(chromium, constants.X_OK);
