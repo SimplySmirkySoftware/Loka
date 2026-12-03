@@ -137,7 +137,8 @@ namespace loka
               next(0),
               nextSubscription(0),
               node(0),
-              subscription(0)
+              subscription(0),
+              prevLink(0)
         {
         }
         DirtySourceKey source;
@@ -149,6 +150,9 @@ namespace loka
         ObservedUseChain *subscription;
 
       private:
+        friend struct ObservedUseChain;
+        friend class ::loka::app::testing::NodeObservedUsesTestAccess;
+        ObservedUse **prevLink;
         ObservedUse(const ObservedUse &);
         ObservedUse &operator=(const ObservedUse &);
       };

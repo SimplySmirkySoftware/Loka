@@ -40,6 +40,9 @@ namespace loka
           use.node = node;
           use.subscription = this;
           use.nextSubscription = this->uses;
+          use.prevLink = &this->uses;
+          if (this->uses)
+            this->uses->prevLink = &use.nextSubscription;
           this->uses = &use;
 #ifdef TEST_BUILD
           ++testing::paintBaselineStats().observedUses;
@@ -48,19 +51,11 @@ namespace loka
 
         void unlink(ObservedUse &use)
         {
-          ObservedUse **link = &this->uses;
-          while (*link && *link != &use)
-          {
-#ifdef TEST_BUILD
-            ++testing::paintBaselineStats().unlinkRowsVisited;
-#endif
-            link = &(*link)->nextSubscription;
-          }
+          assert(use.subscription == this && use.prevLink && *use.prevLink == &use);
 #ifdef TEST_BUILD
           ++testing::paintBaselineStats().unlinkRowsVisited;
 #endif
-          assert(*link == &use);
-          *link = use.nextSubscription;
+          splice(use);
           clearUse(use);
         }
 
@@ -69,20 +64,20 @@ namespace loka
         NodeDirtyFlags prune(unsigned long generation)
         {
           NodeDirtyFlags kept = NODE_DIRTY_NONE;
-          ObservedUse **link = &this->uses;
-          while (*link)
+          ObservedUse *use = this->uses;
+          while (use)
           {
-            ObservedUse *use = *link;
+            ObservedUse *next = use->nextSubscription;
             if (use->generation == generation)
             {
               kept = static_cast<NodeDirtyFlags>(kept | use->flags);
-              link = &use->nextSubscription;
             }
             else
             {
-              *link = use->nextSubscription;
+              splice(*use);
               clearUse(*use);
             }
+            use = next;
           }
           return kept;
         }
@@ -104,6 +99,13 @@ namespace loka
       private:
         ObservedUseChain(const ObservedUseChain &);
         ObservedUseChain &operator=(const ObservedUseChain &);
+        static void splice(ObservedUse &use)
+        {
+          *use.prevLink = use.nextSubscription;
+          if (use.nextSubscription)
+            use.nextSubscription->prevLink = use.prevLink;
+        }
+
         static void clearUse(ObservedUse &use)
         {
 #ifdef TEST_BUILD
@@ -115,6 +117,7 @@ namespace loka
           use.generation = 0;
           use.nextSubscription = 0;
           use.subscription = 0;
+          use.prevLink = 0;
         }
       };
 
