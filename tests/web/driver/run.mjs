@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import {spawn, spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
-import {constants} from 'node:fs';
-import {access, readFile, mkdtemp, rm, stat} from 'node:fs/promises';
+import {readFile, mkdtemp, rm} from 'node:fs/promises';
 import {resolve, join, extname, basename} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -25,31 +24,12 @@ const mineBuild=resolve('build/wasm/web/example/MineSweeper');
 const tutorialBuild=resolve('build/wasm/web/example/Tutorial');
 const helloBuild=resolve('build/wasm/web/example/HelloWorld');
 const catalogRoot=resolve('build/wasm/web');
-const isExecutableFile=async file=>{
-  try { return (await stat(file)).isFile() && (await access(file, constants.X_OK), true); }
-  catch { return false; }
-};
-let chromium;
-if(process.env.CHROMIUM !== undefined) {
-  // A name with a slash is a path; a bare name is searched on PATH only, as spawn would.
-  const named=process.env.CHROMIUM;
-  chromium=undefined;
-  if(named.includes('/')) {
-    if(await isExecutableFile(resolve(named))) chromium=resolve(named);
-  } else if(named) {
-    for(const dir of (process.env.PATH || '').split(':').filter(Boolean))
-      if(await isExecutableFile(join(dir,named))) { chromium=join(dir,named); break; }
-  }
-  if(!chromium) {
-    console.error('browser driver: CHROMIUM is not an executable file or a command on PATH: ' + named);
-    process.exit(1);
-  }
-} else {
-  chromium=['chromium','chromium-browser','google-chrome']
-    .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
-}
+const chromium=process.env.CHROMIUM || ['chromium','chromium-browser','google-chrome']
+  .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
 if(!chromium) {
-  if(process.env.LOKA_REQUIRE_CHROMIUM === '1') {
+  // CI sets LOKA_REQUIRE_CHROMIUM=1 so a missing browser fails instead of skipping.
+  // A CHROMIUM value that cannot be spawned already fails at launch.
+  if(process.env.LOKA_REQUIRE_CHROMIUM==='1') {
     console.error('browser driver: no chromium and LOKA_REQUIRE_CHROMIUM=1');
     process.exit(1);
   }
