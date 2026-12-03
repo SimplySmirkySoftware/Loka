@@ -2427,7 +2427,10 @@ and includes a table body when there are data rows.
 Include `app/doc/Image.hpp` to write an image block. For example,
 `doc::Image("map.png", "Trail map")` writes `![Trail map](<map.png>)` in
 Markdown and `<p><img src="map.png" alt="Trail map"></p>` in HTML. On screen,
-the source is relative to the application's shipped files. When the authored
+the source is read like `ImageView().file(...)`: one file name, or one folder
+and a file name, relative to the application's shipped files, in a format the
+target can decode. A source outside that form still exports but shows nothing
+on screen. The Web target does not show document images yet. When the authored
 width and height are both in the range 1 through 32767, the picture appears at
 that size. Otherwise it appears at its own size. If the file cannot be read
 when the image first appears, the image stays empty. If a replacement file cannot
