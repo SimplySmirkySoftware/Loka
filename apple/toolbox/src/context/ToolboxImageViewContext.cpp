@@ -276,16 +276,17 @@ short ToolboxImageViewContext::layout(loka::app::scene::IPlatformController *, l
       height = node_->props.height_;
     }
 
-    int srcWidth = 0;
-    int srcHeight = 0;
-    if (node_->props.image_)
+    const loka::core::resource::Image current =
+        node_->props.image_ ? node_->props.image_->get() : loka::core::resource::Image::Empty();
+    const int srcWidth = current.width();
+    const int srcHeight = current.height();
+    if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC && !hasExplicitWidth && !hasExplicitHeight
+        && !current.isValid())
     {
-      const loka::core::resource::Image current = node_->props.image_->get();
-      srcWidth = current.width();
-      srcHeight = current.height();
+      width = 0;
+      height = 0;
     }
-
-    if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC && !hasExplicitWidth && srcWidth > 0)
+    else if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC && !hasExplicitWidth && srcWidth > 0)
     {
       // Keep 1:1 source width aligned with ToolboxScenePlatformController::queryNaturalWidth.
       width = srcWidth;
@@ -357,27 +358,19 @@ void ToolboxImageViewContext::draw()
     return;
   if (ToolboxPaintClip::currentClipMisses(this->paintRect_))
     return;
+  // The caller restores the ground before replaying this transparent view.
+  if (!node_ || !node_->props.image_)
+    return;
+  const loka::core::resource::Image image = node_->props.image_->get();
+  if (!image.isValid())
+    return;
   ToolboxPaintClip clip(this->paintRect_, ToolboxPaintClip::INTERSECT);
   if (!clip.isActive())
     LOKA_PAINT_REFUSE(ToolboxPaintRefusals(this->controller()), TOOLBOX_PAINT_REFUSAL_CLIP_ALLOCATION);
   // Like Text, region refusal still draws under the caller's ambient clip.
   if (clip.isActive() && !clip.touches(this->paintRect_))
     return;
-  // The caller restores the pixels beneath this transparent kind.
   FrameRect(&rect_);
-
-  if (!node_ || !node_->props.image_)
-  {
-    DrawPascalStringAt(static_cast<short>(rect_.left + 6), static_cast<short>(rect_.top + 14), "Image: (no state)");
-    return;
-  }
-
-  const loka::core::resource::Image image = node_->props.image_->get();
-  if (!image.isValid())
-  {
-    DrawPascalStringAt(static_cast<short>(rect_.left + 6), static_cast<short>(rect_.top + 14), "Image: (empty)");
-    return;
-  }
 
   int fitMode = loka::app::IMAGE_FIT_STRETCH;
   if (node_->props.hasAttr_ && node_->props.attr_.hasFitValue_)
