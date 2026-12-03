@@ -26,7 +26,16 @@ const helloBuild=resolve('build/wasm/web/example/HelloWorld');
 const catalogRoot=resolve('build/wasm/web');
 const chromium=process.env.CHROMIUM || ['chromium','chromium-browser','google-chrome']
   .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
-if(!chromium) { console.log('[skip] browser driver: no chromium'); process.exit(0); }
+if(!chromium) {
+  // CI sets LOKA_REQUIRE_CHROMIUM=1 so a missing browser fails instead of skipping.
+  // A CHROMIUM value that cannot be spawned already fails at launch.
+  if(process.env.LOKA_REQUIRE_CHROMIUM==='1') {
+    console.error('browser driver: no chromium and LOKA_REQUIRE_CHROMIUM=1');
+    process.exit(1);
+  }
+  console.log('[skip] browser driver: no chromium');
+  process.exit(0);
+}
 if(typeof WebSocket==='undefined') throw new Error('This Node has no built-in WebSocket client; use the emsdk Node.');
 // Emscripten routes wasm stderr to console.error. The debug build's educational
 // diagnostic (common/platform/debug/DebugLog.hpp) about unobserved private state is

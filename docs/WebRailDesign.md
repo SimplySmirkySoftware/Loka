@@ -119,7 +119,9 @@ profile. Both HelloWeb and counter use this same function.
 
 Build `LokaWebTests` with the existing testing, testing-release and testing-asan presets and run `ctest --test-dir <build> -R '^webRail$' --output-on-failure`. The fake boundary implements the same imports as the real adapter. `LOKA_WEB_CAPTURE_GOLDEN=1` prints the initial instruction sequence; ordinary runs compare the committed golden.
 
-The driver requires Node 22.x from 22.18, or Node 24 or newer (not Node 23). With emsdk 7.0.0 sourced, use `emcmake cmake --preset testing-web`, then build `build/wasm/testing`. The node fixture alone links NODERAWFS. The browser fixture links production Web/common libraries without TEST_BUILD and keeps EXIT_RUNTIME disabled. Run `node tests/web/driver/run.mjs build/wasm/testing/web`; absence of Chromium is an explicit skip, and `CHROMIUM=<executable>` names a browser outside PATH. No npm installation is needed.
+The driver requires Node 22.x from 22.18, or Node 24 or newer (not Node 23). With emsdk 7.0.0 sourced, use `emcmake cmake --preset testing-web`, then build `build/wasm/testing`. The node fixture alone links NODERAWFS. The browser fixture links production Web/common libraries without TEST_BUILD and keeps EXIT_RUNTIME disabled. Run `node tests/web/driver/run.mjs build/wasm/testing/web`. Absence of Chromium is an explicit skip, or a failure with `LOKA_REQUIRE_CHROMIUM=1`; `CHROMIUM=<executable>` names a browser outside PATH, and a value that cannot be started fails at launch. No npm installation is needed.
+
+The `linux-web` CI job runs both wasm builds, the node fixture, the JS adapter tests and the browser driver with the emsdk and Chromium pins recorded in `tests/web/driver/ci-pins.json`.
 
 For PR before/after observations, run
 `node tests/web/driver/capture.mjs [web build dir]` (default `build/wasm/web`)
@@ -620,12 +622,11 @@ producer order. It saves only the chosen identity in `workspaceState`, under a
 key containing the opening folder's URI. Cancellation does nothing. Successful
 persistence calls the activation's current-slot reload, never a captured panel.
 Picker, persistence, reload and error-notification failures are contained by the
-asynchronous handler. After activation disposal, late preference writes are
-allowed; success touches no panel, status item or output channel, and errors use
-only the window notification service. Overlapping Select commands leave the
-value actually committed to storage, regardless of invocation, picker-close or
-promise-settlement order. No selection phase, generation counter or descriptor
-cache is retained.
+asynchronous handler. An activation-owned Selection serializes picker and
+file-build saves in request order. Build and preview preparation read its last committed identity
+for the folder, loaded from workspace storage on first use. A rejected save
+keeps that identity. Shutdown releases queued requests and display continuations.
+A storage write already issued can still settle.
 
 **Loka: Select Skin** presents the generated `webSkins` names in vocabulary
 order. It stores the chosen name in `workspaceState` under
@@ -633,9 +634,9 @@ order. It stores the chosen name in `workspaceState` under
 opens. The picker marks the requested preference, not the skin actually applied
 by the module. Missing, non-string or unknown saved values resolve to the first
 name (`web`). Successful persistence reloads the current preview, if any; the
-next Open otherwise reads the preference. Cancellation changes nothing. Late
-picker/save continuations follow Select Example's captured-key/current-slot
-contract, including shutdown and contained notification failures.
+next Open otherwise reads the preference. Cancellation changes nothing. A late
+skin save can finish after shutdown. It uses the captured key, borrows the
+current panel on success and contains notification failures.
 
 Each successful preparation reads the skin into an immutable document input;
 the factory receives it as `lokaSkin` through the existing script escaping.
@@ -879,6 +880,15 @@ and, within each example, by filename in lexicographic order. See
 [`cmake/LokaWebApp.cmake`](../cmake/LokaWebApp.cmake). This preserves the smoke
 flow's HelloWorld `apps[0]` and MineSweeper `apps[1]` fixtures. Tutorial uses the
 same Select Example, Build, and preview reload path.
+
+In a trusted workspace, run **Loka: Preview This File** from an example's
+`previews/<Stem>.cpp` or its matching `src/<Stem>.hpp`, `.h`, or `.cpp`.
+After the build succeeds and the selection is saved, the command opens or reveals
+the preview panel. If saving fails, it restores the prior selection in the Memento
+and reports the error only while the activation is live.
+A newer admitted file preview supersedes the older destination. A picker posted
+after file admission supersedes that destination when its save commits. If the
+file save is already in flight, the picker waits for it and reloads on success.
 
 App rows in schema v1 use `{"version":1,"apps":[{"id","name","target","exportName","sourceDir","js"}]}`.
 `id` equals the unique `target` (`[A-Za-z0-9_]+`); `name` is the example directory
