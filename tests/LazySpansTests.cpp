@@ -59,7 +59,7 @@ namespace
             start = first > margins[m] ? first - margins[m] : 0;
             end = std::min(s.length, last + margins[m]);
           }
-          LazyWindow w = table.indicesIn(Frame(0, y, 1, h), s.width, margins[m]);
+          LazyWindow w = table.indicesIn(Frame(0, y, 1, h), margins[m]);
           LOKA_VERIFY(w.first == start && w.count == end - start);
           if (last)
           {
@@ -114,9 +114,9 @@ namespace
     state = 1664525u * state + 1013904223u;
     return state >> 8;
   }
-  void window(const LazySpans &t, Frame v, unsigned short margin, unsigned first, unsigned count, int width = 10)
+  void window(const LazySpans &t, Frame v, unsigned short margin, unsigned first, unsigned count)
   {
-    LazyWindow w = t.indicesIn(v, width, margin);
+    LazyWindow w = t.indicesIn(v, margin);
     LOKA_VERIFY(w.first == first && w.count == count);
   }
 } // namespace
@@ -203,7 +203,11 @@ void testLazySpansSelection()
   window(table, Frame(0, 0, 1, 0), 9, 0, 0);
   window(table, Frame(0, 0, 1, -1), 9, 0, 0);
   window(table, Frame(0, 0, 0, 1), 9, 0, 0);
-  window(table, Frame(0, 0, 1, 1), 9, 0, 0, 0);
+  Stamp wider = stamp(7);
+  wider.width = 12;
+  build(table, wider, threes, 7);
+  window(table, Frame(11, 0, 1, 1), 0, 0, 1);
+  window(table, Frame(12, 0, 1, 1), 9, 0, 0);
 }
 
 void testLazySpansRefusals()
@@ -232,20 +236,20 @@ void testLazySpansRefusals()
   LOKA_VERIFY(t.update(a, wrong, 0, 2).action == LazySpans::REBUILD);
   LOKA_VERIFY(t.update(a, b, 0, 3).action == LazySpans::APPLIED);
   LOKA_VERIFY(t.update(a, b, 0, 3).action == LazySpans::DUPLICATE);
-  LOKA_VERIFY(t.begin(b).action == LazySpans::DUPLICATE);
+  LOKA_VERIFY(t.begin(b, 3, 0).action == LazySpans::DUPLICATE);
   ++b.content;
-  LOKA_VERIFY(t.begin(b).action == LazySpans::BUILDING);
+  LOKA_VERIFY(t.begin(b, 3, 0).action == LazySpans::BUILDING);
   LOKA_VERIFY(t.append(2) && !t.base(b, 1, out) && !t.completedStamp());
   window(t, Frame(0, 0, 1, 10), 9, 0, 0);
   LOKA_VERIFY(t.append(4));
   LazySpans::Result r = t.finish();
   LOKA_VERIFY(r.prefixChanged && !r.extentChanged);
   ++b.width;
-  LOKA_VERIFY(t.begin(b).action == LazySpans::BUILDING && t.append(2) && t.append(4));
+  LOKA_VERIFY(t.begin(b, 3, 0).action == LazySpans::BUILDING && t.append(2) && t.append(4));
   r = t.finish();
   LOKA_VERIFY(!r.prefixChanged && r.extentChanged);
   ++b.content;
-  LOKA_VERIFY(t.begin(b).action == LazySpans::BUILDING && t.append(3));
+  LOKA_VERIFY(t.begin(b, 3, 0).action == LazySpans::BUILDING && t.append(3));
   LOKA_VERIFY(t.finish().action == LazySpans::REFUSED && t.status() == LazySpans::INVALID);
   LOKA_VERIFY(!t.base(b, 0, out) && t.failedStamp() && *t.failedStamp() == b);
   LOKA_VERIFY(t.begin(b, 3, 1).action == LazySpans::REFUSED);
@@ -253,11 +257,11 @@ void testLazySpansRefusals()
   for (unsigned i = 0; i < 3; ++i)
   {
     ++b.content;
-    LOKA_VERIFY(t.begin(b).action == LazySpans::BUILDING && !t.append(bad[i]));
+    LOKA_VERIFY(t.begin(b, 3, 0).action == LazySpans::BUILDING && !t.append(bad[i]));
     LOKA_VERIFY(t.finish().action == LazySpans::REFUSED);
     Stamp badWidth = b;
     badWidth.width = bad[i];
-    LOKA_VERIFY(t.begin(badWidth).action == LazySpans::REFUSED);
+    LOKA_VERIFY(t.begin(badWidth, 3, 0).action == LazySpans::REFUSED);
   }
   LOKA_VERIFY(!t.reserve(UINT_MAX));
   ++b.content;
@@ -270,7 +274,7 @@ void testLazySpansRefusals()
   LOKA_VERIFY(!t.append(SHRT_MAX));
   LOKA_VERIFY(t.finish().action == LazySpans::REFUSED && t.extent().status == LAZY_EXTENT_INT_RANGE_REFUSED);
   ++a.content;
-  LOKA_VERIFY(t.begin(a).action == LazySpans::BUILDING);
+  LOKA_VERIFY(t.begin(a, n, 3).action == LazySpans::BUILDING);
   for (unsigned i = 1; i < n; ++i)
     LOKA_VERIFY(t.append(SHRT_MAX));
   LOKA_VERIFY(t.append(INT_MAX % SHRT_MAX) && t.finish().action == LazySpans::APPLIED);
@@ -282,6 +286,66 @@ void testLazySpansRefusals()
 void testLazySpansAllocation()
 {
   using namespace loka::core::testing;
+  failLokaAllocRaw("LazySpans", "Prefix", 1);
+  {
+    LazySpans table;
+    Stamp s = stamp(1);
+    LOKA_VERIFY(table.begin(s, 8, 17).action == LazySpans::REFUSED && table.status() == LazySpans::ALLOC);
+    LOKA_VERIFY(lokaAllocRawAttempts() == 1);
+    LOKA_VERIFY(table.begin(s, 8, 17).action == LazySpans::REFUSED);
+    LOKA_VERIFY(table.status() == LazySpans::ALLOC && lokaAllocRawAttempts() == 1);
+    LOKA_VERIFY(table.begin(s, 8, 18).action == LazySpans::BUILDING);
+    LOKA_VERIFY(lokaAllocRawAttempts() == 2 && table.append(3));
+    LOKA_VERIFY(table.finish().action == LazySpans::APPLIED && table.status() == LazySpans::READY);
+  }
+  LOKA_VERIFY(lokaAllocRawLive() == 0);
+  allowLokaAllocRaw();
+
+  for (int failGrowth = 0; failGrowth <= 1; ++failGrowth)
+  {
+    failLokaAllocRaw("LazySpans", "Prefix", failGrowth ? 2 : 0);
+    {
+      LazySpans table;
+      Stamp empty = stamp(0), first = stamp(1);
+      ++first.structure;
+      build(table, empty, threes, 0);
+      if (failGrowth)
+      {
+        LOKA_VERIFY(table.begin(empty, 8, 17).action == LazySpans::REFUSED && table.status() == LazySpans::ALLOC);
+        LOKA_VERIFY(table.begin(empty, 8, 17).action == LazySpans::REFUSED && lokaAllocRawAttempts() == 2);
+      }
+      LazySpans::Result growth = table.begin(empty, 8, 18);
+      LOKA_VERIFY(growth.action == LazySpans::DUPLICATE && table.status() == LazySpans::READY);
+      LOKA_VERIFY(growth.extentChanged == (failGrowth != 0) && growth.prefixChanged == growth.extentChanged);
+      LOKA_VERIFY(table.insert(empty, first, 0, 3).action == LazySpans::APPLIED);
+      check(table, first, threes);
+      LOKA_VERIFY(lokaAllocRawAttempts() == 2 + failGrowth);
+    }
+    LOKA_VERIFY(lokaAllocRawLive() == 0);
+    allowLokaAllocRaw();
+  }
+
+  failLokaAllocRaw("LazySpans", "Prefix", 2);
+  {
+    LazySpans table;
+    Stamp rows = stamp(3);
+    build(table, rows, threes, 3);
+    LOKA_VERIFY(table.begin(rows, 8, 17).action == LazySpans::REFUSED);
+    LOKA_VERIFY(!table.completedStamp() && table.failedStamp() && *table.failedStamp() == rows);
+    LOKA_VERIFY(table.begin(rows, 8, 18).action == LazySpans::DUPLICATE);
+    check(table, rows, threes);
+  }
+  LOKA_VERIFY(lokaAllocRawLive() == 0);
+  allowLokaAllocRaw();
+
+  {
+    LazySpans shortReservation;
+    Stamp one = stamp(1);
+    LOKA_VERIFY(shortReservation.begin(one, 0, 17).action == LazySpans::REFUSED);
+    LOKA_VERIFY(shortReservation.status() == LazySpans::ALLOC);
+    LOKA_VERIFY(shortReservation.begin(one, 8, 18).action == LazySpans::BUILDING);
+    LOKA_VERIFY(shortReservation.append(3) && shortReservation.finish().action == LazySpans::APPLIED);
+  }
   failLokaAllocRaw("LazySpans", "Prefix", 2);
   {
     LazySpans table;

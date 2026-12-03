@@ -50,7 +50,7 @@ namespace loka
           ALLOC
         };
         /** BUILDING admits append/finish. REBUILD leaves the baseline available
-            for a full begin. DUPLICATE and cached REFUSED carry no changes. */
+            for a full begin. DUPLICATE reuses completed prefixes and reports their availability on recovery. */
         enum Action
         {
           BUILDING,
@@ -90,7 +90,7 @@ namespace loka
         }
 
         /** Grow the reservation before a build. Existing completed prefixes survive growth.
-            For allocation retry accounting use the stamped begin overload. */
+            Use begin to associate a reservation refusal with an admission. */
         bool reserve(unsigned capacity)
         {
           if (!span_detail::fits(capacity))
@@ -102,7 +102,7 @@ namespace loka
           if (!replacement)
             return false;
           // During a same-length rebuild, unvisited ends still supply the comparison.
-          unsigned live = this->published_ == READY ? this->completed_.length : 0;
+          unsigned live = this->completed_.list ? this->completed_.length : 0;
           if (building() && this->written_ > live)
             live = this->written_;
           if (live)
@@ -138,31 +138,32 @@ namespace loka
         }
         const Stamp *failedStamp() const
         {
-          return this->phase_ == FAILED ? &this->attempt_ : 0;
+          return this->phase_ == FAILED || this->phase_ == RESERVATION_FAILED ? &this->attempt_ : 0;
         }
 
-        Result begin(const Stamp &s)
-        {
-          return begin(s, this->capacity_, 0);
-        }
         /** admission identifies a distinct external change, including a position-only scroll.
-            Only an allocation refusal is retried for a new admission at equal measurement inputs. */
+            A reservation refusal can retry at the next admission with the same measurement stamp. */
         Result begin(const Stamp &s, unsigned capacity, unsigned long admission)
         {
-          if (status() == READY && this->completed_ == s)
-            return DUPLICATE;
-          if (this->phase_ == FAILED && this->attempt_ == s
-              && (this->published_ != ALLOC || this->admission_ == admission))
-            return REFUSED;
           if (building())
             return REFUSED;
+          if (this->attempt_ == s
+              && (this->phase_ == FAILED || (this->phase_ == RESERVATION_FAILED && this->admission_ == admission)))
+            return REFUSED;
           start(s, admission);
-          if (!s.list || !span_detail::dimension(s.width) || s.length > capacity)
+          if (!s.list || !span_detail::dimension(s.width))
             return publish(INVALID);
           if (!span_detail::fits(capacity))
-            return publish(INT_RANGE);
-          if (!reserve(capacity))
-            return publish(ALLOC);
+            return publish(INT_RANGE, RESERVATION_FAILED);
+          if (s.length > capacity || !reserve(capacity))
+            return publish(ALLOC, RESERVATION_FAILED);
+          if (this->completed_ == s)
+          {
+            bool recovered = this->published_ != READY;
+            this->published_ = READY;
+            this->phase_ = IDLE;
+            return Result(DUPLICATE, recovered, recovered);
+          }
           this->phase_ = FILLING;
           return BUILDING;
         }
@@ -219,10 +220,11 @@ namespace loka
           out = this->ends_[first];
           return true;
         }
-        LazyWindow indicesIn(const core::Frame &v, int crossExtent, unsigned short margin) const
+        /** Horizontal selection uses the completed measurement width for every row. */
+        LazyWindow indicesIn(const core::Frame &v, unsigned short margin) const
         {
           LazyWindow empty = {0, 0};
-          if (status() != READY || !v.hasSize() || crossExtent <= 0 || v.x >= crossExtent || v.x <= -v.width
+          if (status() != READY || !v.hasSize() || v.x >= this->completed_.width || v.x <= -v.width
               || v.y > INT_MAX - v.height)
             return empty;
           unsigned first = bound(v.y, true), last = bound(v.y + v.height, false);
@@ -241,7 +243,8 @@ namespace loka
           FILLING,
           BAD_INPUT,
           BAD_SUM,
-          FAILED
+          FAILED,
+          RESERVATION_FAILED
         };
         enum Edit
         {
@@ -278,7 +281,7 @@ namespace loka
           this->attempt_ = s;
           this->admission_ = admission;
         }
-        Result publish(Status status)
+        Result publish(Status status, Phase failure = FAILED)
         {
           bool extentChanged = this->published_ != status;
           if (status == READY && this->published_ == READY)
@@ -289,9 +292,11 @@ namespace loka
           }
           bool prefixChanged = status == READY ? this->changed_ : this->published_ == READY;
           this->published_ = status;
-          this->phase_ = status == READY ? IDLE : FAILED;
+          this->phase_ = status == READY ? IDLE : failure;
           if (status == READY)
             this->completed_ = this->attempt_;
+          else if (failure == FAILED || !(this->completed_ == this->attempt_))
+            this->completed_ = Stamp();
           return Result(status == READY ? APPLIED : REFUSED, extentChanged, prefixChanged);
         }
         Result edit(Edit kind, const Stamp &previous, const Stamp &next, unsigned i, int height)

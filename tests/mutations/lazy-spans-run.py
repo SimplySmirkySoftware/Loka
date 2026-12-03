@@ -11,7 +11,15 @@ PREFIX = "table.base(s, j, out) && out == total"
 ORACLE = "testLazySpansOracle"
 WALLS = "testLazySpansRefusals"
 FRAMES = "testLazySliceFrames"
+ALLOC = "testLazySpansAllocation"
 MUTATIONS = [
+    ("allocation-failure-sticks", TABLE, " && this->admission_ == admission", "", ALLOC,
+     "table.begin(s, 8, 18).action == LazySpans::BUILDING"),
+    ("short-capacity-is-invalid", TABLE, "if (s.length > capacity || !reserve(capacity))",
+     "if (s.length > capacity) return publish(INVALID);\n          if (!reserve(capacity))", ALLOC,
+     "shortReservation.status() == LazySpans::ALLOC"),
+    ("duplicate-skips-growth", TABLE, "|| !reserve(capacity)", "|| (!(this->completed_ == s) && !reserve(capacity))",
+     ALLOC, "table.insert(empty, first, 0, 3).action == LazySpans::APPLIED"),
     ("near-equality", TABLE, "this->ends_[mid + 1] <= edge", "this->ends_[mid + 1] < edge", EDGES, WINDOW),
     ("far-equality", TABLE, "this->ends_[mid] < edge", "this->ends_[mid] <= edge", EDGES, WINDOW),
     ("margin-on-empty", TABLE, "if (first == last)", "if (first == last && !margin)", EDGES, WINDOW),
