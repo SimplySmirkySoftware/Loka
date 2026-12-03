@@ -1,5 +1,15 @@
 #ifndef LOKA_LAZY_VIEW_TESTS_HPP
 #define LOKA_LAZY_VIEW_TESTS_HPP
+void testLazyViewColdInstallDelivery();
+void testLazyViewWarmInstallDelivery();
+void testLazyViewOutgoingDetachDelivery();
+void testLazyViewEqualRevisionSourceSwap();
+void testLazyViewBuildsFromCapturedRows();
+void testLazyViewNestedDelivery();
+void testLazyViewInstallCadence();
+void testLazyViewPartialCloneRefusal();
+void testLazyViewDeliverySurvivesRefusalAndSlotReuse();
+void testLazyViewStaleColdCaptureWakes();
 void testLazyViewViewportCrossesTrackersInOneUpdate();
 void testLazyViewEmptyViewportWaitsForFirstWrite();
 void testLazyViewTenPageFlipsKeepOwnershipBounded();

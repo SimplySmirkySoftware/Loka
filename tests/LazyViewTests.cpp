@@ -28,6 +28,27 @@
 #include <signal.h>
 #endif
 
+namespace loka
+{
+  namespace testing
+  {
+    void failLazyItemValueClone(int ordinal);
+    class LazyViewComposeAccess
+    {
+    public:
+      template <class T>
+      static void
+      withoutPoll(app::LazyViewNode<T> &view, app::scene::ComponentContext &context, app::scene::ComposeEvent event)
+      {
+        typedef app::scene::StdCompositionBoundaryNodeBase<app::LazyViewProps<T> > Base;
+        view.Base::composeWithContext(context, event);
+        if (event != app::scene::COMPOSE_EVENT_DETACH)
+          view.serviceDelivery(0, 0);
+      }
+    };
+  } // namespace testing
+} // namespace loka
+
 namespace
 {
   using namespace loka::app;
@@ -67,7 +88,17 @@ namespace
           editing(false),
           scrolling(false),
           parking(false),
-          updates(0), maximum(32), refuseAttach(-1), events(0), withoutPoll(false), refuseClass(false), onAttach(0)
+          updates(0),
+          maximum(32),
+          refuseAttach(-1),
+          events(0),
+          withoutPoll(false),
+          refuseClass(false),
+          onAttach(0),
+          onConstruct(0),
+          onDetach(0),
+          onBind(0),
+          observeProjection(false)
     {
       for (int i = 0; i < 64; ++i)
       {
@@ -86,6 +117,11 @@ namespace
     bool withoutPoll;
     int refuseClass;
     void (*onAttach)(int);
+    void (*onConstruct)(int);
+    void (*onDetach)(int);
+    void (*onBind)(int);
+    bool observeProjection;
+    String projected[64];
     int constructions[64], bindings[64];
     CardNode *cards[64];
   };
@@ -109,6 +145,8 @@ namespace
           label(),
           toggle()
     {
+      if (record->onConstruct)
+        record->onConstruct(p.number);
       ++record->constructions[p.number];
       record->cards[p.number] = this;
       this->declareStates(2).state(this->label, p.label).state(this->toggle, false);
@@ -121,6 +159,8 @@ namespace
     virtual void declareBindings(BindingToken &)
     {
       ++record->bindings[this->props.number];
+      if (record->onBind)
+        record->onBind(this->props.number);
       if (!this->label.get().equals(this->props.label))
         this->label.set(this->props.label);
     }
@@ -135,7 +175,12 @@ namespace
       }
     }
     virtual void detachNode(NodeComposition &)
-    { if (record->events) record->events->push_back(-this->props.number - 1); }
+    {
+      if (record->onDetach)
+        record->onDetach(this->props.number);
+      if (record->events)
+        record->events->push_back(-this->props.number - 1);
+    }
     virtual void composeChildren(NodeComposition &c)
     {
       if (record->refuseClass == 1 || (record->refuseClass == 3 && this->props.number == 9)) c.declare(NodeDefinition<MissingProps, MissingNode>(MissingProps()));
@@ -153,6 +198,11 @@ namespace
   typedef reservation::Nodes<CardNode, 1, reservation::Nodes<StackNode, 1,
       reservation::Nodes<TextNode, 1, reservation::Nodes<ButtonNode, 1,
       reservation::Nodes<EditTextNode, 1> > > > > CardNodes;
+  // Hold the first mount vacant, then isolate a superseded declaration
+  // without giving its replacement an external State notification.
+  bool invalidateAfterCompose;
+  bool refuseColdCapture;
+  const ObservableList<CardProps> *staleCaptureSource;
   class CountedFlex : public LazyViewNode<CardProps>
   {
   public:
@@ -160,13 +210,33 @@ namespace
         : LazyViewNode<CardProps>(p)
     {
     }
+    virtual void composeNode(NodeComposition &composition)
+    {
+      LazyViewNode<CardProps>::composeNode(composition);
+      if (refuseColdCapture)
+        loka::testing::failLazyItemValueClone(1);
+    }
     virtual void composeWithContext(ComponentContext &context, ComposeEvent event)
     {
       if (event == COMPOSE_EVENT_UPDATE)
         ++record->updates;
+      const ObservableList<CardProps> *source = this->props.list;
+      if (staleCaptureSource)
+        this->props.list = staleCaptureSource;
       if (record->withoutPoll)
-        StdCompositionBoundaryNodeBase<LazyViewProps<CardProps> >::composeWithContext(context, event);
+        loka::testing::LazyViewComposeAccess::withoutPoll(*this, context, event);
       else LazyViewNode<CardProps>::composeWithContext(context, event);
+      if (invalidateAfterCompose)
+      {
+        invalidateAfterCompose = false;
+        LOKA_VERIFY(context.scene()->isRunInProgress());
+        context.scene()->requestInvalidate(NODE_DIRTY_LAYOUT);
+      }
+      if (staleCaptureSource)
+      {
+        this->props.list = source;
+        staleCaptureSource = 0;
+      }
     }
   };
   class Root : public BoundaryNodeFor<Root>
@@ -207,6 +277,15 @@ namespace
     }
     virtual bool prepareProjectedLayout(Node *node, LayoutState &state)
     {
+      if (record->observeProjection && node->asTextNode())
+      {
+        for (int i = 0; i != 64; ++i)
+        {
+          Node *row = record->cards[i] ? record->cards[i]->childrenHead() : 0;
+          if (row && node == row->asNestable()->childrenHead())
+            record->projected[i] = node->asTextNode()->props.text_->get();
+        }
+      }
       CardNode *card = this->watchedNumber >= 0 ? record->cards[this->watchedNumber] : 0;
       Node *row = card ? card->childrenHead() : 0;
       if (row && node == row->asNestable()->childrenHead())
@@ -224,7 +303,10 @@ namespace
             bool edit = false,
             bool two = false,
             bool scroll = false,
-            bool park = false, unsigned maximum = 32, int coldRefusal = 0)
+            bool park = false,
+            unsigned maximum = 32,
+            int coldRefusal = 0,
+            void (*setup)(Record &) = 0)
         : r(),
           tracker(),
           list(),
@@ -258,6 +340,8 @@ namespace
         this->r.second = &this->second;
         this->r.otherViewport = &this->otherView;
       }
+      if (setup)
+        setup(this->r);
       this->scene.mount(&this->platform);
       LayoutState bounds;
       bounds.width = 200;
@@ -748,6 +832,9 @@ namespace
       if (refuse)
         f.scene.flushInvalidation();
       LOKA_VERIFY(f.flex()->childrenHead() == committed);
+      int before[9];
+      for (int i = 0; i < 9; ++i)
+        before[i] = f.r.bindings[i];
       LOKA_VERIFY(f.list.update(f.list.at(3).id, CardProps(String("pending three"), 3)) == EDIT_OK);
       LOKA_VERIFY(f.list.update(f.list.at(6).id, CardProps(String("pending six"), 6)) == EDIT_OK);
       {
@@ -759,6 +846,8 @@ namespace
       LOKA_VERIFY(text(f.r.cards[3])->props.text_->get().equals(String("pending three")));
       LOKA_VERIFY(text(f.r.cards[6])->props.text_->get().equals(String("pending six")));
       LOKA_VERIFY(f.r.constructions[3] == 1 && f.r.constructions[6] == 1);
+      for (int i = 0; i < 9; ++i)
+        LOKA_VERIFY(f.r.bindings[i] == before[i] + 1);
     }
     LOKA_VERIFY(loka::core::testing::lokaAllocRawLive() == 0);
     loka::core::testing::allowLokaAllocRaw();
@@ -873,6 +962,15 @@ namespace
     const int updates = f.r.updates;
     for (int turn = 0; turn != 5; ++turn) f.scene.flushInvalidation();
     LOKA_VERIFY(f.r.updates == updates && !f.scene.hasPendingInvalidation());
+    int before[9];
+    for (int i = 0; i < 9; ++i)
+      before[i] = f.r.bindings[i];
+    LOKA_VERIFY(f.list.update(f.list.at(3).id, CardProps(String("while refused"), 3)) == EDIT_OK);
+    f.page(0);
+    LOKA_VERIFY(f.flex()->childrenHead() == old);
+    LOKA_VERIFY(text(f.r.cards[3])->props.text_->get().equals(String("while refused")));
+    for (int i = 0; i < 9; ++i)
+      LOKA_VERIFY(f.r.bindings[i] == before[i] + 1);
     select(f, 220, 120);
     f.drain();
     LOKA_VERIFY(f.flex()->childrenHead() != old);
@@ -1179,4 +1277,353 @@ void testLazyViewWidthOnlyBoxExceedsCellOffer()
   scene.flushInvalidation();
   scene.flushInvalidation();
   platform.drainNativeRetirements();
+}
+
+namespace
+{
+  void updateCard(int index, const char *label)
+  {
+    LOKA_VERIFY(record->list->update(record->list->at(index).id, CardProps(String(label), index)) == EDIT_OK);
+  }
+
+  void verifyDelivery(Fixture &f, int i, const char *value)
+  {
+    const String expected(value);
+    LOKA_VERIFY(f.flex()->props.list->at(i).value.label.equals(expected));
+    LOKA_VERIFY(f.r.cards[i] && f.r.cards[i]->props.label.equals(expected));
+    LOKA_VERIFY(text(f.r.cards[i])->props.text_->get().equals(expected));
+    LOKA_VERIFY(f.r.projected[i].equals(expected));
+  }
+
+  void coldEdit(int n)
+  {
+    if (n != 3)
+      return;
+    record->onConstruct = record->onAttach = 0;
+    updateCard(1, "first");
+    updateCard(7, "second");
+  }
+  void coldAttach(Record &r)
+  {
+    r.onAttach = coldEdit;
+    r.observeProjection = true;
+  }
+  void coldConstructor(Record &r)
+  {
+    r.onConstruct = coldEdit;
+    r.observeProjection = true;
+  }
+
+  void warmEdit(int)
+  {
+    record->onDetach = record->onAttach = 0;
+    updateCard(10, "first");
+    updateCard(17, "second");
+  }
+
+  void swapSource(int)
+  {
+    record->onAttach = 0;
+    LazyViewProps<CardProps> p = redirectedFixture->flex()->props;
+    p.list = &redirectedFixture->second;
+    LOKA_VERIFY((NodeDefinition<LazyViewProps<CardProps>, LazyViewNode<CardProps> >(p).applyPropsToNode(
+        redirectedFixture->flex())));
+  }
+  void swapDuringDelivery(int n)
+  {
+    if (n == 11)
+    {
+      record->onBind = 0;
+      swapSource(n);
+    }
+  }
+  void armSourceSwap(int n)
+  {
+    if (n == 18)
+    {
+      record->onAttach = 0;
+      updateCard(10, "trigger replay");
+      record->onBind = swapDuringDelivery;
+    }
+  }
+} // namespace
+void testLazyViewColdInstallDelivery()
+{
+  for (int constructor = 0; constructor < 2; ++constructor)
+  {
+    Fixture f(32, 20, false, false, false, false, false, 32, 0, constructor ? coldConstructor : coldAttach);
+    verifyDelivery(f, 1, "first");
+    verifyDelivery(f, 7, "second");
+  }
+}
+void testLazyViewWarmInstallDelivery()
+{
+  Fixture f;
+  f.r.observeProjection = true;
+  f.r.onAttach = warmEdit;
+  f.page(200);
+  verifyDelivery(f, 10, "first");
+  verifyDelivery(f, 17, "second");
+}
+void testLazyViewOutgoingDetachDelivery()
+{
+  Fixture f;
+  f.r.observeProjection = true;
+  f.r.onDetach = warmEdit;
+  f.page(200);
+  verifyDelivery(f, 10, "first");
+  verifyDelivery(f, 17, "second");
+}
+void testLazyViewEqualRevisionSourceSwap()
+{
+  for (int duringWalk = 0; duringWalk < 2; ++duringWalk)
+  {
+    Fixture f;
+    LOKA_VERIFY(f.second.attach(&f.tracker, 32) == ATTACH_OK);
+    for (short i = 0; i < 20; ++i)
+      LOKA_VERIFY(f.second.insert(i, CardProps(String("other"), i)) == EDIT_OK);
+    redirectedFixture = &f;
+    f.r.observeProjection = true;
+    f.r.onAttach = duringWalk ? armSourceSwap : swapSource;
+    f.page(200);
+    verifyDelivery(f, 10, "other");
+    verifyDelivery(f, 17, "other");
+    redirectedFixture = 0;
+  }
+}
+
+namespace
+{
+  enum StructureEdit
+  {
+    MOVE_ITEM,
+    RESET_LIST,
+    SHRINK_LIST
+  };
+  StructureEdit structureEdit;
+  int triggerRow;
+  std::vector<int> constructed;
+  void structuralEdit(int n)
+  {
+    if (n != triggerRow)
+      return;
+    triggerRow = -1;
+    ObservableList<CardProps> &list = *record->list;
+    switch (structureEdit)
+    {
+    case SHRINK_LIST:
+      while (list.size() > 1)
+        LOKA_VERIFY(list.remove(list.at(0).id) == EDIT_OK);
+      break;
+    case RESET_LIST:
+      LOKA_VERIFY(list.reset() == EDIT_OK);
+      break;
+    case MOVE_ITEM:
+      LOKA_VERIFY(list.move(list.at(18).id, 10) == EDIT_OK);
+      break;
+    }
+  }
+  void captureConstructor(int n)
+  {
+    constructed.push_back(n);
+    if (!record->onAttach)
+      structuralEdit(n);
+  }
+} // namespace
+void testLazyViewBuildsFromCapturedRows()
+{
+  for (int edit = 0; edit < 3; ++edit)
+    for (int attach = 0; attach < 2; ++attach)
+      for (int last = 0; last < 2; ++last)
+      {
+        Fixture f;
+        structureEdit = static_cast<StructureEdit>(edit);
+        triggerRow = last ? 18 : 9;
+        constructed.clear();
+        f.r.onConstruct = captureConstructor;
+        if (attach)
+          f.r.onAttach = structuralEdit;
+        f.page(200);
+        LOKA_VERIFY(triggerRow == -1 && constructed.size() >= 10);
+        for (int i = 0; i < 10; ++i)
+          LOKA_VERIFY(constructed[i] == 9 + i);
+        f.drain();
+        rows(f, edit == MOVE_ITEM ? 10 : 0);
+        if (edit == MOVE_ITEM)
+        {
+          Node *canvasNode = canvas(f.flex());
+          Node *item = canvasNode->asNestable()->childrenHead();
+          for (unsigned i = 9; i < 19; ++i, item = item->nextInComposition)
+            LOKA_VERIFY(static_cast<CardNode *>(item)->props.number == f.list.at(i).value.number);
+        }
+        LOKA_VERIFY(!f.scene.hasPendingInvalidation());
+      }
+}
+
+namespace
+{
+  int bindingTrigger, reentrantBindings, rowVisits;
+  bool insideBinding;
+  void nestedEdit(int n)
+  {
+    ++rowVisits;
+    if (insideBinding)
+      ++reentrantBindings;
+    if (n != bindingTrigger)
+      return;
+    bindingTrigger = -1;
+    insideBinding = true;
+    updateCard(9, "nested one");
+    updateCard(10, "nested two");
+    invalidateAfterCompose = true;
+    insideBinding = false;
+  }
+  void startCatchUp(int n)
+  {
+    if (n != 18)
+      return;
+    record->onAttach = 0;
+    updateCard(17, "start");
+    record->onBind = nestedEdit;
+  }
+} // namespace
+void testLazyViewNestedDelivery()
+{
+  const int triggers[] = {18, 11};
+  for (unsigned i = 0; i < 2; ++i)
+  {
+    Fixture f;
+    f.r.observeProjection = true;
+    bindingTrigger = triggers[i];
+    reentrantBindings = rowVisits = 0;
+    f.r.onAttach = startCatchUp;
+    select(f, 200);
+    f.scene.flushInvalidation();
+    LOKA_VERIFY(reentrantBindings == 0);
+    const int partial = triggers[i] - 9 + 1;
+    LOKA_VERIFY(!invalidateAfterCompose);
+    LOKA_VERIFY(rowVisits == partial);
+    LOKA_VERIFY(f.scene.hasPendingInvalidation());
+    f.scene.flushInvalidation();
+    LOKA_VERIFY(rowVisits == partial + 10);
+    verifyDelivery(f, 9, "nested one");
+    verifyDelivery(f, 10, "nested two");
+    f.flex()->markViewDirty(NODE_DIRTY_LAYOUT);
+    f.drain();
+    LOKA_VERIFY(rowVisits == partial + 10 && f.r.constructions[9] == 1);
+  }
+}
+
+namespace
+{
+  bool persistentStructure;
+  int editingInstalls;
+  void editEachInstall(int n)
+  {
+    if (n != 9)
+      return;
+    ++editingInstalls;
+    if (persistentStructure)
+      LOKA_VERIFY(record->list->move(record->list->at(19).id, 18) == EDIT_OK);
+    else
+      updateCard(10, "changed");
+  }
+} // namespace
+void testLazyViewInstallCadence()
+{
+  for (int structure = 0; structure < 2; ++structure)
+  {
+    Fixture f;
+    editingInstalls = 0;
+    persistentStructure = structure != 0;
+    f.r.onAttach = editEachInstall;
+    select(f, 200, 20);
+    for (int flush = 1; flush <= 8; ++flush)
+    {
+      f.scene.flushInvalidation();
+      LOKA_VERIFY(editingInstalls == (structure ? flush : 1));
+      for (int i = 9; i < 12; ++i)
+        LOKA_VERIFY(f.r.bindings[i] == (structure ? flush : 2));
+    }
+    f.r.onAttach = 0;
+  }
+}
+void testLazyViewPartialCloneRefusal()
+{
+  // Both the capture into the canvas and its deep clone can refuse.
+  const int ordinals[] = {1, 5, 10, 11, 15, 20};
+  for (unsigned i = 0; i < sizeof(ordinals) / sizeof(ordinals[0]); ++i)
+  {
+    Fixture f;
+    Node *installed = f.flex()->childrenHead();
+    loka::testing::failLazyItemValueClone(ordinals[i]);
+    select(f, 200);
+    f.scene.flushInvalidation();
+    LOKA_VERIFY(f.flex()->childrenHead() == installed && f.r.constructions[9] == 0);
+    f.r.onAttach = warmEdit;
+    f.r.observeProjection = true;
+    f.drain();
+    verifyDelivery(f, 10, "first");
+    verifyDelivery(f, 17, "second");
+  }
+}
+
+void testLazyViewStaleColdCaptureWakes()
+{
+  for (int laterInvalidation = 0; laterInvalidation < 2; ++laterInvalidation)
+  {
+    refuseColdCapture = true;
+    Fixture f;
+    LOKA_VERIFY(!f.flex()->childrenHead() && !f.scene.hasPendingInvalidation());
+    const int updates = f.r.updates;
+    for (int i = 0; i < 3; ++i)
+      f.scene.flushInvalidation();
+    LOKA_VERIFY(f.r.updates == updates);
+    refuseColdCapture = false;
+    LOKA_VERIFY(f.second.attach(&f.tracker, 32) == ATTACH_OK);
+    for (int i = 0; i < 20; ++i)
+      LOKA_VERIFY(f.second.insert(i, CardProps(String("other"), i)) == EDIT_OK);
+    LOKA_VERIFY(f.second.move(f.second.at(19).id, 18) == EDIT_OK);
+    staleCaptureSource = &f.second; // Same bounds, a different structure revision.
+    invalidateAfterCompose = laterInvalidation != 0;
+    f.flex()->markViewDirty(NODE_DIRTY_LAYOUT);
+    f.scene.flushInvalidation();
+    LOKA_VERIFY(!f.flex()->childrenHead() && f.scene.hasPendingInvalidation());
+    f.scene.flushInvalidation();
+    LOKA_VERIFY(f.flex()->childrenHead() && f.r.cards[0]);
+    f.drain();
+    LOKA_VERIFY(!f.scene.hasPendingInvalidation());
+  }
+}
+
+void testLazyViewDeliverySurvivesRefusalAndSlotReuse()
+{
+  Fixture f;
+  f.r.observeProjection = true;
+  Node *slotA = f.flex()->childrenHead();
+  SeatAccess::holdRetirement(*f.flex(), true);
+  f.r.refuseAttach = 12;
+  f.r.onAttach = warmEdit;
+  select(f, 200);
+  f.scene.flushInvalidation();
+  LOKA_VERIFY(f.flex()->childrenHead() == slotA && seat(f).request().retiring());
+  int before[9];
+  for (int i = 0; i < 9; ++i)
+    before[i] = f.r.bindings[i];
+  updateCard(3, "retained");
+  select(f, 0);
+  SeatAccess::holdRetirement(*f.flex(), false);
+  f.drain();
+  LOKA_VERIFY(f.flex()->childrenHead() == slotA);
+  verifyDelivery(f, 3, "retained");
+  for (int i = 0; i < 9; ++i)
+    LOKA_VERIFY(f.r.bindings[i] == before[i] + 1);
+  f.page(200);
+  verifyDelivery(f, 10, "first");
+  verifyDelivery(f, 17, "second");
+  f.r.onAttach = coldEdit;
+  f.page(0);
+  LOKA_VERIFY(f.flex()->childrenHead() == slotA);
+  verifyDelivery(f, 1, "first");
+  verifyDelivery(f, 7, "second");
 }
