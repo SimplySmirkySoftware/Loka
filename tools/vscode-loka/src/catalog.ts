@@ -3,6 +3,8 @@ export type App = Readonly<{id: string; name: string; target: string; exportName
 export type Diagnostic = Readonly<{kind: 'missing' | 'malformed' | 'unsupported' | 'empty' | 'unreadable' | 'selection'; message: string}>;
 export type Catalog = Readonly<{kind: 'catalog'; apps: readonly App[]}>;
 
+const previewFilename = /^[A-Za-z0-9_]+[.]cpp$/;
+
 /** Cost: preparation once; scan each path's components, with the producer's lexical bases. */
 function relativePath(value: string): boolean {
   return !value.startsWith('/') && !value.startsWith('~')
@@ -39,7 +41,7 @@ export function decodeCatalog(text: string): Catalog | Diagnostic {
     if (source !== undefined) {
       const prefix = app.sourceDir + '/previews/';
       if (typeof source !== 'string' || !relativePath(source) || !source.startsWith(prefix)
-          || !/^[A-Za-z0-9_]+[.]cpp$/.test(source.slice(prefix.length)) || sources.has(source)) return invalid('malformed');
+          || !previewFilename.test(source.slice(prefix.length)) || sources.has(source)) return invalid('malformed');
       sources.add(source);
     }
     seen.add(app.id);
@@ -62,4 +64,18 @@ export function currentExample(catalog: Catalog, identity: string | undefined): 
   if (!catalog.apps.length) return invalid('empty');
   if (!identity) return catalog.apps[0];
   return catalog.apps.find(app => app.id === identity) ?? invalid('selection');
+}
+
+/** Cost: one admitted editor command; match the normalized repo-relative path
+ * and scan this catalog's rows once. Disk existence belongs to the caller. */
+export function previewForFile(catalog: Catalog, file: string) {
+  const match = /^(example(?:\/[^/]+)+)\/(src|previews)\/([^/]*)\.(h|hpp|cpp)$/.exec(file);
+  if (!match) return {kind: 'unrelated'} as const;
+  const [, sourceDir, directory, stem, extension] = match;
+  if (directory === 'previews' && extension !== 'cpp') return {kind: 'unrelated'} as const;
+  const filename = stem + '.cpp';
+  if (!previewFilename.test(filename)) return {kind: 'invalidName'} as const;
+  const expected = sourceDir + '/previews/' + filename;
+  const app = catalog.apps.find(row => row.sourceDir === sourceDir && row.source === expected);
+  return app ? {kind: 'found', app} as const : {kind: 'unregistered', expected} as const;
 }
