@@ -2426,9 +2426,13 @@ and includes a table body when there are data rows.
 
 Include `app/doc/Image.hpp` to write an image block. For example,
 `doc::Image("map.png", "Trail map")` writes `![Trail map](<map.png>)` in
-Markdown and `<p><img src="map.png" alt="Trail map"></p>` in HTML. On screen
-it currently shows the alternative text in italics. The alternative text is
-required. Pass `""` for a decorative image. An image cannot be a list item.
+Markdown and `<p><img src="map.png" alt="Trail map"></p>` in HTML. On screen,
+the source is relative to the application's shipped files. When the authored
+width and height are both in the range 1 through 32767, the picture appears at
+that size. Otherwise it appears at its own size. If the file cannot be read
+when the image first appears, the image stays empty. If a replacement file cannot
+be read, the previous picture stays visible. Supply alternative text for the
+exports, or pass `""` for a decorative image. An image cannot be a list item.
 Pass `doc::ImageSize(480, 320)` as the third argument to supply a positive
 width and height in CSS pixels. HTML adds both attributes to the image, and
 Markdown emits the same raw HTML image tag as its own block.
