@@ -278,8 +278,9 @@ short ToolboxImageViewContext::layout(loka::app::scene::IPlatformController *, l
 
     const loka::core::resource::Image current =
         node_->props.image_ ? node_->props.image_->get() : loka::core::resource::Image::Empty();
-    const int srcWidth = current.width();
-    const int srcHeight = current.height();
+    // An image that cannot be drawn contributes no source dimensions to layout.
+    const int srcWidth = current.isValid() ? current.width() : 0;
+    const int srcHeight = current.isValid() ? current.height() : 0;
     if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC && !hasExplicitWidth && !hasExplicitHeight
         && !current.isValid())
     {
