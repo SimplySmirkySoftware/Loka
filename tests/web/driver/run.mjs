@@ -25,17 +25,23 @@ const mineBuild=resolve('build/wasm/web/example/MineSweeper');
 const tutorialBuild=resolve('build/wasm/web/example/Tutorial');
 const helloBuild=resolve('build/wasm/web/example/HelloWorld');
 const catalogRoot=resolve('build/wasm/web');
+const isExecutableFile=async file=>{
+  try { return (await stat(file)).isFile() && (await access(file, constants.X_OK), true); }
+  catch { return false; }
+};
 let chromium;
 if(process.env.CHROMIUM !== undefined) {
-  // A bare name is looked up on PATH, as spawn would; a path is taken as given.
+  // A name with a slash is a path; a bare name is searched on PATH only, as spawn would.
   const named=process.env.CHROMIUM;
-  const found=named.includes('/') ? '' : spawnSync('which',[named],{encoding:'utf8'}).stdout.trim();
-  chromium=resolve(found || named);
-  try {
-    if(!(await stat(chromium)).isFile()) throw new Error('Expected a file');
-    await access(chromium, constants.X_OK);
-  } catch {
-    console.error('browser driver: CHROMIUM is not an executable file: ' + chromium);
+  chromium=undefined;
+  if(named.includes('/')) {
+    if(await isExecutableFile(resolve(named))) chromium=resolve(named);
+  } else if(named) {
+    for(const dir of (process.env.PATH || '').split(':').filter(Boolean))
+      if(await isExecutableFile(join(dir,named))) { chromium=join(dir,named); break; }
+  }
+  if(!chromium) {
+    console.error('browser driver: CHROMIUM is not an executable file or a command on PATH: ' + named);
     process.exit(1);
   }
 } else {
