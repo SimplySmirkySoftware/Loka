@@ -607,7 +607,8 @@ namespace
     const scene::testing::PaintBaselineStats &stats = scene::testing::paintBaselineStats();
     LOKA_VERIFY(f.a.subscriptions() == 1 && f.b.subscriptions() == 0);
     for (unsigned i = 0; i < Width; ++i)
-      ops[i] = ListOp<ItemProps>(UPDATE, f.list.at(i).id, 0, ItemProps(installReplacement ? &f.b : 0, i, 1));
+      ops[i] = ListOp<ItemProps>(
+          UPDATE, f.list.at(static_cast<unsigned short>(i)).id, 0, ItemProps(installReplacement ? &f.b : 0, i, 1));
     unsigned long before = stats.unlinkRowsVisited;
     LOKA_VERIFY(f.list.apply(edits) == EDIT_OK);
     LOKA_VERIFY(stats.unlinkRowsVisited - before == Width);
@@ -627,7 +628,7 @@ namespace
     for (unsigned i = 0; i < Width; ++i)
     {
       LOKA_VERIFY(Item::residents[i]->takeLayoutInputs() == (installReplacement ? NODE_DIRTY_PROPS : NODE_DIRTY_NONE));
-      ops[i] = ListOp<ItemProps>(REMOVE, f.list.at(i).id);
+      ops[i] = ListOp<ItemProps>(REMOVE, f.list.at(static_cast<unsigned short>(i)).id);
     }
     before = stats.unlinkRowsVisited;
     LOKA_VERIFY(f.list.apply(edits) == EDIT_OK);
