@@ -157,16 +157,25 @@ namespace
     rig.controller.requestRelayout();
     rig.flush();
     LOKA_VERIFY(Label("center").y == 5 && !rig.scene.hasPendingInvalidation());
+    std::puts("AlignedRowEstimateDegradeAndRecovery passed");
+  }
+  void AlignedRowEstimateProtocolRelease()
+  {
 #ifdef NDEBUG
+    // A fresh rig: the REFUSED cases above leave a retry armed, which would hide a wrong arm here.
+    webtest::reset();
+    Rig rig(webtest::ALIGNED_TEXT_BUTTON);
+    rig.flush();
+    LOKA_VERIFY(!webtest::task(RETRY));
     webtest::measureStatus = WEB_MEASURE_PROTOCOL;
     webtest::failMetrics = 1;
     rig.controller.requestRelayout();
     rig.flush();
-    LOKA_VERIFY(Label("center").y == 0 && !rig.scene.hasPendingInvalidation());
+    LOKA_VERIFY(Label("center").y == 0 && !rig.scene.hasPendingInvalidation() && !webtest::task(RETRY));
+    std::puts("AlignedRowEstimateProtocolRelease passed");
 #else
     std::puts("[skip] estimate PROTOCOL release: requires NDEBUG; debug death tested separately");
 #endif
-    std::puts("AlignedRowEstimateDegradeAndRecovery passed");
   }
   void RowEstimateLimits()
   {
@@ -731,6 +740,7 @@ void WebStackLayoutTests()
   Rows();
   AlignedTextButton();
   AlignedRowEstimateDegradeAndRecovery();
+  AlignedRowEstimateProtocolRelease();
   RowEstimateLimits();
   AxisRoundTrip();
   UnalignedNeverAsks();

@@ -383,6 +383,18 @@ void WebAttributedDOMTests()
       boundary->content.set(boundary->other.get());
     }
     scene.flushInvalidation();
+#ifdef NDEBUG
+    // Before any REFUSED case arms a retry, so a wrong arm on PROTOCOL is visible.
+    LOKA_VERIFY(!webtest::task(loka::web::RETRY));
+    webtest::runsStatus = WEB_RUNS_PROTOCOL;
+    {
+      loka::core::Operation turn;
+      boundary->content.set(Styled("protocol", Bold));
+    }
+    scene.flushInvalidation();
+    LOKA_VERIFY(row.text == "redblue" && !scene.hasPendingInvalidation() && !webtest::task(loka::web::RETRY));
+    webtest::runsStatus = WEB_RUNS_APPLIED;
+#endif
     webtest::runsStatus = WEB_RUNS_REFUSED;
     {
       loka::core::Operation turn;
