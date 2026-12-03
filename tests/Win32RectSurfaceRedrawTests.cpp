@@ -951,6 +951,44 @@ void testWin32ImageViewRemovalRestoresGround()
   exerciseImageTransparency(controller, host.window.hwnd(), true);
 }
 
+void testWin32ImageViewIntrinsicCollapseRestoresGround()
+{
+  using namespace loka::app;
+  using namespace loka::app::scene;
+  typedef loka::core::resource::Image Image;
+  TransparentPaintWindow host;
+  HWND root = host.window.hwnd();
+  Win32ScenePlatformController controller(root, loka::win32::Win32DisplayScale(96, RailMetrics()));
+  loka::core::PushStateTracker tracker;
+  loka::core::MutableState<Image> image(blackTestImage(root));
+  tracker.addState(&image);
+  ImageViewProps props;
+  props.image(&image).attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
+  ImageViewNode node(props);
+  Win32ImageViewContext context(&controller, root, 0, 0, 32, 16, &node);
+  LOKA_VERIFY(context.hwnd());
+  ShowWindow(root, SW_SHOWNOACTIVATE);
+  LayoutState state;
+  state.width = 200;
+  state.height = 90;
+  LOKA_VERIFY(context.layout(&controller, state) == 16);
+  LOKA_VERIFY(state.width == 32 && state.height == 16);
+  flushTransparentPaint(controller, root);
+  LOKA_VERIFY(windowPixel(context.hwnd(), 16, 8) == RGB(0, 0, 0));
+  {
+    loka::core::StateTrackerGuard guard(&tracker);
+    image.set(Image::Empty());
+  }
+  state.width = 200;
+  state.height = 90;
+  LOKA_VERIFY(context.layout(&controller, state) == 0);
+  LOKA_VERIFY(state.width == 0 && state.height == 0);
+  flushTransparentPaint(controller, root);
+  LOKA_VERIFY(windowPixel(root, 16, 8) == GetSysColor(COLOR_BTNFACE));
+  context.onFactChanged(NODE_FACT_ATTACHED, NODE_FACT_RETIRED);
+  controller.drainNativeRetirements();
+}
+
 void testWin32AttributedTextShrinkRestoresGround()
 {
   TransparentPaintWindow host;
