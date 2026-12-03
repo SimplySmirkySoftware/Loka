@@ -42,6 +42,9 @@ export async function runStackCells(client, navigate) {
   assert.equal(degraded.rows[1].y,0);
   assert.equal(degraded.rows[2].y,rows[1].h+4);
   assert.equal(degraded.rows[3].y,rows[1].h+4);
+  // Let pending ResizeObserver deliveries pass while still refused, so only the retry timer can recover.
+  await client.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+  assert.deepEqual(await client.evaluate('labels()'),degraded.rows,'refusal survives pending resize deliveries');
   // Recovery needs no app-side invalidation: the browser's own retry timer (500 ms) relays out every root.
   await client.evaluate('fixture.textTest.replaceService(savedMetricsService);new Promise(r=>setTimeout(r,800))');
   assert.deepEqual(await client.evaluate('labels()'),rows);
@@ -97,6 +100,9 @@ export async function runStackCells(client, navigate) {
   })()`);
   assert(extent.before.extent>extent.after.extent && extent.before.origin>0);
   assert.equal(extent.after.origin,0);
+  await client.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+  assert.deepEqual(await client.evaluate('({extent:scrollExtent(),origin:fixture._fixture_layout_fact(1)})'),extent.after,
+    'refusal survives pending resize deliveries');
   // #1809: recovery comes from the retry timer, not an immediate wake.
   await client.evaluate('fixture.textTest.replaceService(savedMetricsService);new Promise(r=>setTimeout(r,800))');
   assert.equal(await client.evaluate('scrollExtent()'),extent.before.extent);
@@ -118,6 +124,8 @@ export async function runStackCells(client, navigate) {
   const buttons='[...document.querySelectorAll("button")].map(e=>({text:e.textContent,h:parseFloat(e.style.height)||0}))';
   const refused=await client.evaluate(buttons);
   assert(refused.length===2 && refused.every(b=>b.text==='' && b.h===0), JSON.stringify(refused));
+  await client.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+  assert.deepEqual(await client.evaluate(buttons),refused,'refusal survives pending resize deliveries');
   // Negative control: with LOKA_WEB_NEGATIVE_KEEP_REFUSAL set the refusal stays and this cell must fail.
   if(!process.env.LOKA_WEB_NEGATIVE_KEEP_REFUSAL) await client.evaluate('restoreMeasure()');
   // #1809: the retry timer re-lays out every root; no wake from the driver.
