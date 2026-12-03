@@ -274,14 +274,16 @@ namespace loka
           {
             if (this->rows_[i].nextOwed != NONE)
               continue;
+            // Every local index is below NONE (ObservableList sizes are unsigned short).
+            const unsigned short row = static_cast<unsigned short>(i);
             if (this->hasDebt())
             {
               this->rows_[i].nextOwed = this->rows_[this->lastOwed_].nextOwed;
-              this->rows_[this->lastOwed_].nextOwed = i;
+              this->rows_[this->lastOwed_].nextOwed = row;
             }
             else
-              this->rows_[i].nextOwed = i;
-            this->lastOwed_ = i;
+              this->rows_[i].nextOwed = row;
+            this->lastOwed_ = row;
           }
         }
         bool hasDebt() const
@@ -478,7 +480,8 @@ namespace loka
         }
         lazy_view_detail::WindowCanvas<T> canvas(CanvasPropsType(this->props.inputs, window, this->props.viewport));
         for (unsigned i = 0; i < window.count; ++i)
-          canvas << lazy_view_detail::ItemValue<T>(this->source_->at(window.first + i).value);
+          canvas << lazy_view_detail::ItemValue<T>(
+              this->source_->at(static_cast<unsigned short>(window.first + i)).value);
         if (canvas.childrenCount() != window.count)
           return;
         c.declare(canvas);
@@ -549,7 +552,7 @@ namespace loka
         while (this->items_.hasDebt() && this->matches(list))
         {
           const unsigned local = this->items_.takeOwed();
-          lazy_view_detail::ItemValue<T> value(list.at(window.first + local).value);
+          lazy_view_detail::ItemValue<T> value(list.at(static_cast<unsigned short>(window.first + local)).value);
           const bool applied = value.applyPropsToNode(this->items_.at(local));
           assert(applied && "LazyView rows must accept their declared component Props");
           (void)applied;
