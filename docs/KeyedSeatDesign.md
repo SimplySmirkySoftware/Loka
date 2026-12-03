@@ -412,10 +412,20 @@ the full window once. Pending structural replacement defers delivery.
 Every live application checks the source, full key, structure and bounds, then
 copies the row before calling its bindings. Every retained item must accept
 application of its declared component Props, including any specialized Props
-compatibility or application policy. A request during a walk leaves debt
-on that generation, including a request from its final row. A compose tail can
-make one walk. An interrupted walk requests layout after the run so the linked
-generation can finish on a later compose. Replacement discards the old debt.
+compatibility or application policy. Debug asserts on refusal. Release skips
+the refused application, continues with the remaining rows, and accepts later
+edits to the refused row.
+
+The generation clips every request to its window. Its item index queues each
+owed row once. The walk saves the queue tail on entry and removes each row
+before applying its Props. A nested edit of an unread queued row is covered by
+its upcoming live read. Edits to visited rows (including the current or final
+row) and to visible rows outside this pass append behind the saved tail. Empty
+intersections add no work. A stable pass finishes through its saved tail.
+When rows remain, the generation requests layout after the run. Each owner
+compose tail services at most one walk. A source, structure or key mismatch
+stops the walk and leaves the full window owed. Replacement discards the old
+index and its debt.
 
 `LazyLayout` is the props-owned policy value, answering extent, selection and
 placement. `FixedGrid` supplies both axes and a default margin of one main-axis

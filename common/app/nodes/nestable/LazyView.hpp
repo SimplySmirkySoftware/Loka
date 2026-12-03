@@ -1,6 +1,7 @@
 #ifndef LOKA_APP_NODES_NESTABLE_LAZY_VIEW_HPP
 #define LOKA_APP_NODES_NESTABLE_LAZY_VIEW_HPP
 
+#include <climits>
 #include <new>
 #include <functional>
 #include "app/reservation/SeatNodes.hpp"
@@ -240,35 +241,84 @@ namespace loka
       {
       public:
         explicit ItemIndex(unsigned count)
-            : nodes_(count
-                         ? static_cast<scene::Node **>(loka::core::LokaAllocRaw(count * sizeof(scene::Node *), site()))
-                         : 0)
+            : rows_(count ? static_cast<Row *>(loka::core::LokaAllocRaw(count * sizeof(Row), site())) : 0),
+              lastOwed_(NONE)
         {
         }
         ~ItemIndex()
         {
-          loka::core::LokaFreeRaw(this->nodes_, site());
+          loka::core::LokaFreeRaw(this->rows_, site());
         }
         bool allocated() const
         {
-          return this->nodes_ != 0;
+          return this->rows_ != 0;
         }
         void capture(scene::Node *first)
         {
           for (unsigned i = 0; first; ++i, first = first->nextInComposition)
-            this->nodes_[i] = first;
+          {
+            this->rows_[i].node = first;
+            this->rows_[i].nextOwed = NONE;
+          }
         }
         scene::Node *at(unsigned local) const
         {
-          return this->nodes_[local];
+          return this->rows_[local].node;
+        }
+
+        // A circular queue needs only its tail. NONE marks an unqueued row.
+        void owe(unsigned first, unsigned end)
+        {
+          for (unsigned i = first; i < end; ++i)
+          {
+            if (this->rows_[i].nextOwed != NONE)
+              continue;
+            if (this->hasDebt())
+            {
+              this->rows_[i].nextOwed = this->rows_[this->lastOwed_].nextOwed;
+              this->rows_[this->lastOwed_].nextOwed = i;
+            }
+            else
+              this->rows_[i].nextOwed = i;
+            this->lastOwed_ = i;
+          }
+        }
+        bool hasDebt() const
+        {
+          return this->lastOwed_ != NONE;
+        }
+        unsigned lastOwed() const
+        {
+          return this->lastOwed_;
+        }
+        unsigned takeOwed()
+        {
+          const unsigned local = this->rows_[this->lastOwed_].nextOwed;
+          if (local == this->lastOwed_)
+            this->lastOwed_ = NONE;
+          else
+            this->rows_[this->lastOwed_].nextOwed = this->rows_[local].nextOwed;
+          this->rows_[local].nextOwed = NONE;
+          return local;
         }
 
       private:
+        // ObservableList::size() is unsigned short, so every index is below NONE.
+        enum
+        {
+          NONE = USHRT_MAX
+        };
+        struct Row
+        {
+          scene::Node *node;
+          unsigned short nextOwed;
+        };
         static loka::core::LokaAllocationSite site()
         {
           return loka::core::LokaAllocationSite("LazyView", "ItemIndex");
         }
-        scene::Node **const nodes_;
+        Row *const rows_;
+        unsigned short lastOwed_;
         ItemIndex(const ItemIndex &);
         ItemIndex &operator=(const ItemIndex &);
       };
@@ -446,10 +496,8 @@ namespace loka
       enum Delivery
       {
         FRESH,
-        SETTLED,
-        WALKING,
-        INTERRUPTED,
-        OWED
+        READY,
+        WALKING
       };
 
       bool matches(const List &list) const
@@ -460,54 +508,53 @@ namespace loka
                && window.count <= unsigned(list.size() - window.first);
       }
 
-      /** An empty range services install or carried debt. Nested requests are
-          serviced by a later compose, after this call releases its row borrow. */
+      /** An empty range services install or carried debt. The saved tail bounds
+          this pass. A nested edit of a consumed row appends behind that tail. */
       void serviceDelivery(unsigned first, unsigned end, scene::Scene *scene)
       {
-        if (this->delivery_ == WALKING || this->delivery_ == INTERRUPTED)
-        {
-          this->delivery_ = INTERRUPTED;
-          return;
-        }
-        if ((this->delivery_ == SETTLED && first == end) || (this->delivery_ == OWED && first != end))
-          return;
         const List &list = *this->props.inputs->list;
         if (!this->matches(list))
           return;
         const layout::LazyWindow &window = this->key_.window;
-        const unsigned limit = unsigned(window.first) + window.count;
-        if (this->delivery_ == OWED
-            || (this->delivery_ == FRESH
-                && (this->source_ != &list || this->content_ != list.revision().get().content)))
+        const unsigned limit = window.first + window.count;
+        const bool composeTail = first == end;
+        const bool carried = this->items_.hasDebt();
+        if (this->delivery_ == FRESH && (this->source_ != &list || this->content_ != list.revision().get().content))
         {
           first = window.first;
           end = limit;
         }
-        this->delivery_ = WALKING;
-        for (unsigned i = first < window.first ? window.first : first; i < end && i < limit; ++i)
+        if (first < window.first)
+          first = window.first;
+        if (end > limit)
+          end = limit;
+        if (first < end)
+          this->items_.owe(first - window.first, end - window.first);
+        if (this->delivery_ == WALKING || (carried && !composeTail))
+          return;
+
+        if (!this->items_.hasDebt())
         {
-          if (this->delivery_ == INTERRUPTED || !this->matches(list))
-          {
-            this->delivery_ = INTERRUPTED;
-            break;
-          }
-          lazy_view_detail::ItemValue<T> value(list.at(i).value);
-          const bool applied = value.applyPropsToNode(this->items_.at(i - window.first));
-          assert(applied && "LazyView rows must accept their declared component Props");
-          if (!applied)
-          {
-            this->delivery_ = OWED;
-            return;
-          }
-        }
-        if (this->delivery_ == INTERRUPTED || !this->matches(list))
-        {
-          this->delivery_ = OWED;
-          if (scene)
-            scene->requestLayoutAfterRun();
+          this->delivery_ = READY;
           return;
         }
-        this->delivery_ = SETTLED;
+        this->delivery_ = WALKING;
+        const unsigned last = this->items_.lastOwed();
+        while (this->items_.hasDebt() && this->matches(list))
+        {
+          const unsigned local = this->items_.takeOwed();
+          lazy_view_detail::ItemValue<T> value(list.at(window.first + local).value);
+          const bool applied = value.applyPropsToNode(this->items_.at(local));
+          assert(applied && "LazyView rows must accept their declared component Props");
+          (void)applied;
+          if (local == last)
+            break;
+        }
+        if (!this->matches(list))
+          this->items_.owe(0, window.count);
+        this->delivery_ = READY;
+        if (this->items_.hasDebt() && scene)
+          scene->requestLayoutAfterRun();
       }
 
       const LazyViewKey key_;

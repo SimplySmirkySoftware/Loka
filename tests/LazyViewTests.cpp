@@ -195,6 +195,25 @@ namespace
     NodeState<String> label;
     NodeState<bool> toggle;
   };
+} // namespace
+namespace loka
+{
+  namespace app
+  {
+    namespace scene
+    {
+      template <> struct NodePropsCompatibility< ::CardNode, ::CardProps>
+      {
+        static bool accepts(const ::CardNode *, const ::CardProps &p)
+        {
+          return p.number >= 0;
+        }
+      };
+    } // namespace scene
+  } // namespace app
+} // namespace loka
+namespace
+{
   typedef reservation::Nodes<CardNode, 1, reservation::Nodes<StackNode, 1,
       reservation::Nodes<TextNode, 1, reservation::Nodes<ButtonNode, 1,
       reservation::Nodes<EditTextNode, 1> > > > > CardNodes;
@@ -1475,8 +1494,16 @@ namespace
     insideBinding = true;
     updateCard(9, "nested one");
     updateCard(10, "nested two");
+    updateCard(n, "nested current");
     invalidateAfterCompose = true;
     insideBinding = false;
+  }
+  int repeatTarget, repeatEdits;
+  void editUntilDelivered(int n)
+  {
+    ++rowVisits;
+    if (n == 9 && !record->cards[17]->props.label.equals(String("start")))
+      updateCard(repeatTarget, ++repeatEdits % 2 ? "odd" : "even");
   }
   void startCatchUp(int n)
   {
@@ -1484,7 +1511,7 @@ namespace
       return;
     record->onAttach = 0;
     updateCard(17, "start");
-    record->onBind = nestedEdit;
+    record->onBind = repeatTarget < 0 ? nestedEdit : editUntilDelivered;
   }
 } // namespace
 void testLazyViewNestedDelivery()
@@ -1494,24 +1521,79 @@ void testLazyViewNestedDelivery()
   {
     Fixture f;
     f.r.observeProjection = true;
+    repeatTarget = -1;
     bindingTrigger = triggers[i];
     reentrantBindings = rowVisits = 0;
     f.r.onAttach = startCatchUp;
     select(f, 200);
     f.scene.flushInvalidation();
     LOKA_VERIFY(reentrantBindings == 0);
-    const int partial = triggers[i] - 9 + 1;
     LOKA_VERIFY(!invalidateAfterCompose);
-    LOKA_VERIFY(rowVisits == partial);
+    LOKA_VERIFY(rowVisits == 10);
     LOKA_VERIFY(f.scene.hasPendingInvalidation());
     f.scene.flushInvalidation();
-    LOKA_VERIFY(rowVisits == partial + 10);
+    LOKA_VERIFY(rowVisits == 13);
+    for (int n = 9; n <= 18; ++n)
+      LOKA_VERIFY(f.r.bindings[n] == (n == 9 || n == 10 || n == triggers[i] ? 3 : 2));
+    verifyDelivery(f, triggers[i], "nested current");
     verifyDelivery(f, 9, "nested one");
     verifyDelivery(f, 10, "nested two");
     f.flex()->markViewDirty(NODE_DIRTY_LAYOUT);
     f.drain();
-    LOKA_VERIFY(rowVisits == partial + 10 && f.r.constructions[9] == 1);
+    LOKA_VERIFY(rowVisits == 13 && f.r.constructions[9] == 1);
   }
+}
+
+namespace
+{
+  void editWithRefusal(int)
+  {
+    record->onAttach = 0;
+    LOKA_VERIFY(record->list->update(record->list->at(10).id, CardProps(String("refused"), -1)) == EDIT_OK);
+    updateCard(17, "accepted");
+  }
+  void incompatibleDelivery()
+  {
+    Fixture f;
+    f.r.observeProjection = true;
+    f.r.onAttach = editWithRefusal;
+    f.page(200);
+    LOKA_VERIFY(f.r.cards[10]->props.label.equals(String("old")));
+    verifyDelivery(f, 17, "accepted");
+    updateCard(10, "recovered");
+    f.drain();
+    verifyDelivery(f, 10, "recovered");
+    LOKA_VERIFY(!f.scene.hasPendingInvalidation());
+  }
+  void verifyForwardProgress(int target)
+  {
+    Fixture f;
+    f.r.observeProjection = true;
+    repeatTarget = target;
+    repeatEdits = rowVisits = 0;
+    f.r.onAttach = startCatchUp;
+    select(f, 200);
+    for (int i = 0; i < 4; ++i)
+      f.scene.flushInvalidation();
+    verifyDelivery(f, 17, "start");
+    if (target == 14)
+      verifyDelivery(f, 14, "odd");
+    LOKA_VERIFY(repeatEdits == 1 && rowVisits == 10);
+    LOKA_VERIFY(!f.scene.hasPendingInvalidation());
+  }
+} // namespace
+
+void testLazyViewIncompatibleDelivery()
+{
+  expectRefusal(incompatibleDelivery, "LazyView rows must accept their declared component Props");
+}
+void testLazyViewNestedOffWindowEdit()
+{
+  verifyForwardProgress(0);
+}
+void testLazyViewNestedUnreadEdit()
+{
+  verifyForwardProgress(14);
 }
 
 namespace
