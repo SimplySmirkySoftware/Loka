@@ -955,37 +955,45 @@ void testWin32ImageViewIntrinsicCollapseRestoresGround()
 {
   using namespace loka::app;
   using namespace loka::app::scene;
+  using namespace PropsReconciliationSupport;
+  typedef loka::dsl::testing::SceneTestAccess SceneAccess;
   typedef loka::core::resource::Image Image;
   TransparentPaintWindow host;
   HWND root = host.window.hwnd();
   Win32ScenePlatformController controller(root, loka::win32::Win32DisplayScale(96, RailMetrics()));
-  loka::core::PushStateTracker tracker;
+  RegisterWin32BuiltInSupport(controller);
   loka::core::MutableState<Image> image(blackTestImage(root));
+  loka::core::PushStateTracker tracker;
   tracker.addState(&image);
-  ImageViewProps props;
-  props.image(&image).attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
-  ImageViewNode node(props);
-  Win32ImageViewContext context(&controller, root, 0, 0, 32, 16, &node);
-  LOKA_VERIFY(context.hwnd());
+  Column column;
+  column << ImageView().image(&image).attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
+  Scene scene((Boundary<Tree<Column> >(Props<Column>(&column))));
+  LOKA_VERIFY(scene.mount(&controller));
+  SceneAccess::updateAttached(scene, true);
+  settle(scene);
+  LOKA_VERIFY(RedrawAccess::lastOnChangeRequiredLayout(controller));
   ShowWindow(root, SW_SHOWNOACTIVATE);
-  LayoutState state;
-  state.width = 200;
-  state.height = 90;
-  LOKA_VERIFY(context.layout(&controller, state) == 16);
-  LOKA_VERIFY(state.width == 32 && state.height == 16);
   flushTransparentPaint(controller, root);
-  LOKA_VERIFY(windowPixel(context.hwnd(), 16, 8) == RGB(0, 0, 0));
+
+  HWND child = FindWindowExW(root, NULL, L"LOKA_IMAGE_VIEW", NULL);
+  LOKA_VERIFY(child != NULL);
+  RECT frame;
+  LOKA_VERIFY(GetWindowRect(child, &frame));
+  LOKA_VERIFY(frame.right - frame.left == 32 && frame.bottom - frame.top == 16);
+  POINT sample = {frame.left + 16, frame.top + 8};
+  LOKA_VERIFY(ScreenToClient(root, &sample));
+  LOKA_VERIFY(windowPixel(child, 16, 8) == RGB(0, 0, 0));
+  RedrawAccess::resetRedrawStats(controller);
   {
     loka::core::StateTrackerGuard guard(&tracker);
     image.set(Image::Empty());
   }
-  state.width = 200;
-  state.height = 90;
-  LOKA_VERIFY(context.layout(&controller, state) == 0);
-  LOKA_VERIFY(state.width == 0 && state.height == 0);
+  settle(scene);
   flushTransparentPaint(controller, root);
-  LOKA_VERIFY(windowPixel(root, 16, 8) == GetSysColor(COLOR_BTNFACE));
-  context.onFactChanged(NODE_FACT_ATTACHED, NODE_FACT_RETIRED);
+  LOKA_VERIFY(GetWindowRect(child, &frame));
+  LOKA_VERIFY(frame.right == frame.left && frame.bottom == frame.top);
+  LOKA_VERIFY(windowPixel(root, sample.x, sample.y) == GetSysColor(COLOR_BTNFACE));
+  SceneAccess::unmount(scene);
   controller.drainNativeRetirements();
 }
 
