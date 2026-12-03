@@ -158,6 +158,19 @@ test('ineligible saved documents never read a catalog or replay on grant', t => 
   assert.equal(f.catalogReads.length, reads); assert.equal(f.statuses.length, reports);
 });
 
+test('save skips a nested workspace folder and builds its first-folder sibling', async t => {
+  const f = fixture(t);
+  const nested = join(f.root, 'nested');
+  f.folders([f.folder, {uri: f.api.Uri.file(nested), name: 'nested', index: 1}]);
+  f.command('open');
+  const reads = f.catalogReads.length;
+  f.save(join(nested, 'input.cpp')); f.advance();
+  assert.deepEqual({tasks: f.tasks.length, reads: f.catalogReads.length - reads}, {tasks: 0, reads: 0});
+  f.save(join(f.root, 'nested-sibling', 'input.cpp')); f.advance();
+  assert.deepEqual(f.tasksSeen(), [saveA]);
+  await f.finish();
+});
+
 test('all eligible source names trigger builds and a manual BUILD covers its window', async t => {
   const f = fixture(t); f.command('open');
   const expected: ReturnType<typeof f.tasksSeen> = [];

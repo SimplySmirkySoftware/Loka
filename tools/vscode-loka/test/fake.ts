@@ -4,7 +4,7 @@ import type * as vscode from 'vscode';
 import {mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join, sep} from 'node:path';
 
 /** Refuse unmodelled API reads and writes, including accidental native calls. */
 export function strict<T extends object>(value: T): T {
@@ -71,6 +71,16 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
     __esModule: false, // CommonJS __importStar probes this marker before copying exports.
     Disposable, TaskRevealKind: strict({Never: 3}), Uri: strict({file: uri}), ViewColumn: strict({Beside: 2}), StatusBarAlignment: strict({Left: 1}),
     workspace: strict({get isTrusted() { return trusted; }, workspaceFolders: [folder],
+      getWorkspaceFolder(document: ReturnType<typeof uri>): typeof folder | undefined {
+        let owner: typeof folder | undefined;
+        for (const candidate of this.workspaceFolders) {
+          const path = candidate.uri.fsPath;
+          if (document.scheme === candidate.uri.scheme &&
+              (document.fsPath === path || document.fsPath.startsWith(join(path, sep))) &&
+              (!owner || path.length > owner.uri.fsPath.length)) owner = candidate;
+        }
+        return owner;
+      },
       /** Cost: activation once; install one fixture-owned document listener. */
       onDidSaveTextDocument(callback: NonNullable<typeof saveListener>) {
         saveListener = callback;

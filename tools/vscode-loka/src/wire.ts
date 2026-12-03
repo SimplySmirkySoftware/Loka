@@ -119,11 +119,12 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   /** Cost: listener once per document, Build once per admission check; wiring's own slot and settings, no rows. */
   const saveScope = (uri?: vscode.Uri): SaveScope | undefined => {
     const workspace = folder()?.uri;
-    if (!current || !admitted() || workspace?.scheme !== 'file' ||
-        !api.workspace.getConfiguration('loka.preview', workspace).get<boolean>('buildOnSave')) return;
+    if (!current || !admitted() || workspace?.scheme !== 'file') return;
+    if (uri && (uri.scheme !== 'file' || api.workspace.getWorkspaceFolder(uri)?.uri.toString() !== workspace.toString())) return;
+    if (!api.workspace.getConfiguration('loka.preview', workspace).get<boolean>('buildOnSave')) return;
     const directory = buildDirectory(workspace);
     if (uri) {
-      if (uri.scheme !== 'file' || !inside(relative(workspace.fsPath, uri.fsPath))) return;
+      if (!inside(relative(workspace.fsPath, uri.fsPath))) return;
       const fromBuild = relative(directory, uri.fsPath);
       if (!fromBuild || inside(fromBuild)) return;
       const name = basename(uri.fsPath);
