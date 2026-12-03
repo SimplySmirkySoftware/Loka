@@ -1302,13 +1302,15 @@ namespace
 {
   void updateCard(int index, const char *label)
   {
-    LOKA_VERIFY(record->list->update(record->list->at(index).id, CardProps(String(label), index)) == EDIT_OK);
+    LOKA_VERIFY(record->list->update(record->list->at(static_cast<unsigned short>(index)).id,
+                                     CardProps(String(label), static_cast<short>(index)))
+                == EDIT_OK);
   }
 
   void verifyDelivery(Fixture &f, int i, const char *value)
   {
     const String expected(value);
-    LOKA_VERIFY(f.flex()->props.list->at(i).value.label.equals(expected));
+    LOKA_VERIFY(f.flex()->props.list->at(static_cast<unsigned short>(i)).value.label.equals(expected));
     LOKA_VERIFY(f.r.cards[i] && f.r.cards[i]->props.label.equals(expected));
     LOKA_VERIFY(text(f.r.cards[i])->props.text_->get().equals(expected));
     LOKA_VERIFY(f.r.projected[i].equals(expected));
@@ -1532,7 +1534,8 @@ void testLazyViewBuildsFromCapturedRows()
           Node *canvasNode = canvas(f.flex());
           Node *item = canvasNode->asNestable()->childrenHead();
           for (unsigned i = 9; i < 19; ++i, item = item->nextInComposition)
-            LOKA_VERIFY(static_cast<CardNode *>(item)->props.number == f.list.at(i).value.number);
+            LOKA_VERIFY(static_cast<CardNode *>(item)->props.number
+                        == f.list.at(static_cast<unsigned short>(i)).value.number);
         }
         LOKA_VERIFY(!f.scene.hasPendingInvalidation());
       }
@@ -1723,7 +1726,8 @@ void testLazyViewStaleColdCaptureWakes()
     refuseColdCapture = false;
     LOKA_VERIFY(f.second.attach(&f.tracker, 32) == ATTACH_OK);
     for (int i = 0; i < 20; ++i)
-      LOKA_VERIFY(f.second.insert(i, CardProps(String("other"), i)) == EDIT_OK);
+      LOKA_VERIFY(f.second.insert(static_cast<unsigned short>(i), CardProps(String("other"), static_cast<short>(i)))
+                  == EDIT_OK);
     LOKA_VERIFY(f.second.move(f.second.at(19).id, 18) == EDIT_OK);
     staleCaptureSource = &f.second; // Same bounds, a different structure revision.
     invalidateAfterCompose = laterInvalidation != 0;
