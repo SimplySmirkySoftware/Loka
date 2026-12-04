@@ -4,7 +4,7 @@
 #include <climits>
 #include <cstddef>
 #include "app/nodes/nestable/RowColumn.hpp"
-#include "core/Frame.hpp"
+#include "app/layout/LazyGeometry.hpp"
 
 namespace loka
 {
@@ -12,27 +12,6 @@ namespace loka
   {
     namespace layout
     {
-      /** A completed half-open interval in declaration order. */
-      struct LazyWindow
-      {
-        unsigned first;
-        unsigned count;
-      };
-
-      enum LazyExtentStatus
-      {
-        LAZY_EXTENT_READY,
-        LAZY_EXTENT_INVALID_INPUT,
-        LAZY_EXTENT_INT_RANGE_REFUSED
-      };
-
-      /** Extent and refusal travel together; an empty list has a valid 0x0 extent. */
-      struct LazyExtent
-      {
-        LazyExtentStatus status;
-        loka::core::Frame frame;
-      };
-
       /** Pointer-free placement policy snapshot, copied by value with props.
           itemCount bounds selection; extent(count) is pure and never changes it.
           FixedGrid selects whole main-axis rows with half-open viewport edges.

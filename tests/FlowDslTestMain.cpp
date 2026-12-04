@@ -77,6 +77,7 @@
 #include "LazyScopeTests.hpp"
 #include "LazyViewTests.hpp"
 #include "LazyLayoutTests.hpp"
+#include "LazySpansTests.hpp"
 #include "PropsReconciliationTests.hpp"
 #include "PaintContractTests.hpp"
 #include "PaintBaselineTests.hpp"
