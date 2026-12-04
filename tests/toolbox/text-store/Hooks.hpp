@@ -13,13 +13,32 @@ namespace loka
         NONE,
         PARKING,
         OBJECT,
-        DATA,
+        FOLDER,
+        SPEC,
+        LOCKED,
+        OCCUPIED,
+        OPEN_FORK,
+        WRITE_FULL,
+        SHORT_ODD,
+        SHORT_EVEN,
+        CLOSE_FORK,
+        FILE_OBJECT,
+        SIZE_ODD,
+        SIZE_EVEN,
+        CONTENT,
+        READ_BACK,
+        BUSY_ONCE,
+        BUSY_ALWAYS,
+        SENTINEL,
         ATTACH,
         CAPACITY,
         CHUNK,
         TWO_UNIT_WINDOW
       };
       extern Failure failure;
+      extern unsigned createdObjects;
+      void beginBirth();
+      void checkBirthFiles(loka::app::scene::TextStoreBirth result);
       extern unsigned deletedObjects, disposedWorlds;
       extern ToolboxUnicodeEditorLedger *exitEditors;
       void bucketDrain();

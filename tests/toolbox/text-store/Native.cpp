@@ -6,6 +6,10 @@
 #include "app/text/TextStoreSource.hpp"
 #include <MacMemory.h>
 #include <climits>
+#include <cstring>
+#ifndef LOKA_TOOLBOX_MULTIVERSAL_INTERFACES
+#include <Folders.h>
+#endif
 #include <cstdio>
 using namespace loka::toolbox::testing;
 namespace loka
@@ -15,6 +19,7 @@ namespace loka
     namespace testing
     {
       Failure failure = NONE;
+      unsigned createdObjects = 0;
       unsigned deletedObjects = 0, disposedWorlds = 0;
       ToolboxUnicodeEditorLedger *exitEditors = 0;
       void bucketDrain()
@@ -51,15 +56,228 @@ namespace
 #define NewGWorld(a, b, c, d, e, f) (failure == PARKING ? static_cast<OSStatus>(paramErr) : NewGWorld(a, b, c, d, e, f))
 #define DisposeGWorld disposeWorld
 #include "text/ToolboxTextParking.cpp"
-#define TXNNewObject(a, b, c, d, e, f, g, h, i, j)                                                                     \
-  (failure == OBJECT ? static_cast<OSStatus>(memFullErr) : TXNNewObject(a, b, c, d, e, f, g, h, i, j))
-#define TXNSetData(a, b, c, d, e, f)                                                                                   \
-  (failure == DATA ? static_cast<OSStatus>(memFullErr) : TXNSetData(a, b, c, d, e, f))
+namespace
+{
+  enum Phase
+  {
+    START,
+    CLOSED,
+    IMPORTED,
+    REMOVED,
+    CONTROLLED
+  };
+  Phase phase;
+  unsigned candidates, deletes, diagnostics;
+  bool closeFailed;
+  unsigned disposedAtImport;
+  int noteDiagnostic(const char *message, std::FILE *stream)
+  {
+    ++diagnostics;
+    return std::fputs(message, stream);
+  }
+  short realVolume;
+  SInt32 realDirectory;
+  FSSpec owned, sentinel;
+  bool created, hasSentinel;
+  const short volumeToken = 12345;
+  OSErr folder(short volume, OSType kind, Boolean create, short *out, SInt32 *dir)
+  {
+    record("system Temporary Items requested", volume == -32768 && kind == kTemporaryFolderType && create);
+    if (failure == FOLDER)
+      return paramErr;
+    OSErr err = FindFolder(volume, kind, create, &realVolume, &realDirectory);
+    *out = volumeToken;
+    *dir = realDirectory;
+    return err;
+  }
+  OSErr makeSpec(short volume, SInt32 dir, ConstStringPtr name, FSSpec *spec)
+  {
+    record("uses located volume and directory", volume == volumeToken && dir == realDirectory);
+    if (volume != volumeToken || dir != realDirectory || failure == SPEC)
+      return paramErr;
+    return FSMakeFSSpec(realVolume, dir, name, spec);
+  }
+  OSErr createFile(FSSpec *spec, OSType creator, OSType type, ScriptCode script)
+  {
+    ++candidates;
+    record("candidates tried in order", spec->name[0] == 15 && spec->name[15] == '0' + candidates);
+    if (failure == OCCUPIED)
+      return dupFNErr;
+    if (failure == LOCKED)
+      return vLckdErr;
+    if (failure == SENTINEL && candidates == 1)
+    {
+      // Seed only a free name. An unrelated file is never a test fixture.
+      if (FSpCreate(spec, creator, type, script) == noErr)
+      {
+        sentinel = *spec;
+        hasSentinel = true;
+        short fork;
+        SInt32 count = 4;
+        bool opened = FSpOpenDF(spec, fsWrPerm, &fork) == noErr;
+        record("sentinel written", opened && FSWrite(fork, &count, "keep") == noErr && count == 4);
+        if (opened)
+          record("sentinel closed", FSClose(fork) == noErr);
+      }
+    }
+    OSErr err = FSpCreate(spec, creator, type, script);
+    if (err == noErr)
+    {
+      owned = *spec;
+      created = true;
+    }
+    return err;
+  }
+  OSErr writeFork(short fork, SInt32 *count, const void *bytes)
+  {
+    if (failure == WRITE_FULL)
+      return dskFulErr;
+    if (failure == SHORT_ODD || failure == SHORT_EVEN)
+    {
+      // Report a short transfer after a full physical write, so import cannot mask the count check.
+      OSErr err = FSWrite(fork, count, bytes);
+      *count -= failure == SHORT_ODD ? 1 : 2;
+      return err;
+    }
+    return FSWrite(fork, count, bytes);
+  }
+  OSErr closeFork(short fork)
+  {
+    if (failure == CLOSE_FORK && !closeFailed)
+    {
+      closeFailed = true;
+      return paramErr;
+    }
+    phase = CLOSED;
+    return FSClose(fork);
+  }
+  OSStatus newObject(const FSSpec *spec,
+                     WindowRef window,
+                     Rect *rect,
+                     TXNFrameOptions options,
+                     TXNFrameType type,
+                     TXNFileType fileType,
+                     TXNPermanentTextEncodingType encoding,
+                     TXNObject *object,
+                     TXNFrameID *frame,
+                     TXNObjectRefcon ref)
+  {
+    if (spec)
+      record("failed close prevents import", failure != CLOSE_FORK);
+    disposedAtImport = deletedObjects;
+    if (spec)
+      record("fork closed before Unicode import", phase == CLOSED && fileType == kTXNUnicodeTextFile);
+    if (failure == OBJECT || (failure == FILE_OBJECT && spec))
+      return memFullErr;
+    OSStatus err = TXNNewObject(spec, window, rect, options, type, fileType, encoding, object, frame, ref);
+    if (*object)
+      ++createdObjects;
+    if (spec)
+      phase = IMPORTED;
+    return err;
+  }
+  OSErr removeFile(FSSpec *spec)
+  {
+    ++deletes;
+    if ((failure == BUSY_ONCE || failure == BUSY_ALWAYS) && deletes == 2)
+      record("candidate disposed before retry", deletedObjects == disposedAtImport + 1);
+    if (hasSentinel && spec->vRefNum == sentinel.vRefNum && spec->parID == sentinel.parID
+        && spec->name[0] == sentinel.name[0] && !std::memcmp(spec->name, sentinel.name, sentinel.name[0] + 1))
+      return FSpDelete(spec); // Only the fixture-owned sentinel may be harmed by the collision mutant.
+    // Guard real foreign files even in a deliberately destructive mutant.
+    if (!created || spec->vRefNum != owned.vRefNum || spec->parID != owned.parID || spec->name[0] != owned.name[0]
+        || std::memcmp(spec->name, owned.name, owned.name[0] + 1))
+    {
+      record("never deletes occupied candidate", false);
+      return permErr;
+    }
+    if (failure == BUSY_ALWAYS || (failure == BUSY_ONCE && deletes == 1))
+      return fBsyErr;
+    OSErr err = FSpDelete(spec);
+    phase = REMOVED;
+    return err;
+  }
+  OSStatus controls(TXNObject object, Boolean clear, ItemCount count, TXNControlTag *tag, TXNControlData *data)
+  {
+    record("delete before bottom-line controls", phase == START || phase == REMOVED);
+    phase = CONTROLLED;
+    return TXNSetTXNObjectControls(object, clear, count, tag, data);
+  }
+  OSStatus getData(TXNObject object, TXNOffset begin, TXNOffset end, Handle *out)
+  {
+    if (failure == CHUNK || (failure == READ_BACK && phase == REMOVED)
+        || (failure == TWO_UNIT_WINDOW && end - begin > 2))
+      return memFullErr;
+    OSStatus err = TXNGetData(object, begin, end, out);
+    if (failure == CONTENT && phase == REMOVED && !err && *out && GetHandleSize(*out))
+      (**out)[0] ^= 1;
+    return err;
+  }
+  ByteCount dataSize(TXNObject object)
+  {
+    ByteCount bytes = TXNDataSize(object);
+    return bytes + (phase == REMOVED ? (failure == SIZE_ODD ? 1 : failure == SIZE_EVEN ? 2 : 0) : 0);
+  }
+} // namespace
+
+void loka::toolbox::testing::beginBirth()
+{
+  candidates = deletes = diagnostics = 0;
+  closeFailed = false;
+  created = hasSentinel = false;
+  phase = START;
+}
+void loka::toolbox::testing::checkBirthFiles(loka::app::scene::TextStoreBirth result)
+{
+  record("one anonymous diagnostic for persistent residue", diagnostics == (failure == BUSY_ALWAYS ? 1u : 0u));
+  if (result == loka::app::scene::TEXT_STORE_REFUSED_NOT_REPRESENTABLE
+      || result == loka::app::scene::TEXT_STORE_REFUSED_CAPACITY)
+    record("input refused before disk staging", !candidates);
+  if (failure == OCCUPIED)
+    record("eight occupied candidates", candidates == 8 && !deletes);
+  if (failure == BUSY_ONCE || failure == BUSY_ALWAYS)
+    record("busy delete attempted twice", deletes == 2);
+  if (created)
+  {
+    FSSpec check;
+    OSErr err = FSMakeFSSpec(owned.vRefNum, owned.parID, owned.name, &check);
+    record("owned candidate residue matches diagnosed failure",
+           (failure == BUSY_ALWAYS ? err == noErr : err == fnfErr));
+    if (err == noErr)
+      record("remove test residue", FSpDelete(&owned) == noErr);
+  }
+  if (failure == SENTINEL)
+  {
+    short fork;
+    const bool opened = hasSentinel && FSpOpenDF(&sentinel, fsRdPerm, &fork) == noErr;
+    char contents[4];
+    SInt32 count = sizeof contents, size = 0;
+    record("occupied first candidate survives with original bytes",
+           opened && GetEOF(fork, &size) == noErr && size == count && FSRead(fork, &count, contents) == noErr
+               && count == 4 && !std::memcmp(contents, "keep", 4));
+    if (opened)
+      FSClose(fork);
+    if (hasSentinel)
+      FSpDelete(&sentinel);
+  }
+}
+
+#define fputs noteDiagnostic
+#define FindFolder folder
+#define FSMakeFSSpec makeSpec
+#define FSpCreate createFile
+#define FSpOpenDF(a, b, c) (failure == OPEN_FORK ? static_cast<OSErr>(paramErr) : FSpOpenDF(a, b, c))
+#define FSWrite writeFork
+#define FSClose(f) ::closeFork(f)
+#define FSpDelete removeFile
+#define TXNNewObject newObject
+#define TXNSetData(a, b, c, d, e, f) (record("zero birth data installs", false), TXNSetData(a, b, c, d, e, f))
+#define TXNSetTXNObjectControls controls
 #define TXNAttachObjectToWindow(a, b, c)                                                                               \
-  (failure == ATTACH ? static_cast<OSStatus>(paramErr) : TXNAttachObjectToWindow(a, b, c))
-#define TXNGetData(a, b, c, d)                                                                                         \
-  ((failure == CHUNK || (failure == TWO_UNIT_WINDOW && (c) - (b) > 2)) ? static_cast<OSStatus>(memFullErr)             \
-                                                                       : TXNGetData(a, b, c, d))
+  (record("bottom-line before attach", phase == CONTROLLED),                                                           \
+   failure == ATTACH ? static_cast<OSStatus>(paramErr) : TXNAttachObjectToWindow(a, b, c))
+#define TXNDataSize dataSize
+#define TXNGetData getData
 #define TXNDeleteObject deleteObject
 #undef LONG_MAX
 #define LONG_MAX (failure == CAPACITY ? 4UL : nativeByteLimit)

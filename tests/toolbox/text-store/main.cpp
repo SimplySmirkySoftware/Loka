@@ -48,6 +48,7 @@ namespace
     LOKA_VERIFY(TextReplacement::FromUtf8(blob, placement, value) == TEXT_DOCUMENT_OK);
     return value;
   }
+  bool timeBirth, checkOldMark;
   class Controller : public ToolboxScenePlatformController
   {
   public:
@@ -63,7 +64,29 @@ namespace
     virtual TextStoreBirth
     createTextStore(TextStoreSource &source, TextStoreRow *old, TextStoreRow *&out, TextStoreReading &reading)
     {
+      beginBirth();
+      if (checkOldMark && old)
+      {
+        // The kernel has read the old row before entering create. Exercise its
+        // change latch at the rail door, then consume it before the kernel reread.
+        unsigned long n = TXNGetChangeCount(TextStoreAccess::object(*old));
+        TextStoreAccess::entry(*old, n + 1);
+        TextStoreAccess::entry(*old, n);
+      }
+      const unsigned long start = TickCount();
       const TextStoreBirth result = ToolboxScenePlatformController::createTextStore(source, old, out, reading);
+      if (timeBirth)
+        std::fprintf(transcript,
+                     "INFO 32769-unit whole birth %s ticks=%lu\r",
+                     result == TEXT_STORE_BORN ? "success" : "refused",
+                     static_cast<unsigned long>(TickCount()) - start);
+      checkBirthFiles(result);
+      if (checkOldMark && old)
+      {
+        TextStoreReading preserved;
+        record("old change mark survives refused birth",
+               this->peekTextStore(*old) && this->readTextStore(*old, preserved) && preserved.changed());
+      }
       if (result == TEXT_STORE_BORN)
       {
         this->birthReading = reading;
@@ -149,6 +172,145 @@ namespace
     record(label,
            result == expected && cursor == next && written == std::strlen(bytes) && !std::memcmp(out, bytes, written));
   }
+  bool nativeBody(TXNObject object, const UInt16 *units, unsigned long count)
+  {
+    Handle data = 0;
+    const bool ok = TXNGetData(object, 0, kTXNEndOffset, &data) == noErr && TXNDataSize(object) == 2 * count
+                    && (data ? GetHandleSize(data) == static_cast<long>(2 * count) : count == 0)
+                    && (!count || !std::memcmp(*data, units, 2 * count));
+    if (data)
+      DisposeHandle(data);
+    return ok;
+  }
+
+  void checkOpening(Controller &controller,
+                    ToolboxWindow &window,
+                    const UInt16 *units,
+                    unsigned long count,
+                    const char *utf8,
+                    unsigned long caret)
+  {
+    TextStoreRow &row = *controller.fresh;
+    TXNObject object = TextStoreAccess::object(row);
+    TXNActionKey action;
+    record("MLTE attached to offscreen port", TXNIsObjectAttachedToWindow(object));
+    record("opening undo and redo empty", !TXNCanUndo(object, &action) && !TXNCanRedo(object, &action));
+    TextChangedRange range;
+    TextStoreReading reading;
+    record("opening full range", controller.birthReading.queryRange(range) && range == TextChangedRange(0, 0, count));
+    record("opening caret and mark",
+           controller.readTextStore(row, reading) && !reading.changed() && !reading.marked() && reading.caret() == caret
+               && reading.anchor() == caret);
+    record("opening native units", nativeBody(object, units, count));
+    unsigned long cursor = 0, compared = 0, written = 0;
+    const unsigned long length = std::strlen(utf8);
+    char bytes[512];
+    TextChunkResult result;
+    while ((result = controller.readTextChunk(row, cursor, kTextNativeEnd, bytes, sizeof bytes, written))
+           == TEXT_CHUNK_PROGRESS)
+    {
+      if (!written || written > length - compared || std::memcmp(bytes, utf8 + compared, written))
+        break;
+      compared += written;
+    }
+    record("opening normalized UTF-8", result == TEXT_CHUNK_END && compared == length && cursor == count);
+    // P43J used a focused visible window for real key delivery after checking the parked object.
+    LOKA_VERIFY(TXNAttachObjectToWindow(object, reinterpret_cast<GWorldPtr>(window.window()), true) == noErr);
+    SetPort(window.window());
+    TXNFocus(object, true);
+    EventRecord key = {};
+    key.what = keyDown;
+    key.message = (7 << 8) | 'x';
+    key.when = TickCount();
+    GetMouse(&key.where);
+    LocalToGlobal(&key.where);
+    TXNKeyDown(object, &key);
+    Handle typed = 0;
+    bool landed = TXNDataSize(object) == 2 * (count + 1) && TXNCanUndo(object, &action)
+                  && TXNGetData(object, caret, caret + 1, &typed) == noErr && typed && GetHandleSize(typed) == 2;
+    if (landed)
+    {
+      UInt16 unit = *reinterpret_cast<const UInt16 *>(*typed);
+      landed = unit == 'x' || unit == 0xff58; // The probe's Japanese input produced full-width x.
+    }
+    record("typed key landed at opening caret", landed);
+    if (typed)
+      DisposeHandle(typed);
+    TXNUndo(object);
+    TXNUndo(object);
+    record("two undos preserve opening units", nativeBody(object, units, count));
+    TXNFocus(object, false);
+  }
+
+  void countFact(void *count)
+  {
+    ++*static_cast<unsigned *>(count);
+  }
+
+  void failureMatrix(Controller &controller,
+                     WindowAdmissionTestApp &app,
+                     TextDocument &document,
+                     const TextReplacement &large)
+  {
+    const TextReplacement original = replacement("old", 3);
+    LOKA_VERIFY(document.replace(original) == POST_ACCEPTED);
+    app.reconcileAtCompletion();
+    app.admitAndApplyWindows();
+    TextStoreRow *old = controller.fresh;
+    TXNObject object = TextStoreAccess::object(*old);
+    UInt16 opening[] = {'o', 'l', 'd'}, edited[] = {'o', 'l', 'd', '!'};
+    const TextReplacement small = replacement("new", 3);
+    struct Case
+    {
+      Failure failure;
+      TextReplaceResult reason;
+    };
+    const TextReplacement nul = replacement("a\0b", 3);
+    const Case cases[] = {{NONE, TEXT_REPLACE_NOT_REPRESENTABLE}, {OBJECT, TEXT_REPLACE_ALLOCATION},
+                          {FOLDER, TEXT_REPLACE_UNAVAILABLE},     {SPEC, TEXT_REPLACE_UNAVAILABLE},
+                          {LOCKED, TEXT_REPLACE_UNAVAILABLE},     {OCCUPIED, TEXT_REPLACE_UNAVAILABLE},
+                          {OPEN_FORK, TEXT_REPLACE_UNAVAILABLE},  {WRITE_FULL, TEXT_REPLACE_ALLOCATION},
+                          {SHORT_ODD, TEXT_REPLACE_ALLOCATION},   {SHORT_EVEN, TEXT_REPLACE_ALLOCATION},
+                          {CLOSE_FORK, TEXT_REPLACE_UNAVAILABLE}, {FILE_OBJECT, TEXT_REPLACE_ALLOCATION},
+                          {SIZE_ODD, TEXT_REPLACE_UNAVAILABLE},   {SIZE_EVEN, TEXT_REPLACE_UNAVAILABLE},
+                          {CONTENT, TEXT_REPLACE_UNAVAILABLE},    {READ_BACK, TEXT_REPLACE_ALLOCATION},
+                          {BUSY_ONCE, TEXT_REPLACE_UNAVAILABLE},  {BUSY_ALWAYS, TEXT_REPLACE_UNAVAILABLE},
+                          {ATTACH, TEXT_REPLACE_UNAVAILABLE},     {CAPACITY, TEXT_REPLACE_CAPACITY}};
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i)
+    {
+      LOKA_VERIFY(TXNSetData(object, kTXNUnicodeTextData, edited + 3, 2, 3, 3) == noErr);
+      LOKA_VERIFY(TXNSetSelection(object, 1, 3) == noErr);
+      app.reconcileAtCompletion();
+      app.reconcileAtCompletion();
+      unsigned writes = 0;
+      document.fact()->bind(&countFact, &writes, false);
+      failure = cases[i].failure;
+      std::fprintf(transcript, "INFO refusal case=%d\r", int(failure));
+      const unsigned created = createdObjects, disposed = deletedObjects;
+      timeBirth = failure == CONTENT;
+      LOKA_VERIFY(document.replace(failure == NONE ? nul : timeBirth ? large : small) == POST_ACCEPTED);
+      checkOldMark = true;
+      app.reconcileAtCompletion();
+      checkOldMark = timeBirth = false;
+      document.fact()->unbind(&countFact, &writes);
+      const Reply<TextReplacement> &reply = document.replaceReply()->get();
+      record("refused replacement reason",
+             reply.kind() == Reply<TextReplacement>::REFUSED && reply.reason() == cases[i].reason);
+      record("no publication or candidate leak",
+             !writes && controller.fresh == old && createdObjects - created == deletedObjects - disposed
+                 && !controller.hasRetiredTextStores());
+      failure = NONE;
+      TXNOffset start, end;
+      TXNGetSelection(object, &start, &end);
+      TXNActionKey action;
+      record("old selection body and undo retained",
+             start == 1 && end == 3 && nativeBody(object, edited, 4) && TXNCanUndo(object, &action));
+      TXNUndo(object);
+      record("old undo removes seeded edit", nativeBody(object, opening, 3));
+      if (controller.fresh != old)
+        return;
+    }
+  }
   void exercise(ToolboxWindow &native, ToolboxPlatformContext &platform)
   {
     Controller controller(&native);
@@ -163,16 +325,19 @@ namespace
     record("kernel initial empty birth", old && document && document->fact()->get().state() == TEXT_DOCUMENT_READY);
     if (!old || !document)
       return;
+    checkOpening(controller, native, 0, 0, "", 0);
     const char body[] = "a\r\n\xe6\x97\xa5\xf0\x9f\x98\x80";
     const TextReplacement value = replacement(body, sizeof(body) - 1);
     loka::app::testing::checkTextStoreConformance(controller, app, *document, *old, value, 5, 5);
+    const UInt16 expected[] = {'a', 13, 0x65e5, 0xd83d, 0xde00};
+    checkOpening(controller, native, expected, 5, "a\n\xe6\x97\xa5\xf0\x9f\x98\x80", 5);
     TextStoreRow &row = *controller.fresh;
     record("one retired row awaits admission", controller.hasRetiredTextStores() && app.hasPendingWindowAdmission());
     unsigned deleted = deletedObjects;
     app.admitAndApplyWindows();
     record("admission drains one object", deletedObjects == deleted + 1 && !controller.hasRetiredTextStores());
     TXNObject object = TextStoreAccess::object(row);
-    record("MLTE attached to offscreen port", TXNIsObjectAttachedToWindow(object));
+    app.reconcileAtCompletion(); // Publish the typing/undo observation before issuing a versioned caret request.
     TextPosition position;
     LOKA_VERIFY(document->queryPositionAtUtf8(1, position));
     document->post(position);
@@ -224,17 +389,49 @@ namespace
     record("placement offset 3 yields caret and anchor 2",
            controller.birthReading.caret() == 2 && controller.birthReading.anchor() == 2);
     object = TextStoreAccess::object(*controller.fresh);
-    const bool hadBody = TXNDataSize(object) == 5 * sizeof(UInt16);
-    TXNUndo(object);
-    Handle afterUndo = 0;
-    const OSStatus status = TXNGetData(object, 0, kTXNEndOffset, &afterUndo);
-    record("first undo after replacement empties body",
-           hadBody && status == noErr && (!afterUndo || GetHandleSize(afterUndo) == 0));
-    if (afterUndo)
-      DisposeHandle(afterUndo);
+    checkOpening(controller, native, expected, 5, "a\n\xe6\x97\xa5\xf0\x9f\x98\x80", 2);
     UInt16 malformed = 0xd800;
     LOKA_VERIFY(TXNSetData(object, kTXNUnicodeTextData, &malformed, sizeof malformed, 0, kTXNEndOffset) == noErr);
     chunk(controller, *controller.fresh, 0, end, 4, TEXT_CHUNK_REFUSED_MALFORMED, 0, "");
+    LOKA_VERIFY(document->replace(TextReplacement::Empty()) == POST_ACCEPTED);
+    app.reconcileAtCompletion();
+    checkOpening(controller, native, 0, 0, "", 0);
+    for (unsigned i = 0; i < 2; ++i)
+    {
+      char raw[] = "\xef\xbb\xbf\rA\n\r\n\n\xe2\x80\xa8\xf0\x9f\x98\x80\r";
+      char normalized[] = "\xef\xbb\xbf\nA\n\n\n\xe2\x80\xa8\xf0\x9f\x98\x80\n";
+      UInt16 exact[] = {0xfeff, 13, 'A', 13, 13, 13, 0x2028, 0xd83d, 0xde00, 13};
+      if (i)
+      {
+        raw[2] = normalized[2] = static_cast<char>(0xbe);
+        exact[0] = 0xfffe;
+        raw[1] = normalized[1] = static_cast<char>(0xbf);
+      }
+      failure = i ? NONE : SENTINEL;
+      LOKA_VERIFY(document->replace(replacement(raw, sizeof(raw) - 1, TextPlacement::AtUtf8Offset(11)))
+                  == POST_ACCEPTED);
+      app.reconcileAtCompletion();
+      failure = NONE;
+      checkOpening(controller, native, exact, 10, normalized, 7);
+      app.admitAndApplyWindows();
+    }
+    // Unique BMP units make truncation, swaps and repeated windows detectable.
+    static UInt16 unique[32769];
+    static char encoded[3 * 32769 + 1];
+    for (unsigned i = 0; i < 32769; ++i)
+    {
+      const UInt16 u = unique[i] = static_cast<UInt16>(0x1000 + i);
+      encoded[3 * i] = static_cast<char>(0xe0 | (u >> 12));
+      encoded[3 * i + 1] = static_cast<char>(0x80 | ((u >> 6) & 63));
+      encoded[3 * i + 2] = static_cast<char>(0x80 | (u & 63));
+    }
+    const TextReplacement large = replacement(encoded, sizeof(encoded) - 1);
+    timeBirth = true;
+    LOKA_VERIFY(document->replace(large) == POST_ACCEPTED);
+    app.reconcileAtCompletion();
+    timeBirth = false;
+    checkOpening(controller, native, unique, 32769, encoded, 32769);
+    failureMatrix(controller, app, *document, large);
   }
   void observeMlteNul()
   {
@@ -284,49 +481,13 @@ namespace
   {
     Controller controller(&window);
     const TextReplacement value = replacement("abc", 3);
-    const Failure failuresToInject[] = {PARKING, OBJECT, DATA, ATTACH, CAPACITY, NONE};
-    const TextStoreBirth expected[] = {TEXT_STORE_REFUSED_UNSUPPORTED,
-                                       TEXT_STORE_REFUSED_ALLOCATION,
-                                       TEXT_STORE_REFUSED_ALLOCATION,
-                                       TEXT_STORE_REFUSED_UNSUPPORTED,
-                                       TEXT_STORE_REFUSED_CAPACITY,
-                                       TEXT_STORE_REFUSED_NOT_REPRESENTABLE};
-    const char *names[] = {
-        "parking refusal", "object refusal", "data refusal", "attach refusal", "capacity refusal", "NUL refusal"};
-    TextStoreRow *old = 0;
-    TextStoreReading oldReading;
-    for (unsigned i = 0; i < sizeof expected / sizeof *expected; ++i)
-    {
-      if (i == 1)
-      {
-        failure = NONE;
-        TextStoreSource seed(value);
-        record("birth before refused replacements",
-               controller.createTextStore(seed, 0, old, oldReading) == TEXT_STORE_BORN);
-        if (!old)
-          return;
-        const unsigned long n = TXNGetChangeCount(TextStoreAccess::object(*old));
-        TextStoreAccess::entry(*old, n + 1);
-        TextStoreAccess::entry(*old, n);
-      }
-      failure = failuresToInject[i];
-      TextStoreSource source(failure == NONE ? replacement("a\0b", 3) : value);
-      TextStoreRow *fresh = old;
-      TextStoreReading reading;
-      unsigned before = deletedObjects;
-      record(names[i],
-             controller.createTextStore(source, old, fresh, reading) == expected[i] && !fresh
-                 && !controller.hasRetiredTextStores()
-                 && deletedObjects == before + (failure == DATA || failure == ATTACH ? 1 : 0));
-    }
+    TextStoreSource source(value);
+    TextStoreRow *row = 0;
+    TextStoreReading reading;
+    failure = PARKING;
+    record("parking refusal",
+           controller.createTextStore(source, 0, row, reading) == TEXT_STORE_REFUSED_UNSUPPORTED && !row);
     failure = NONE;
-    TXNActionKey action;
-    record("refused replacements preserve old selection, undo and mark",
-           old && TXNCanUndo(TextStoreAccess::object(*old), &action) && controller.peekTextStore(*old)
-               && controller.readTextStore(*old, oldReading) && oldReading.changed() && oldReading.caret() == 3
-               && oldReading.anchor() == 3);
-    if (old)
-      chunk(controller, *old, 0, kTextNativeEnd, 4, TEXT_CHUNK_PROGRESS, 3, "abc");
   }
   void exitOrder(ToolboxWindow &window, bool explicitDestroy)
   {
@@ -376,7 +537,7 @@ int main()
   const unsigned long version = TXNVersionInformation(&flags);
   char label[80];
   std::sprintf(label, "Textension version 0x%08lx", version);
-  record(label, TextensionAdmitsTextStore(version));
+  record(label, TextensionAdmitsTextStore(version, true));
   if (window.window())
   {
     SetPort(window.window());
