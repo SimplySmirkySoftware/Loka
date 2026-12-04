@@ -24,15 +24,18 @@ try {
   assert.ok(intercepted > before, 'entry must import vscode through the redirected loader');
   extension.activate(f.context);
   assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin', 'loka.preview.thisFile']);
-  assert.equal(f.subscriptions.length, 11, 'UI, commands, and both task listeners registered');
+  assert.equal(f.subscriptions.length, 12, 'UI, commands, save and both task listeners registered');
   assert.equal(f.context.subscriptions.length, 1, 'activation disposal registered');
   assert.deepEqual(manifest.contributes.commands.find(c => c.command === 'loka.preview.selectSkin'),
     {command: 'loka.preview.selectSkin', title: 'Select Skin', category: 'Loka'});
   assert.deepEqual(manifest.contributes.commands.map(c => c.command).sort(), [...f.commands.keys()].sort());
+  const onSave = manifest.contributes.configuration.properties['loka.preview.buildOnSave'];
+  assert.deepEqual({type: onSave.type, default: onSave.default, scope: onSave.scope},
+    {type: 'boolean', default: true, scope: 'resource'}, 'shipped setting matches the default the save tests assume');
   f.preferences.set('loka.preview.skin:' + f.folder.uri.toString(), 'classic');
   f.command('open');
   assert.ok(f.panels[0].html.includes('lokaSkin: "classic"'), 'compiled preference reaches document');
-  assert.equal(f.subscriptions.length, 13, 'panel listeners registered');
+  assert.equal(f.subscriptions.length, 14, 'panel listeners registered');
   extension.deactivate();
   assert.ok(f.subscriptions.every(s => s.attempts === 1 && !s.active), 'deactivate must release every subscription');
   assert.equal(f.panels[0].disposeAttempts, 1);

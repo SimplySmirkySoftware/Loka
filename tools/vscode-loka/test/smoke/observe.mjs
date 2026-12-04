@@ -17,6 +17,14 @@ export function pickerMatches(value, expected) {
     && JSON.stringify(value.focused) === JSON.stringify([expected.focus]);
 }
 
+// The pinned workbench can detach the panel part when its layout slot is hidden.
+export const editorExpression = `(() => {
+  const panels = [...document.querySelectorAll('.part.panel')];
+  return {panels: panels.length, panelVisible: panels.some(p => p.checkVisibility({visibilityProperty: true})
+    && p.getBoundingClientRect().width > 0 && p.getBoundingClientRect().height > 0),
+    editorFocus: document.hasFocus() && !!document.activeElement?.closest('.monaco-editor')};
+})()`;
+
 // Evaluate in the outer iframe, never the workbench. Reacquire active-frame and body every time.
 export const webviewExpression = `(() => {
   try {
@@ -40,7 +48,9 @@ export const webviewExpression = `(() => {
       }probe.remove();
       paint={root:read(root),button:read(button),system};
     }
-    return {paint,text: d.body.innerText.trim().slice(0, 4096), scripts: d.querySelectorAll('script').length, total: all.length, rows};
+    const script = d.querySelectorAll('script[src*="?v="]')[0];
+    const version = script?.src ? new URL(script.src).searchParams.get('v') : null;
+    return {version,paint,text: d.body.innerText.trim().slice(0, 4096), scripts: d.querySelectorAll('script').length, total: all.length, rows};
   } catch { return null; }
 })()`;
 
