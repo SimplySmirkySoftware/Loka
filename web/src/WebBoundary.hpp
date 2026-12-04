@@ -37,6 +37,7 @@ namespace loka
       TIMEOUT,
       IMMEDIATE,
       SHUTDOWN,
+      RETRY,
       WAKE_COUNT
     };
   } // namespace web

@@ -67,6 +67,25 @@ namespace
     state.lineHeight = 20;
     return state;
   }
+  void checkEmptyLayout(ToolboxScenePlatformController &controller,
+                        const ImageViewProps &props,
+                        short expectedWidth,
+                        short expectedHeight)
+  {
+    ImageViewNode node(props);
+    ToolboxImageViewContext context(&node, &controller);
+    ImageViewNode sibling(ImageViewProps().size(7, 9));
+    ToolboxImageViewContext following(&sibling, &controller);
+    LayoutState state = seat();
+    state.width = 63;
+    state.height = 48;
+    const Rect expected = {
+        state.y, state.x, static_cast<short>(state.y + expectedHeight), static_cast<short>(state.x + expectedWidth)};
+    LOKA_VERIFY(context.layout(&controller, state) == expectedWidth);
+    same(context.rect(), expected);
+    following.layout(&controller, state);
+    LOKA_VERIFY(following.rect().top == expected.bottom);
+  }
   void
   place(ToolboxImageViewContext &context, ToolboxScenePlatformController &controller, const Rect &clip, int offsetY = 0)
   {
@@ -308,6 +327,14 @@ int main(int argc, char **argv)
   ImageViewNode node(props);
   ToolboxImageViewContext &context = *new ToolboxImageViewContext(&node, &controller);
   node.setContext(&context);
+  if (mode == "no-image" || mode == "no-state")
+  {
+    ImageViewProps layoutProps;
+    layoutProps.image(props.image_).attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
+    checkEmptyLayout(controller, layoutProps, 0, 0);
+    checkEmptyLayout(controller, layoutProps.size(13, 17), 13, 17);
+    checkEmptyLayout(controller, ImageViewProps().image(props.image_), 63, 20);
+  }
   Rect projection = ambient;
   const Rect viewport = {0, 0, 20, 100};
   if (mode == "walk" || mode == "dirty" || mode == "ambient" || mode == "scroll" || mode == "pict-cover")
@@ -417,21 +444,33 @@ int main(int argc, char **argv)
   else
   {
     context.render(&controller);
-    if (mode == "empty")
+    if (mode == "empty" || mode == "no-image" || mode == "no-state")
     {
       LOKA_VERIFY(pictureClips.empty() && toolbox_host::draws.empty() && lineClips.empty());
-      LOKA_VERIFY(toolbox_host::regions == 0);
       LOKA_VERIFY(toolbox_host::paintOperations.empty());
+      LOKA_VERIFY(toolbox_host::erasedRects.empty());
+      LOKA_VERIFY(toolbox_host::regions == 0);
+      if (mode == "no-image")
+      {
+        image.set(picture(false));
+        context.render(&controller);
+        LOKA_VERIFY(pictureDestinations.size() == 1);
+        same(pictureDestinations[0], frame);
+        image.set(Image::Empty());
+        clearDrawing();
+        RenderDirtyImageViews(&node, &controller, frame);
+        LOKA_VERIFY(toolbox_host::erasedRects.size() == 1);
+        same(toolbox_host::erasedRects[0], frame);
+        LOKA_VERIFY(pictureClips.empty() && toolbox_host::draws.empty() && lineClips.empty());
+        LOKA_VERIFY(toolbox_host::paintOperations.size() == 1 && toolbox_host::paintOperations[0] == "erase");
+      }
     }
-    else if (mode == "no-image" || mode == "no-state" || mode == "diagonal" || mode == "paint-unsupported")
+    else if (mode == "diagonal")
     {
       LOKA_VERIFY(toolbox_host::draws.size() == 1);
-      if (mode == "diagonal" || mode == "paint-unsupported")
-      {
-        LOKA_VERIFY(lineClips.size() == 2);
-        same(lineClips[0], frame);
-        same(lineClips[1], frame);
-      }
+      LOKA_VERIFY(lineClips.size() == 2);
+      same(lineClips[0], frame);
+      same(lineClips[1], frame);
       same(toolbox_host::draws[0].clip, frame);
     }
     else
