@@ -312,7 +312,10 @@ WebNaturalAnswer WebTextLayout::natural(
   if (!button && height && constraint.block.hasWrap_ && constraint.block.wrap_ != TEXT_WRAP_NONE)
     return WEB_NATURAL_DECLINED;
   const WebUtf8Bytes source(value);
-  if (!source.valid() || source.length() > UINT_MAX / 3)
+  // A failed byte acquisition may succeed next time; an oversized text never will.
+  if (!source.valid())
+    return WEB_NATURAL_REFUSED;
+  if (source.length() > UINT_MAX / 3)
     return WEB_NATURAL_DECLINED;
   char *prepared = Allocate<char>(source.length() * 3);
   if (!prepared)
@@ -334,9 +337,12 @@ WebNaturalAnswer WebTextLayout::natural(
   loka::core::LokaFreeRaw(prepared, Storage);
   if (declined || status == WEB_MEASURE_PROTOCOL)
     return WEB_NATURAL_DECLINED;
+  if (status != WEB_MEASURE_OK)
+    return WEB_NATURAL_REFUSED;
   const int inset = button ? 2 * ((height ? kWebButtonInsetY : kWebButtonInsetX) + kWebButtonBorder) : 0;
-  // An out-of-range answer is refused like rowEstimate's, so it retries too.
-  return status == WEB_MEASURE_OK && CheckedInset(measured, inset, out) ? WEB_NATURAL_ANSWERED : WEB_NATURAL_REFUSED;
+  // A measured value outside 1..SHRT_MAX (a zero-advance run, an overlong label)
+  // is the same on every probe, so it declines instead of owing a retry.
+  return CheckedInset(measured, inset, out) ? WEB_NATURAL_ANSWERED : WEB_NATURAL_DECLINED;
 }
 int WebTextLayout::rowEstimate(short &line, short &button)
 {

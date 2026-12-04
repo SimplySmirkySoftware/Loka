@@ -281,10 +281,12 @@ publishing a snapshot, consuming a token, writing State, or requesting relayout.
 Text width declines empty or multiline input; height declines multiline input or
 wrap other than NONE. Answers must fit 1..SHRT_MAX; a query that does not answer
 leaves the output untouched. `WebTextLayout::natural` tells the two kinds of
-non-answer apart. DECLINED (the shapes above, text that is not UTF-8, or a
-PROTOCOL status) owes nothing. REFUSED (the service refused, the answer is out of
-range, or the temporary allocation failed) arms the measurement retry clock below,
-because the same text may answer later. The PR 1 fixed metric table is no longer used.
+non-answer apart. DECLINED owes nothing, because every probe of the same input
+ends the same way: the shapes above, text too long to normalize, a measured value
+outside 1..SHRT_MAX (a zero-advance run or an overlong label), or a PROTOCOL
+status. REFUSED (the service refused, or the text bytes or the temporary buffer
+could not be acquired) arms the measurement retry clock below, because the same
+text may answer later. The PR 1 fixed metric table is no longer used.
 
 Button chrome is Web-specific generated geometry: insetX 8, insetY 4, border 1.
 It is not common style vocabulary or a claim about Win32 theme geometry. Creation

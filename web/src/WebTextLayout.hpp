@@ -6,10 +6,12 @@
 #include "core/Frame.hpp"
 
 /** What one natural-size query learned. Only REFUSED owes a measurement retry:
-    the same text may answer once the service measures again. DECLINED has
-    nothing to retry: the shape has no natural size here (several lines, wrapped
-    height, an empty width), the text is not UTF-8, or the service broke its
-    protocol. */
+    the service refused, or the text bytes or the temporary buffer could not be
+    acquired, so the same text may answer later. DECLINED has nothing to retry
+    because every probe of the same input ends the same way: the shape has no
+    natural size here (several lines, wrapped height, an empty width), the text
+    is too long to normalize, the measured value falls outside 1..SHRT_MAX, or
+    the service broke its protocol. */
 enum WebNaturalAnswer
 {
   WEB_NATURAL_ANSWERED,

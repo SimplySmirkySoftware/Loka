@@ -415,7 +415,8 @@ namespace
     webtest::metricAscent = 32757;
     LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_ANSWERED && out == 32760);
     out = 123;
-    LOKA_VERIFY(WebTextLayout::natural(value, constraint, true, true, out) == WEB_NATURAL_REFUSED && out == 123);
+    // Out of range only with chrome: the same on every probe, so nothing to retry.
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, true, true, out) == WEB_NATURAL_DECLINED && out == 123);
     webtest::failMetrics = 1;
     LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_REFUSED && out == 123);
     const unsigned calls = webtest::metricCalls + webtest::measureCalls;
@@ -473,13 +474,20 @@ namespace
     LOKA_VERIFY(webtest::textBuilds == builds && webtest::resources.size() == resources
                 && !webtest::task(loka::web::RETRY));
     LOKA_VERIFY(rig.session.tokens().take() == tokenBefore + 1);
-    // A refused answer (here out of range) owes one retry on the session clock.
+    // An out-of-range answer is the same on every probe and owes nothing.
     webtest::measuredWidth = SHRT_MAX + 1;
     LOKA_VERIFY(!rig.controller->queryNaturalWidth(&rig.node, out) && out == 7);
+    webtest::measuredWidth = -1;
+    LOKA_VERIFY(!webtest::task(loka::web::RETRY));
+    // A refused height probe owes one retry on the session clock.
+    webtest::failMetrics = 1;
+    LOKA_VERIFY(!rig.controller->queryNaturalHeight(&rig.node, out) && out == 7);
     const unsigned retry = webtest::task(loka::web::RETRY);
     LOKA_VERIFY(retry && webtest::tasks[retry].ms == 500 && !webtest::task(loka::web::IMMEDIATE));
-    LOKA_VERIFY(!rig.controller->queryNaturalWidth(&rig.node, out) && webtest::task(loka::web::RETRY) == retry);
-    webtest::measuredWidth = -1;
+    // So does a refused width probe; the armed timer is kept, not replaced.
+    webtest::failAdvance = 1;
+    LOKA_VERIFY(!rig.controller->queryNaturalWidth(&rig.node, out) && out == 7);
+    LOKA_VERIFY(webtest::failAdvance == 0 && webtest::task(loka::web::RETRY) == retry);
     const char *labels[] = {"", "abc", "a\nb"};
     for (unsigned i = 0; i < 3; ++i)
     {
