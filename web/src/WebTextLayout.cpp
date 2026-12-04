@@ -306,17 +306,20 @@ int WebTextLayout::build(const loka::core::String &value,
   temporary.release();
   return WEB_MEASURE_OK;
 }
-bool WebTextLayout::natural(
+WebNaturalAnswer WebTextLayout::natural(
     const loka::core::String &value, const WebTextConstraint &constraint, bool button, bool height, short &out)
 {
   if (!button && height && constraint.block.hasWrap_ && constraint.block.wrap_ != TEXT_WRAP_NONE)
-    return false;
+    return WEB_NATURAL_DECLINED;
   const WebUtf8Bytes source(value);
-  if (!source.valid() || source.length() > UINT_MAX / 3)
-    return false;
+  // A failed byte acquisition may succeed next time; an oversized text never will.
+  if (!source.valid())
+    return WEB_NATURAL_REFUSED;
+  if (source.length() > UINT_MAX / 3)
+    return WEB_NATURAL_DECLINED;
   char *prepared = Allocate<char>(source.length() * 3);
   if (!prepared)
-    return false;
+    return WEB_NATURAL_REFUSED;
   std::size_t length = 0;
   Normalize(source, button, prepared, 0, 0, length);
   const bool declined = !button && ((!height && !length) || std::memchr(prepared, '\n', length));
@@ -332,8 +335,14 @@ bool WebTextLayout::natural(
       status = CheckedStatus(web_measure(descriptor.data(), prepared, static_cast<unsigned>(length), &measured));
   }
   loka::core::LokaFreeRaw(prepared, Storage);
+  if (declined || status == WEB_MEASURE_PROTOCOL)
+    return WEB_NATURAL_DECLINED;
+  if (status != WEB_MEASURE_OK)
+    return WEB_NATURAL_REFUSED;
   const int inset = button ? 2 * ((height ? kWebButtonInsetY : kWebButtonInsetX) + kWebButtonBorder) : 0;
-  return status == WEB_MEASURE_OK && CheckedInset(measured, inset, out);
+  // A measured value outside 1..SHRT_MAX (a zero-advance run, an overlong label)
+  // is the same on every probe, so it declines instead of owing a retry.
+  return CheckedInset(measured, inset, out) ? WEB_NATURAL_ANSWERED : WEB_NATURAL_DECLINED;
 }
 int WebTextLayout::rowEstimate(short &line, short &button)
 {

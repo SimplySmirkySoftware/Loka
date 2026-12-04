@@ -57,12 +57,15 @@ public:
   void refuseMeasurement();
   /** Cost: each refused leaf build; restores its inputs, marks the current channel and arms one timer, no rows. */
   void refuseMeasurement(loka::app::scene::Node *node, const loka::app::scene::LayoutState &state);
-  /** Cost: each refused build, estimate or DOM apply; one session retry registration check, no rows. */
-  void owesMeasurementRetry();
+  /** Cost: each refused build, estimate, natural query or DOM apply; one session retry registration check, no rows.
+      Const: the debt lives on the session's retry clock, not in this controller. */
+  void owesMeasurementRetry() const;
   /** Cost: Each channel coordinate before assignment; checks one integer, no rows. */
   bool checkCoordinate(int value);
 
 private:
+  /** Cost: each natural query once; arms the retry clock on REFUSED, O(1), no rows. */
+  bool answerNatural(WebNaturalAnswer answer) const;
   /** Cost: construction and resize once; O(1) own offer calculation, no rows. */
   void setRootOffer(int width, int height);
   struct ScrollResult

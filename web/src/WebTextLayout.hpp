@@ -5,6 +5,19 @@
 #include "app/layout/TextLineBreaker.hpp"
 #include "core/Frame.hpp"
 
+/** What one natural-size query learned. Only REFUSED owes a measurement retry:
+    the service refused, or the text bytes or the temporary buffer could not be
+    acquired, so the same text may answer later. DECLINED has nothing to retry
+    because every probe of the same input ends the same way: the shape has no
+    natural size here (several lines, wrapped height, an empty width), the text
+    is too long to normalize, the measured value falls outside 1..SHRT_MAX, or
+    the service broke its protocol. */
+enum WebNaturalAnswer
+{
+  WEB_NATURAL_ANSWERED,
+  WEB_NATURAL_DECLINED,
+  WEB_NATURAL_REFUSED
+};
 /** Immutable metric constraint. Cost: leaf visit once, fixed own values only. */
 class WebTextConstraint
 {
@@ -136,8 +149,10 @@ public:
       metrics boundary call, no normalization, allocation, or row walk.
       Both outputs commit together only after line and chrome range checks. */
   static int rowEstimate(short &line, short &button);
-  /** Cost: natural query once; one temporary normalized run and one service query, no publication. */
-  static bool natural(const loka::core::String &, const WebTextConstraint &, bool button, bool height, short &out);
+  /** Cost: natural query once; one temporary normalized run and one service query, no publication.
+      `out` is written only on ANSWERED. */
+  static WebNaturalAnswer
+  natural(const loka::core::String &, const WebTextConstraint &, bool button, bool height, short &out);
 };
 /** Cost: leaf constraint once per visit; six generated size comparisons; deliberate JS fontKey twin. */
 int WebFontKey(const loka::app::TextStyle &);
