@@ -77,15 +77,42 @@ namespace
   }
   short realVolume;
   SInt32 realDirectory;
-  FSSpec owned, sentinel;
-  bool created, hasSentinel;
+  FSSpec owned, sentinel, sentinelDirectory;
+  bool created, hasSentinel, ownsDirectory;
   const short volumeToken = 12345;
+  // A previous crash may legitimately occupy any production candidate. Give the
+  // sentinel its own real directory below Temporary Items and remove it after the check.
+  OSErr isolateSentinel()
+  {
+    for (unsigned attempt = 0; attempt < 8; ++attempt)
+    {
+      unsigned char name[32];
+      name[0] = static_cast<unsigned char>(std::sprintf(
+          reinterpret_cast<char *>(name + 1), "Loka Test %08lx %u", static_cast<unsigned long>(TickCount()), attempt));
+      OSErr err = FSMakeFSSpec(realVolume, realDirectory, name, &sentinelDirectory);
+      if (err != noErr && err != fnfErr)
+        return err;
+      SInt32 child;
+      err = FSpDirCreate(&sentinelDirectory, smSystemScript, &child);
+      if (err == dupFNErr)
+        continue;
+      if (err == noErr)
+      {
+        ownsDirectory = true;
+        realDirectory = child;
+      }
+      return err;
+    }
+    return dupFNErr;
+  }
   OSErr folder(short volume, OSType kind, Boolean create, short *out, SInt32 *dir)
   {
     record("system Temporary Items requested", volume == -32768 && kind == kTemporaryFolderType && create);
     if (failure == FOLDER)
       return paramErr;
     OSErr err = FindFolder(volume, kind, create, &realVolume, &realDirectory);
+    if (err == noErr && failure == SENTINEL)
+      err = isolateSentinel();
     *out = volumeToken;
     *dir = realDirectory;
     return err;
@@ -143,10 +170,10 @@ namespace
   }
   OSErr closeFork(short fork)
   {
-    if (failure == CLOSE_FORK && !closeFailed)
+    if ((failure == CLOSE_FORK || failure == CLOSE_FULL) && !closeFailed)
     {
       closeFailed = true;
-      return paramErr;
+      return failure == CLOSE_FULL ? static_cast<OSErr>(dskFulErr) : static_cast<OSErr>(paramErr);
     }
     phase = CLOSED;
     return FSClose(fork);
@@ -163,7 +190,7 @@ namespace
                      TXNObjectRefcon ref)
   {
     if (spec)
-      record("failed close prevents import", failure != CLOSE_FORK);
+      record("failed close prevents import", failure != CLOSE_FORK && failure != CLOSE_FULL);
     disposedAtImport = deletedObjects;
     if (spec)
       record("fork closed before Unicode import", phase == CLOSED && fileType == kTXNUnicodeTextFile);
@@ -224,7 +251,7 @@ void loka::toolbox::testing::beginBirth()
 {
   candidates = deletes = diagnostics = 0;
   closeFailed = false;
-  created = hasSentinel = false;
+  created = hasSentinel = ownsDirectory = false;
   phase = START;
 }
 void loka::toolbox::testing::checkBirthFiles(loka::app::scene::TextStoreBirth result)
@@ -259,6 +286,8 @@ void loka::toolbox::testing::checkBirthFiles(loka::app::scene::TextStoreBirth re
       FSClose(fork);
     if (hasSentinel)
       FSpDelete(&sentinel);
+    if (ownsDirectory)
+      record("sentinel directory removed", FSpDelete(&sentinelDirectory) == noErr);
   }
 }
 

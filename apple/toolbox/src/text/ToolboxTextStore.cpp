@@ -224,7 +224,8 @@ namespace
       if (object)
         TXNDeleteObject(object);
       object = 0;
-      return removed; // The BirthFile destructor makes the final deletion attempt.
+      // The destructor retries cleanup. Preserve an earlier staging or import refusal.
+      return status == noErr ? removed : status;
     }
     if (status != noErr || !buffer.size())
       return status;

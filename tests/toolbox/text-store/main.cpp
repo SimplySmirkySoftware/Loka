@@ -28,6 +28,7 @@ namespace
 {
   std::FILE *transcript;
   unsigned passes, failures;
+  bool samplingBirth;
 } // namespace
 void loka::toolbox::testing::record(const char *label, bool pass)
 {
@@ -35,6 +36,8 @@ void loka::toolbox::testing::record(const char *label, bool pass)
     ++passes;
   else
     ++failures;
+  if (samplingBirth && pass)
+    return; // Count successful hook checks without synchronous transcript I/O in the timed interval.
   std::fprintf(transcript, "%s %s\r", pass ? "PASS" : "FAIL", label);
 }
 namespace
@@ -73,13 +76,17 @@ namespace
         TextStoreAccess::entry(*old, n + 1);
         TextStoreAccess::entry(*old, n);
       }
+      const unsigned failuresBefore = failures;
+      samplingBirth = timeBirth;
       const unsigned long start = TickCount();
       const TextStoreBirth result = ToolboxScenePlatformController::createTextStore(source, old, out, reading);
-      if (timeBirth)
+      const unsigned long ticks = static_cast<unsigned long>(TickCount()) - start;
+      samplingBirth = false;
+      if (timeBirth && failuresBefore == failures)
         std::fprintf(transcript,
                      "INFO 32769-unit whole birth %s ticks=%lu\r",
                      result == TEXT_STORE_BORN ? "success" : "refused",
-                     static_cast<unsigned long>(TickCount()) - start);
+                     ticks);
       checkBirthFiles(result);
       if (checkOldMark && old)
       {
@@ -266,16 +273,17 @@ namespace
       TextReplaceResult reason;
     };
     const TextReplacement nul = replacement("a\0b", 3);
-    const Case cases[] = {{NONE, TEXT_REPLACE_NOT_REPRESENTABLE}, {OBJECT, TEXT_REPLACE_ALLOCATION},
-                          {FOLDER, TEXT_REPLACE_UNAVAILABLE},     {SPEC, TEXT_REPLACE_UNAVAILABLE},
-                          {LOCKED, TEXT_REPLACE_UNAVAILABLE},     {OCCUPIED, TEXT_REPLACE_UNAVAILABLE},
-                          {OPEN_FORK, TEXT_REPLACE_UNAVAILABLE},  {WRITE_FULL, TEXT_REPLACE_ALLOCATION},
-                          {SHORT_ODD, TEXT_REPLACE_ALLOCATION},   {SHORT_EVEN, TEXT_REPLACE_ALLOCATION},
-                          {CLOSE_FORK, TEXT_REPLACE_UNAVAILABLE}, {FILE_OBJECT, TEXT_REPLACE_ALLOCATION},
-                          {SIZE_ODD, TEXT_REPLACE_UNAVAILABLE},   {SIZE_EVEN, TEXT_REPLACE_UNAVAILABLE},
-                          {CONTENT, TEXT_REPLACE_UNAVAILABLE},    {READ_BACK, TEXT_REPLACE_ALLOCATION},
-                          {BUSY_ONCE, TEXT_REPLACE_UNAVAILABLE},  {BUSY_ALWAYS, TEXT_REPLACE_UNAVAILABLE},
-                          {ATTACH, TEXT_REPLACE_UNAVAILABLE},     {CAPACITY, TEXT_REPLACE_CAPACITY}};
+    const Case cases[] = {{NONE, TEXT_REPLACE_NOT_REPRESENTABLE},  {OBJECT, TEXT_REPLACE_ALLOCATION},
+                          {FOLDER, TEXT_REPLACE_UNAVAILABLE},      {SPEC, TEXT_REPLACE_UNAVAILABLE},
+                          {LOCKED, TEXT_REPLACE_UNAVAILABLE},      {OCCUPIED, TEXT_REPLACE_UNAVAILABLE},
+                          {OPEN_FORK, TEXT_REPLACE_UNAVAILABLE},   {WRITE_FULL, TEXT_REPLACE_ALLOCATION},
+                          {SHORT_ODD, TEXT_REPLACE_ALLOCATION},    {SHORT_EVEN, TEXT_REPLACE_ALLOCATION},
+                          {CLOSE_FORK, TEXT_REPLACE_UNAVAILABLE},  {CLOSE_FULL, TEXT_REPLACE_ALLOCATION},
+                          {FILE_OBJECT, TEXT_REPLACE_ALLOCATION},  {SIZE_ODD, TEXT_REPLACE_UNAVAILABLE},
+                          {SIZE_EVEN, TEXT_REPLACE_UNAVAILABLE},   {CONTENT, TEXT_REPLACE_UNAVAILABLE},
+                          {READ_BACK, TEXT_REPLACE_ALLOCATION},    {BUSY_ONCE, TEXT_REPLACE_UNAVAILABLE},
+                          {BUSY_ALWAYS, TEXT_REPLACE_UNAVAILABLE}, {ATTACH, TEXT_REPLACE_UNAVAILABLE},
+                          {CAPACITY, TEXT_REPLACE_CAPACITY}};
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i)
     {
       LOKA_VERIFY(TXNSetData(object, kTXNUnicodeTextData, edited + 3, 2, 3, 3) == noErr);

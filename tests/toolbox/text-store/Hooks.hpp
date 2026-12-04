@@ -22,6 +22,7 @@ namespace loka
         SHORT_ODD,
         SHORT_EVEN,
         CLOSE_FORK,
+        CLOSE_FULL,
         FILE_OBJECT,
         SIZE_ODD,
         SIZE_EVEN,
