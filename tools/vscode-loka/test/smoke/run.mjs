@@ -1,22 +1,23 @@
 #!/usr/bin/env node
-import {spawn, spawnSync} from 'node:child_process';
+import {execFile, spawn, spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
 import {constants} from 'node:fs';
-import {access, mkdir, readFile, realpath, stat, writeFile} from 'node:fs/promises';
+import {access, copyFile, mkdir, readFile, realpath, stat, writeFile} from 'node:fs/promises';
 import {createHash, randomBytes} from 'node:crypto';
 import {dirname, isAbsolute, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import flow from './flow.cjs';
 import {runWorkspaceCells} from './workspace.mjs';
-import {pickerExpression, pickerMatches, readWebview, webviewMatches, webviewDiagnostic, observe} from './observe.mjs';
+import {editorExpression, pickerExpression, pickerMatches, readWebview, webviewMatches, webviewDiagnostic, observe} from './observe.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const repo = resolve(here, '../../../..');
 const extension = resolve(here, '../..');
 export const statuses = Object.freeze({R: 'Loka: Trust the workspace to preview',
   T3: 'Loka: Web catalog missing; run Configure', T2: 'Loka: Running', F: 'Loka: Running'});
-const cells = {F: 'F1 F2 F3 F4 F5 F6 F7', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K1 T3', T2: "T1' T2"};
-const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 W WR";
+const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K1 T3', T2: "T1' T2"};
+const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 W WR";
 const manifest = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8'));
 const commands = manifest.contributes.commands.map(item => item.command);
 export const pin = JSON.parse(await readFile(join(here, 'vscode-pin.json'), 'utf8'));
@@ -370,13 +371,50 @@ export async function observeFlow(owner, cell, cdp, name, phase, facts, apps, de
   return apps;
 }
 
+/** Each save checkpoint samples the focused workbench and the same preview as F7. */
+export async function observeSave(owner, cell, cdp, name, phase, facts, apps, deadline, before) {
+  const control = phase === 'terminal-visible';
+  const failure = name === 'F9' && phase === 'observed';
+  const built = phase === 'observed' || phase === 'restored';
+  const expected = {id: apps[1].id, kind: 'module', offset: cell.skins.find(s => s.name === 'web').spacing[2],
+    status: failure ? 'Loka: Build failed: ' + facts.exit : 'Loka: Running'};
+  const source = join(cell.workspace, flow.saveSource);
+  let snapshot;
+  await observe(owner, async () => {
+    const ui = await cdp.evaluate(editorExpression);
+    const status = await cdp.evaluate(statusExpression);
+    const body = control || failure ? null : await cdp.webview();
+    snapshot = {...ui, status, version: body?.version ?? null, before,
+      taskError: facts.taskError, events: facts.events, executions: facts.executions,
+      activeDocument: facts.activeDocument, source, starts: facts.starts,
+      reveal: facts.reveal, never: facts.never, exit: facts.exit, restored: facts.restored,
+      previewTabs: facts.tabs.filter(t => t === 'Loka Preview').length,
+      module: webviewMatches(body, status, expected)};
+    return snapshot;
+  }, value => {
+    if (control) return value.panelVisible === true;
+    if (value.panelVisible !== false || value.editorFocus !== true || value.activeDocument !== source
+        || value.previewTabs !== 1 || value.executions !== 0 || value.status !== expected.status) return false;
+    if (built && (value.starts !== 1 || !Number.isInteger(value.never) || value.reveal !== value.never
+        || !Number.isInteger(value.exit) || (failure ? value.exit === 0 : value.exit !== 0))) return false;
+    if (failure) return true;
+    if (!value.module || !value.version) return false;
+    if (phase === 'restored' && value.restored !== true) return false;
+    return !built || (!!before && value.version !== before);
+  }, {phase, status: expected.status, panelVisible: control, source, editorFocus: !control,
+    ...(built ? {starts: 1, reveal: 'Never', exit: failure ? 'nonzero' : 0, reload: !failure} : {})},
+  deadline, 'save observation');
+  console.log(name + '/' + phase + ' ' + JSON.stringify(snapshot));
+  return snapshot.version;
+}
+
 /** Cost: once per launch; one immutable step and one ack per table row, bounded CDP polls. */
 export async function handshake(owner, cell, files, connect = connectCDP) {
   let deadline = cell.started + 40000;
   let cdp;
   let context = cell.kind + '/startup';
   const plan = cell.kind === 'F' ? flow.plan(cell.skins) : steps[cell.kind];
-  let apps;
+  let apps, beforeSave;
   const errorCheck = async () => {
     const error = await files.read('error.json');
     if (error !== undefined) throw new Error('Suite error: ' + error);
@@ -407,7 +445,11 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
       const observationDeadline = Date.now() + 10000;
       if (!cdp) cdp = await connect(owner, owner.cellDirectory, observationDeadline);
       if (phase === 'ready') await owner.wait(() => cdp.evaluate(trustExpression), observationDeadline, 'Trust button');
-      if (cell.kind === 'F') apps = await observeFlow(owner, cell, cdp, name, phase, facts, apps, observationDeadline, undefined, errorCheck);
+      if (name === 'F8' || name === 'F9') {
+        if (phase === 'entry') await observeFlow(owner, cell, cdp, name, phase, facts, apps, observationDeadline, undefined, errorCheck);
+        const version = await observeSave(owner, cell, cdp, name, phase, facts, apps, observationDeadline, beforeSave);
+        if (phase === 'entry') beforeSave = version;
+      } else if (cell.kind === 'F') apps = await observeFlow(owner, cell, cdp, name, phase, facts, apps, observationDeadline, undefined, errorCheck);
       if (stepStatuses[name]) {
         let last = '';
         try {
@@ -449,8 +491,8 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
     if (exit.code !== 0 || exit.signal) throw new Error('Exit: ' + JSON.stringify(exit));
   } catch (error) {
     if (cell.kind === 'F') {
-      const failed = context === 'F/exit' ? 7 : Number(context.match(/^F(\d)/)?.[1] || 0);
-      for (let i = failed + 1; i <= 7; i++) console.log(`[not run] F${i}: an earlier cell failed (${context})`);
+      const failed = context === 'F/exit' ? 9 : Number(context.match(/^F(\d)/)?.[1] || 0);
+      for (let i = failed + 1; i <= 9; i++) console.log(`[not run] F${i}: an earlier cell failed (${context})`);
     }
     error = new Error(`${context}: ${error.message}`);
     owner.abort.abort(error); // Terminal failure; cleanup never acknowledges a step.
@@ -487,6 +529,17 @@ export async function launchCells(runtime, launch, report = console.log, flowEna
 
 function shellQuote(value) { return "'" + value.replaceAll("'", "'\\''") + "'"; }
 
+// The run tree itself is under repo/build. Copy tracked working files only, with independent inodes.
+export async function copyFlowSource(destination) {
+  const {stdout} = await promisify(execFile)('git', ['ls-files', '-z'], {cwd: repo});
+  const files = stdout.split('\0').filter(Boolean);
+  for (const file of files) {
+    const target = join(destination, file);
+    await mkdir(dirname(target), {recursive: true});
+    await copyFile(join(repo, file), target);
+  }
+}
+
 export async function main(env = process.env) {
   if (!env.LOKA_SMOKE_RUN_ROOT) throw new Error('LOKA_SMOKE_RUN_ROOT hand-off required');
   let executable, invalid;
@@ -511,7 +564,9 @@ export async function main(env = process.env) {
         const directory = join(owner.directory, kind);
         const workspace = join(directory, 'ws');
         const buildDirectory = kind === 'T2' ? env.LOKA_WEB_BUILD : join(directory, kind === 'F' ? 'web-build' : 'missing-build');
-        const configureCommand = kind === 'F' ? `emcmake cmake -S ${shellQuote(repo)} --preset web -B ${shellQuote(buildDirectory)}` : 'exit 3';
+        const source = join(workspace, 'source');
+        if (kind === 'F') await copyFlowSource(source);
+        const configureCommand = kind === 'F' ? `emcmake cmake -S ${shellQuote(source)} --preset web -B ${shellQuote(buildDirectory)}` : 'exit 3';
         const skins = kind === 'F' ? flow.skins(JSON.parse(await readFile(join(repo, 'tools/style-vocab.json'), 'utf8'))) : undefined;
         await mkdir(join(workspace, '.vscode'), {recursive: true});
         await mkdir(join(directory, 'user')); await mkdir(join(directory, 'ext'));

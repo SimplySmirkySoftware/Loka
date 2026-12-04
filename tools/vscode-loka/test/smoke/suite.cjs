@@ -106,7 +106,8 @@ class TaskObserver {
     for (const [method, kind] of [['onDidStartTask', 'start'], ['onDidStartTaskProcess', 'process'],
       ['onDidEndTaskProcess', 'end']]) {
       life.check();
-      life.keep(vscode.tasks[method](event => this.events.push({kind, ...event})));
+      life.keep(vscode.tasks[method](event => this.events.push({kind, ...event,
+        ...(kind === 'start' ? {reveal: event.execution.task.presentationOptions?.reveal ?? null} : {})})));
     }
   }
   idle() {
@@ -123,13 +124,13 @@ class TaskObserver {
   configure(folder, command, exit, budget = 20000) {
     return this.perform(folder, {name: 'Configure', command}, exit, budget);
   }
-  build(folder, directory, target) {
-    return this.perform(folder, {name: 'Build', args: ['--build', directory, '--target', target]}, 0, 120000);
+  build(folder, directory, target, save) {
+    return this.perform(folder, {name: 'Build', args: ['--build', directory, '--target', target]}, save ? undefined : 0, 120000, save);
   }
   /** Cost: one command; bounded polling over this observer's events since admission. */
-  async perform(folder, expected, exit, budget) {
+  async perform(folder, expected, exit, budget, trigger) {
     const from = this.begin();
-    const pending = this.life.command(this.vscode, 'loka.preview.' + expected.name.toLowerCase());
+    const pending = trigger ? await trigger() : this.life.command(this.vscode, 'loka.preview.' + expected.name.toLowerCase());
     const rows = () => this.events.slice(from);
     const start = await this.life.until(() => rows().find(e => e.kind === 'start'), 10000, 'Task start');
     this.life.check();
@@ -148,10 +149,11 @@ class TaskObserver {
     this.life.check();
     if (rows().filter(e => e.kind === 'start').length !== 1) throw new Error('Expected exactly one task start');
     if (rows().some(e => e.execution !== start.execution)) throw new Error('Foreign task execution');
-    if (end.exitCode !== exit) throw new Error('Task exit mismatch');
+    if (exit !== undefined && end.exitCode !== exit) throw new Error('Task exit mismatch: ' + end.exitCode);
     await pending;
     this.life.check();
     return {starts: 1, exit: end.exitCode,
+      ...(trigger ? {reveal: start.reveal, never: this.vscode.TaskRevealKind.Never} : {}),
       processId: rows().find(e => e.kind === 'process')?.processId}; // Diagnostic only.
   }
 }
@@ -249,6 +251,43 @@ exports.runSuite = async function (vscode, directory, kind, life) {
       await entry('F6');
       await step('F6', 'observed', await observer.build(folder, result.buildDirectory, apps[1].target));
       await select('F7', 'web');
+      const document = await vscode.workspace.openTextDocument(join(folder.uri.fsPath, flow.saveSource));
+      const original = document.getText();
+      const active = () => vscode.window.activeTextEditor?.document.uri.fsPath ?? null;
+      const save = async (editor, content) => {
+        const range = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
+        if (!await editor.edit(edit => edit.replace(range, content)) || !await document.save())
+          throw new Error('Edit/save refused for ' + document.uri.fsPath);
+      };
+      const buildOnSave = async (editor, content) => {
+        const from = observer.events.length;
+        try {
+          return await observer.build(folder, result.buildDirectory, apps[1].target, () => save(editor, content));
+        } catch (error) {
+          const events = observer.events.slice(from).map(({kind, execution, exitCode, reveal}) => ({
+            kind, name: execution.task.name, args: execution.task.execution?.args,
+            reveal, exit: exitCode ?? null
+          }));
+          return {taskError: error.message, events};
+        }
+      };
+      let editor;
+      for (const [cell, line] of [['F8', '// smoke save'], ['F9', '#error smoke']]) {
+        await life.command(vscode, 'workbench.action.closePanel');
+        const previewGroup = vscode.window.tabGroups.all.find(group => group.tabs.some(t => t.label === 'Loka Preview'));
+        const viewColumn = previewGroup?.viewColumn === vscode.ViewColumn.One ? vscode.ViewColumn.Two : vscode.ViewColumn.One;
+        editor = await vscode.window.showTextDocument(document, {viewColumn, preview: false});
+        observer.idle();
+        await step(cell, 'entry', {activeDocument: active()});
+        const task = await buildOnSave(editor, original + '\n' + line + '\n');
+        await step(cell, 'observed', {...task, activeDocument: active()});
+        if (cell === 'F8') {
+          await life.command(vscode, 'workbench.action.terminal.toggleTerminal');
+          await step(cell, 'terminal-visible');
+        }
+      }
+      const task = await buildOnSave(editor, original);
+      await step('F9', 'restored', {...task, activeDocument: active(), restored: document.getText() === original});
       return;
     }
     if (kind === 'T3') {
@@ -271,5 +310,5 @@ exports.run = function () {
   const life = new Lifetime();
   return life.run(() => exports.runSuite(require('vscode'), process.env.LOKA_SMOKE_CELL,
     process.env.LOKA_SMOKE_KIND, life), error => publish(process.env.LOKA_SMOKE_CELL,
-    'error.json', {error: String(error.stack || error)}), process.env.LOKA_SMOKE_KIND === 'F' ? 420000 : 180000);
+    'error.json', {error: String(error.stack || error)}), process.env.LOKA_SMOKE_KIND === 'F' ? 825000 : 180000);
 };
