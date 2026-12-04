@@ -96,7 +96,32 @@ namespace
       rig.flush();
       const webtest::Resource &a = Label("a"), &b = Label("long label");
       LOKA_VERIFY(a.width == 7 && b.width == 70 && b.x == 13 && b.y == 0);
+      LOKA_VERIFY(!webtest::task(RETRY));
       std::puts("RowNatural passed");
+    }
+    webtest::reset();
+    {
+      // #1809 seed: one refused natural probe lays the row out softly while
+      // every leaf still builds; the refusal alone must owe the retry.
+      Rig rig(webtest::ROW_NATURAL);
+      rig.flush();
+      const unsigned builds = webtest::textBuilds;
+      // The third advance call is the row's second probe of "a"; the first
+      // probe and every leaf build answer.
+      webtest::failAdvance = 3;
+      rig.controller.requestRelayout();
+      rig.flush();
+      LOKA_VERIFY(webtest::failAdvance == 0);
+      LOKA_VERIFY(Label("a").width == 0 && Label("long label").x == 6 && webtest::textBuilds == builds + 1);
+      const unsigned retry = webtest::task(RETRY);
+      LOKA_VERIFY(retry && !webtest::task(IMMEDIATE) && !rig.scene.hasPendingInvalidation());
+      // What the retry's root sweep does (WebSession's RelayoutRoot).
+      rig.controller.requestRelayout();
+      rig.flush();
+      const webtest::Resource &a = Label("a"), &b = Label("long label");
+      LOKA_VERIFY(a.width == 7 && b.width == 70 && b.x == 13 && b.y == 0);
+      LOKA_VERIFY(webtest::task(RETRY) == retry);
+      std::puts("RowNaturalProbeRefusalOwesRetry passed");
     }
     webtest::reset();
     {

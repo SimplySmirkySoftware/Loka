@@ -405,35 +405,35 @@ namespace
     const WebTextDescriptor descriptor = WebMetricDescriptor(constraint.fontKey);
     short out = 123;
     const loka::core::String value = loka::core::String::Literal("a\tb");
-    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) && out == 13);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_ANSWERED && out == 13);
     LOKA_VERIFY(webtest::measurementOrder.size() == 1 && webtest::measurementOrder[0] == "metrics");
     LOKA_VERIFY(webtest::metricDescriptors.back() == std::vector<int>(descriptor.data(), descriptor.data() + 9));
-    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, false, out) && out == 21);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, false, out) == WEB_NATURAL_ANSWERED && out == 21);
     LOKA_VERIFY(webtest::measurementOrder.size() == 2 && webtest::measurementOrder[1] == "advance");
     LOKA_VERIFY(webtest::measuredText.back() == "a b");
     LOKA_VERIFY(webtest::advanceDescriptors.back() == webtest::metricDescriptors.back());
     webtest::metricAscent = 32757;
-    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) && out == 32760);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_ANSWERED && out == 32760);
     out = 123;
-    LOKA_VERIFY(!WebTextLayout::natural(value, constraint, true, true, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, true, true, out) == WEB_NATURAL_REFUSED && out == 123);
     webtest::failMetrics = 1;
-    LOKA_VERIFY(!WebTextLayout::natural(value, constraint, false, true, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_REFUSED && out == 123);
     const unsigned calls = webtest::metricCalls + webtest::measureCalls;
     const loka::core::String lines = loka::core::String::Literal("a\nb");
-    LOKA_VERIFY(!WebTextLayout::natural(lines, constraint, false, true, out) && out == 123);
-    LOKA_VERIFY(!WebTextLayout::natural(lines, constraint, false, false, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(lines, constraint, false, true, out) == WEB_NATURAL_DECLINED && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(lines, constraint, false, false, out) == WEB_NATURAL_DECLINED && out == 123);
     LOKA_VERIFY(webtest::metricCalls + webtest::measureCalls == calls);
     loka::core::LokaAllocSetBackend(&Allocate, &Free);
     failAllocation = 1;
-    LOKA_VERIFY(!WebTextLayout::natural(value, constraint, false, true, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_REFUSED && out == 123);
     loka::core::LokaAllocSetBackend(0, 0);
     LOKA_VERIFY(webtest::metricCalls + webtest::measureCalls == calls);
 #ifdef NDEBUG
     webtest::measureStatus = WEB_MEASURE_PROTOCOL;
     webtest::failMetrics = 1;
-    LOKA_VERIFY(!WebTextLayout::natural(value, constraint, false, true, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_DECLINED && out == 123);
     webtest::failAdvance = 1;
-    LOKA_VERIFY(!WebTextLayout::natural(value, constraint, false, false, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, false, out) == WEB_NATURAL_DECLINED && out == 123);
 #else
     std::puts("[skip] natural PROTOCOL release: requires NDEBUG; debug death tested separately");
 #endif
@@ -458,9 +458,9 @@ namespace
     LOKA_VERIFY(!rig.controller->queryNaturalHeight(&rig.node, out) && out == 123);
     rig.apply("a", TextStyle(), BlockStyle().wrap(TEXT_WRAP_CHAR));
     LOKA_VERIFY(!rig.controller->queryNaturalHeight(&rig.node, out) && out == 123);
+    // Declined shapes owe nothing: the same text never answers a natural size.
+    LOKA_VERIFY(!webtest::task(loka::web::RETRY));
     rig.apply("a");
-    webtest::measuredWidth = SHRT_MAX + 1;
-    LOKA_VERIFY(!rig.controller->queryNaturalWidth(&rig.node, out) && out == 123);
     webtest::measuredWidth = SHRT_MAX - 1;
     LOKA_VERIFY(rig.controller->queryNaturalWidth(&rig.node, out) && out == SHRT_MAX - 1);
     webtest::measuredWidth = SHRT_MAX;
@@ -473,6 +473,13 @@ namespace
     LOKA_VERIFY(webtest::textBuilds == builds && webtest::resources.size() == resources
                 && !webtest::task(loka::web::RETRY));
     LOKA_VERIFY(rig.session.tokens().take() == tokenBefore + 1);
+    // A refused answer (here out of range) owes one retry on the session clock.
+    webtest::measuredWidth = SHRT_MAX + 1;
+    LOKA_VERIFY(!rig.controller->queryNaturalWidth(&rig.node, out) && out == 7);
+    const unsigned retry = webtest::task(loka::web::RETRY);
+    LOKA_VERIFY(retry && webtest::tasks[retry].ms == 500 && !webtest::task(loka::web::IMMEDIATE));
+    LOKA_VERIFY(!rig.controller->queryNaturalWidth(&rig.node, out) && webtest::task(loka::web::RETRY) == retry);
+    webtest::measuredWidth = -1;
     const char *labels[] = {"", "abc", "a\nb"};
     for (unsigned i = 0; i < 3; ++i)
     {

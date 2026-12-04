@@ -306,16 +306,16 @@ bool WebScenePlatformController::queryNaturalWidth(Node *node, short &out) const
   if (!node || (!node->asTextNode() && !node->asButtonNode()))
     return false;
   const TextInput input = ReadLeafText(*node);
-  return WebTextLayout::natural(
-      input.text, WebTextConstraint(WebFontKey(input.style), input.block, 0), node->asButtonNode() != 0, false, out);
+  return this->answerNatural(WebTextLayout::natural(
+      input.text, WebTextConstraint(WebFontKey(input.style), input.block, 0), node->asButtonNode() != 0, false, out));
 }
 bool WebScenePlatformController::queryNaturalHeight(Node *node, short &out) const
 {
   if (!node || (!node->asTextNode() && !node->asButtonNode()))
     return false;
   const TextInput input = ReadLeafText(*node);
-  return WebTextLayout::natural(
-      input.text, WebTextConstraint(WebFontKey(input.style), input.block, 0), node->asButtonNode() != 0, true, out);
+  return this->answerNatural(WebTextLayout::natural(
+      input.text, WebTextConstraint(WebFontKey(input.style), input.block, 0), node->asButtonNode() != 0, true, out));
 }
 int WebScenePlatformController::layoutNode(Node *node, const LayoutState &received)
 {
@@ -519,7 +519,13 @@ void WebScenePlatformController::refuseMeasurement(Node *node, const LayoutState
   this->refuseMeasurement();
   this->owesMeasurementRetry();
 }
-void WebScenePlatformController::owesMeasurementRetry()
+bool WebScenePlatformController::answerNatural(WebNaturalAnswer answer) const
+{
+  if (answer == WEB_NATURAL_REFUSED)
+    this->owesMeasurementRetry();
+  return answer == WEB_NATURAL_ANSWERED;
+}
+void WebScenePlatformController::owesMeasurementRetry() const
 {
   this->session_.armMeasurementRetry();
 }

@@ -279,8 +279,12 @@ inside the line box are not promised. CHAR wraps at code points, not graphemes.
 Natural-size queries use temporary normalized text and the same service, without
 publishing a snapshot, consuming a token, writing State, or requesting relayout.
 Text width declines empty or multiline input; height declines multiline input or
-wrap other than NONE. Answers must fit 1..SHRT_MAX; decline leaves the output
-untouched. The PR 1 fixed metric table is no longer used.
+wrap other than NONE. Answers must fit 1..SHRT_MAX; a query that does not answer
+leaves the output untouched. `WebTextLayout::natural` tells the two kinds of
+non-answer apart. DECLINED (the shapes above, text that is not UTF-8, or a
+PROTOCOL status) owes nothing. REFUSED (the service refused, the answer is out of
+range, or the temporary allocation failed) arms the measurement retry clock below,
+because the same text may answer later. The PR 1 fixed metric table is no longer used.
 
 Button chrome is Web-specific generated geometry: insetX 8, insetY 4, border 1.
 It is not common style vocabulary or a claim about Win32 theme geometry. Creation
@@ -412,8 +416,9 @@ A matching RETRY timer admitted as an outer entry visits the session's live root
 and requests layout on each. Continued refusal arms another 500 ms timer.
 A callback during bootstrap, dispatch or completion re-arms the timer. Quit
 cancels it, and public `wake(RETRY)` cannot trigger the root visit. A refused
-natural-width probe alone still has no retry. Its flexible offer can persist
-until an independent layout.
+natural-size probe arms the same timer even when every leaf builds, so a row laid
+out with a flexible offer in place of the refused answer recovers at the next
+retry.
 
 SHARED rows divide remaining width without natural width consultations. NATURAL
 and Toolbar's NATURAL_LABELS_SHARE use the traversal as their natural source;
