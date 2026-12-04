@@ -1,4 +1,7 @@
 #ifdef LOKA_FILE_IMAGE_TESTS
+void testDocumentImageFileProjection();
+void testDocumentImageMissingFile();
+void testDocumentImageHeadless();
 void testFileImageViewDetachAndRetire();
 void testFileImageViewAllocationRefusals();
 void testFileImageViewLayout();
@@ -86,6 +89,7 @@ void testFileImageViewLocatorAndPaths();
 #include "LazyScopeTests.hpp"
 #include "LazyViewTests.hpp"
 #include "LazyLayoutTests.hpp"
+#include "LazySpansTests.hpp"
 #include "PropsReconciliationTests.hpp"
 #include "PaintContractTests.hpp"
 #include "PaintBaselineTests.hpp"

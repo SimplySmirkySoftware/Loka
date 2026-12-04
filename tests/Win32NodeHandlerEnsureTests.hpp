@@ -38,6 +38,8 @@ void testWin32ButtonDeclinedHeightKeepsRowAligned();
 
 void testWin32ContainerGapLeafExits();
 void testWin32ContainerGapColumnAndPassThrough();
+void testWin32ImageViewEmptyIntrinsicColumnGeometry();
+void testWin32ImageViewAutoAndValidIntrinsicColumnGeometry();
 void testWin32LiveImageColumnAspectRelayout();
 void testWin32ContainerGapNoSeats();
 

@@ -1,6 +1,7 @@
 #ifndef LOKA_APP_NODES_NESTABLE_LAZY_VIEW_HPP
 #define LOKA_APP_NODES_NESTABLE_LAZY_VIEW_HPP
 
+#include <climits>
 #include <new>
 #include <functional>
 #include "app/reservation/SeatNodes.hpp"
@@ -21,11 +22,15 @@ namespace loka
   namespace testing
   {
     class LazyViewAccess;
+    class LazyViewComposeAccess;
+#ifdef TEST_BUILD
+    bool refuseLazyItemValueClone();
+#endif
   }
   namespace app
   {
     /** Value-less arm: the list and its attachment outlive the enclosing
-        generation. Every materialization reads the current item value. */
+        generation. The index must be valid at every read of the live list. */
     template <class T> class LazyItem : public scene::NodeDefinitionBase
     {
       typedef scene::NodeDefinition<T, typename T::NodeType> Factory;
@@ -236,35 +241,87 @@ namespace loka
       {
       public:
         explicit ItemIndex(unsigned count)
-            : nodes_(count
-                         ? static_cast<scene::Node **>(loka::core::LokaAllocRaw(count * sizeof(scene::Node *), site()))
-                         : 0)
+            : rows_(count ? static_cast<Row *>(loka::core::LokaAllocRaw(count * sizeof(Row), site())) : 0),
+              lastOwed_(NONE)
         {
         }
         ~ItemIndex()
         {
-          loka::core::LokaFreeRaw(this->nodes_, site());
+          loka::core::LokaFreeRaw(this->rows_, site());
         }
         bool allocated() const
         {
-          return this->nodes_ != 0;
+          return this->rows_ != 0;
         }
         void capture(scene::Node *first)
         {
+          this->lastOwed_ = NONE;
           for (unsigned i = 0; first; ++i, first = first->nextInComposition)
-            this->nodes_[i] = first;
+          {
+            this->rows_[i].node = first;
+            this->rows_[i].nextOwed = NONE;
+          }
         }
         scene::Node *at(unsigned local) const
         {
-          return this->nodes_[local];
+          return this->rows_[local].node;
+        }
+
+        // A circular queue needs only its tail. NONE marks an unqueued row.
+        void owe(unsigned first, unsigned end)
+        {
+          for (unsigned i = first; i < end; ++i)
+          {
+            if (this->rows_[i].nextOwed != NONE)
+              continue;
+            // Every local index is below NONE (ObservableList sizes are unsigned short).
+            const unsigned short row = static_cast<unsigned short>(i);
+            if (this->hasDebt())
+            {
+              this->rows_[i].nextOwed = this->rows_[this->lastOwed_].nextOwed;
+              this->rows_[this->lastOwed_].nextOwed = row;
+            }
+            else
+              this->rows_[i].nextOwed = row;
+            this->lastOwed_ = row;
+          }
+        }
+        bool hasDebt() const
+        {
+          return this->lastOwed_ != NONE;
+        }
+        unsigned lastOwed() const
+        {
+          return this->lastOwed_;
+        }
+        unsigned takeOwed()
+        {
+          const unsigned local = this->rows_[this->lastOwed_].nextOwed;
+          if (local == this->lastOwed_)
+            this->lastOwed_ = NONE;
+          else
+            this->rows_[this->lastOwed_].nextOwed = this->rows_[local].nextOwed;
+          this->rows_[local].nextOwed = NONE;
+          return local;
         }
 
       private:
+        // ObservableList::size() is unsigned short, so every index is below NONE.
+        enum
+        {
+          NONE = USHRT_MAX
+        };
+        struct Row
+        {
+          scene::Node *node;
+          unsigned short nextOwed;
+        };
         static loka::core::LokaAllocationSite site()
         {
           return loka::core::LokaAllocationSite("LazyView", "ItemIndex");
         }
-        scene::Node **const nodes_;
+        Row *const rows_;
+        unsigned short lastOwed_;
         ItemIndex(const ItemIndex &);
         ItemIndex &operator=(const ItemIndex &);
       };
@@ -368,6 +425,27 @@ namespace loka
       loka::core::State<loka::core::Frame> *viewport;
     };
 
+    namespace lazy_view_detail
+    {
+      template <class T> struct ItemValue : scene::NodeDefinition<T, typename T::NodeType>
+      {
+        explicit ItemValue(const T &value)
+            : scene::NodeDefinition<T, typename T::NodeType>(value)
+        {
+          scene::ComponentNodeWithProps<T> *required = static_cast<typename T::NodeType *>(0);
+          (void)required;
+        }
+        typedef ItemValue CloneType;
+        virtual scene::NodeDefinitionBase *clone() const
+        {
+#ifdef TEST_BUILD
+          if (loka::testing::refuseLazyItemValueClone())
+            return 0;
+#endif
+          return new (std::nothrow) ItemValue(*this);
+        }
+      };
+    } // namespace lazy_view_detail
     /** One immutable window and its item-local state; no hidden-item seats. */
     template <class T> class LazyGenerationNode : public scene::LazyScopeNode
     {
@@ -377,46 +455,122 @@ namespace loka
       Props props;
       explicit LazyGenerationNode(const Props &p)
           : props(p),
-            window_(p.key->get().window),
-            items_(this->window_.count)
+            key_(p.key->get()),
+            source_(p.inputs->list),
+            content_(this->source_->revision().get().content),
+            items_(this->matches(*this->source_) ? this->key_.window.count : 0),
+            delivery_(FRESH)
       {
-      }
-      virtual void declareBindings(scene::BindingToken &)
-      {
-        if (this->window_.count && !this->items_.allocated())
-          this->asStateOwner()->noteStateAllocationFailure();
       }
       virtual void declareScope(scene::NodeComposition &c)
       {
         typedef lazy_view_detail::WindowCanvasProps<T> CanvasPropsType;
-        lazy_view_detail::WindowCanvas<T> canvas(
-            CanvasPropsType(this->props.inputs, this->window_, this->props.viewport));
-        for (unsigned i = 0; i < this->window_.count; ++i)
-          canvas << LazyItem<T>(*this->props.inputs->list, static_cast<unsigned short>(this->window_.first + i));
+        const layout::LazyWindow &window = this->key_.window;
+        if (!this->matches(*this->source_))
+        {
+          scene::Scene *scene = this->componentContext()->scene();
+          if (scene)
+            scene->requestLayoutAfterRun();
+          return;
+        }
+        if (window.count && !this->items_.allocated())
+        {
+          this->asStateOwner()->noteStateAllocationFailure();
+          return;
+        }
+        lazy_view_detail::WindowCanvas<T> canvas(CanvasPropsType(this->props.inputs, window, this->props.viewport));
+        for (unsigned i = 0; i < window.count; ++i)
+          canvas << lazy_view_detail::ItemValue<T>(
+              this->source_->at(static_cast<unsigned short>(window.first + i)).value);
+        if (canvas.childrenCount() != window.count)
+          return;
         c.declare(canvas);
       }
       virtual void attachNode(scene::NodeComposition &)
       {
         scene::Node *fragment = this->childrenHead();
         scene::Node *canvas = fragment ? fragment->asNestable()->childrenHead() : 0;
-        if (canvas)
-          this->items_.capture(canvas->asNestable()->childrenHead());
-      }
-      void refresh(unsigned first, unsigned end)
-      {
-        if (first < this->window_.first)
-          first = this->window_.first;
-        const unsigned limit = this->window_.first + this->window_.count;
-        if (end > limit)
-          end = limit;
-        for (unsigned i = first; i < end; ++i)
-          LazyItem<T>(*this->props.inputs->list, static_cast<unsigned short>(i))
-              .applyPropsToNode(this->items_.at(i - this->window_.first));
+        if (!canvas)
+          return;
+        this->items_.capture(canvas->asNestable()->childrenHead());
+        // A reattached (parked) generation may have missed edits while parked:
+        // owe the whole window; the owner's compose tail services it.
+        if (this->delivery_ != FRESH)
+          this->items_.owe(0, this->key_.window.count);
       }
 
     private:
-      const layout::LazyWindow window_;
+      friend class LazyViewNode<T>;
+      typedef loka::core::ObservableList<T> List;
+      enum Delivery
+      {
+        FRESH,
+        READY,
+        WALKING
+      };
+
+      bool matches(const List &list) const
+      {
+        const layout::LazyWindow &window = this->key_.window;
+        return this->props.inputs->list == &list && this->props.key->get() == this->key_
+               && list.revision().get().structure == this->key_.structure && window.first <= list.size()
+               && window.count <= unsigned(list.size() - window.first);
+      }
+
+      /** An empty range services install or carried debt. The saved tail bounds
+          this pass. A nested edit of a consumed row appends behind that tail. */
+      void serviceDelivery(unsigned first, unsigned end, scene::Scene *scene)
+      {
+        const List &list = *this->props.inputs->list;
+        if (!this->matches(list))
+          return;
+        const layout::LazyWindow &window = this->key_.window;
+        const unsigned limit = window.first + window.count;
+        const bool composeTail = first == end;
+        const bool carried = this->items_.hasDebt();
+        if (this->delivery_ == FRESH && (this->source_ != &list || this->content_ != list.revision().get().content))
+        {
+          first = window.first;
+          end = limit;
+        }
+        if (first < window.first)
+          first = window.first;
+        if (end > limit)
+          end = limit;
+        if (first < end)
+          this->items_.owe(first - window.first, end - window.first);
+        if (this->delivery_ == WALKING || (carried && !composeTail))
+          return;
+
+        if (!this->items_.hasDebt())
+        {
+          this->delivery_ = READY;
+          return;
+        }
+        this->delivery_ = WALKING;
+        const unsigned last = this->items_.lastOwed();
+        while (this->items_.hasDebt() && this->matches(list))
+        {
+          const unsigned local = this->items_.takeOwed();
+          lazy_view_detail::ItemValue<T> value(list.at(static_cast<unsigned short>(window.first + local)).value);
+          const bool applied = value.applyPropsToNode(this->items_.at(local));
+          assert(applied && "LazyView rows must accept their declared component Props");
+          (void)applied;
+          if (local == last)
+            break;
+        }
+        if (!this->matches(list))
+          this->items_.owe(0, window.count);
+        this->delivery_ = READY;
+        if (this->items_.hasDebt() && scene)
+          scene->requestLayoutAfterRun();
+      }
+
+      const LazyViewKey key_;
+      const List *const source_;
+      const unsigned long content_;
       lazy_view_detail::ItemIndex items_;
+      Delivery delivery_;
     };
 
     /** Selection is O(1); the existing LazyScope owns replacement and retry. */
@@ -424,6 +578,7 @@ namespace loka
     {
       typedef scene::StdCompositionBoundaryNodeBase<LazyViewProps<T> > Base;
       friend class loka::testing::LazyViewAccess;
+      friend class loka::testing::LazyViewComposeAccess;
 
     public:
       explicit LazyViewNode(const LazyViewProps<T> &p)
@@ -440,23 +595,27 @@ namespace loka
       virtual void composeWithContext(scene::ComponentContext &context, scene::ComposeEvent event)
       {
         Base::composeWithContext(context, event);
+        if (event == scene::COMPOSE_EVENT_DETACH)
+          return;
+        this->serviceDelivery(0, 0);
+
         scene::IBranchSeatDefinition *seat = this->generationSeat();
-        if (event != scene::COMPOSE_EVENT_DETACH && seat && seat->seatReservation()
-            && seat->seatReservation()->request().waiting() && this->getScene())
+        if (seat && seat->seatReservation() && seat->seatReservation()->request().waiting() && this->getScene())
           this->getScene()->requestLayoutAfterRun();
       }
 
       virtual void declareBindings(scene::BindingToken &token)
       {
         if (this->props.viewport)
-          token.watch(*this->props.viewport, this, &LazyViewNode::selectWindow, true);
+          token.watch(*this->props.viewport, this, &LazyViewNode::viewportChanged, false);
         // Observation changes registrations, never the borrowed revision fact.
         token.watch(const_cast<loka::core::State<loka::core::ListRevision> &>(this->props.list->revision()),
                     this,
                     &LazyViewNode::revisionChanged,
-                    true);
+                    false);
         // Props binding windows also cover changed geometry/list with an equal key.
-        this->refreshContent(0, this->props.list->size());
+        this->selectWindow();
+        this->serviceDelivery(0, this->props.list->size());
       }
       virtual void composeNode(scene::NodeComposition &c)
       {
@@ -474,7 +633,7 @@ namespace loka
         scene::NodeDefinitionBase *definition = this->composition().root();
         return definition ? definition->asBranchSeatDefinition() : 0;
       }
-      void selectWindow()
+      bool selectWindow()
       {
         scene::IBranchSeatDefinition *seat = this->generationSeat();
         const bool wasPending = seat && seat->needsBranchDeclaration();
@@ -487,20 +646,22 @@ namespace loka
         loka::core::StateTrackerGuard guard(this->asStateOwner()->tracker());
         this->viewport_.set(viewport);
         this->selection_.set(LazyViewKey(window, this->props.list->revision().get().structure));
-        // Returning to the installed key cancels replacement. Replay content
-        // skipped while pending; the guard still refuses a different key.
-        if (wasPending)
-          this->refreshContent(0, this->props.list->size());
+        return wasPending;
+      }
+      void viewportChanged()
+      {
+        if (this->selectWindow())
+          this->serviceDelivery(0, this->props.list->size());
       }
       void revisionChanged()
       {
-        this->selectWindow();
+        const bool wasPending = this->selectWindow();
         const loka::core::ListChange change = this->props.list->revision().get().change;
-        this->refreshContent(change.kind == loka::core::LIST_BATCH ? 0 : change.first,
-                             change.kind == loka::core::LIST_BATCH ? this->props.list->size()
-                                                                   : change.first + change.count);
+        this->serviceDelivery(wasPending || change.kind == loka::core::LIST_BATCH ? 0 : change.first,
+                              wasPending || change.kind == loka::core::LIST_BATCH ? this->props.list->size()
+                                                                                  : change.first + change.count);
       }
-      void refreshContent(unsigned first, unsigned end)
+      void serviceDelivery(unsigned first, unsigned end)
       {
         scene::IBranchSeatDefinition *seat = this->generationSeat();
         // Mixed structure/content and refused replacement belong to the next generation.
@@ -508,7 +669,7 @@ namespace loka
           return;
         LazyGenerationNode<T> *generation = static_cast<LazyGenerationNode<T> *>(this->childrenHead());
         if (generation)
-          generation->refresh(first, end);
+          generation->serviceDelivery(first, end, this->getScene());
       }
       scene::NodeState<loka::core::Frame> viewport_;
       scene::NodeState<LazyViewKey> selection_;

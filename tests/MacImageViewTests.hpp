@@ -5,5 +5,7 @@ void testMacImageViewConvertsBitmapToDeviceRGB();
 void testMacImageViewPreservesNonBitmapImage();
 void testMacImageViewRetainedApplyRefreshesFit();
 void testMacImageViewRetainedApplyFollowsNewImageState();
+void testMacImageViewUnsizedIntrinsicEmptyKeepsFollowingY();
+void testMacImageViewDeclaredAutoAndValidLayout();
 
 #endif
