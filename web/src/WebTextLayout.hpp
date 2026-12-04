@@ -149,7 +149,8 @@ public:
   static int rowEstimate(short &line, short &button);
   /** Cost: natural query once; one temporary normalized run and one service query, no publication.
       `out` is written only on ANSWERED. */
-  static WebNaturalAnswer natural(const loka::core::String &, const WebTextConstraint &, bool button, bool height, short &out);
+  static WebNaturalAnswer
+  natural(const loka::core::String &, const WebTextConstraint &, bool button, bool height, short &out);
 };
 /** Cost: leaf constraint once per visit; six generated size comparisons; deliberate JS fontKey twin. */
 int WebFontKey(const loka::app::TextStyle &);
