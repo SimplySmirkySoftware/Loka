@@ -152,7 +152,12 @@ namespace loka
             childState.height = variable ? static_cast<short>(cell.height) : p.cellHeight;
             traversal->layoutChild(child, childState);
           }
-          return variable ? finish(*canvas, CANVAS_LAYOUT_READY, resultY) : resultY;
+          if (variable)
+          {
+            width = pass.extentWidth();
+            return finish(*canvas, CANVAS_LAYOUT_READY, resultY);
+          }
+          return resultY;
         }
 
       private:

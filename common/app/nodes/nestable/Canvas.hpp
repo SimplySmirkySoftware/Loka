@@ -120,6 +120,10 @@ namespace loka
       {
         return this->status_;
       }
+      int extentWidth() const
+      {
+        return this->width_;
+      }
       int extentHeight() const
       {
         return this->height_;

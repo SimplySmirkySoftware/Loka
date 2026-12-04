@@ -25,6 +25,7 @@ namespace
   using loka::dsl::testing::SceneTestAccess;
   int calls, residentCalls, binds;
   bool includeText, refuseNextApply;
+  void (*beforeAssign)() = 0;
   void (*afterAssign)() = 0;
   void (*onBind)() = 0;
   void (*onConstruct)() = 0;
@@ -125,6 +126,8 @@ namespace loka
             refuseNextApply = false;
             return false;
           }
+          if (beforeAssign)
+            beforeAssign();
           row->props = p;
           if (afterAssign)
             afterAssign();
@@ -347,7 +350,8 @@ namespace
     explicit Visits(CanvasNode &canvas, int base, int width)
         : count(0),
           visited(0),
-          afterFirst(0)
+          afterFirst(0),
+          origin(0)
     {
       for (Node *n = canvas.childrenHead(); n; n = n->nextInComposition)
       {
@@ -878,9 +882,32 @@ namespace
     LOKA_VERIFY(inner.visited == 1 && width == 10 && state.y == SHRT_MAX);
   }
 
+  void verifyShortPass(CanvasNode &canvas, short width, short bottom)
+  {
+    Visits visits(canvas, 0, width);
+    LayoutState state;
+    const short returned = layout::CanvasPlatformLayoutHandler::layoutShort(canvas, state, visits);
+    LOKA_VERIFY(returned == width && state.y == bottom && visits.visited == 5);
+    LOKA_VERIFY(canvas.layoutStatus() == CANVAS_LAYOUT_READY);
+  }
+
+  void resizeAndReenterShortRail()
+  {
+    setView(*during, Frame(0, 0, 7, 100));
+    verifyShortPass(*during->canvas(), 10, 50);
+  }
+
+  void projectBeforeAssignment()
+  {
+    beforeAssign = 0;
+    LOKA_VERIFY(static_cast<RowNode *>(during->canvas()->childrenHead())->props.height == 3);
+    verifyPass(*during, 0, during->list);
+  }
+
   void projectInsideApplier()
   {
     afterAssign = 0;
+    LOKA_VERIFY(static_cast<RowNode *>(during->canvas()->childrenHead())->props.height == 4);
     verifyPass(*during, 0, during->list);
   }
 
@@ -932,6 +959,14 @@ void testLazyListShortRailNestedBottom()
   Visits outer(*f.canvas(), 0, 10);
   outer.afterFirst = shrinkAndReenterShortRail;
   LOKA_VERIFY(outer.run(*f.canvas()) == 30000 && outer.visited == 1);
+
+  Fixture sized(12, false, false, 10, 5, false, false, -1);
+  during = &sized;
+  sized.scroll(Frame(0, 0, 10, 100));
+  Visits wide(*sized.canvas(), 0, 10);
+  wide.afterFirst = resizeAndReenterShortRail;
+  LOKA_VERIFY(wide.run(*sized.canvas()) == 50 && wide.visited == 5);
+  verifyShortPass(*sized.canvas(), 7, 35);
 }
 
 void testLazyListCustomApplierProjectsInstalledHeight()
@@ -940,10 +975,13 @@ void testLazyListCustomApplierProjectsInstalledHeight()
   during = &f;
   f.scroll(Frame(0, 0, 10, 32));
   verifyPass(f, 0, f.list);
+  beforeAssign = projectBeforeAssignment;
   afterAssign = projectInsideApplier;
   LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(4)) == EDIT_OK);
-  LOKA_VERIFY(!afterAssign);
+  LOKA_VERIFY(!beforeAssign && !afterAssign);
+  const int afterApply = residentCalls;
   verifyPass(f, 0, f.list);
+  LOKA_VERIFY(residentCalls == afterApply + 5);
 
   Visits outer(*f.canvas(), 0, 10), inner(*f.canvas(), 0, 10);
   nested = &inner;

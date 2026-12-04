@@ -293,8 +293,8 @@ namespace loka
           {
             this->preparedWidth_ = 0;
           }
-          const ResidentPass &
-          prepare(const CanvasPlacement &placement, ResidentPass &pass, unsigned count, scene::Scene *scene)
+          const ResidentPass &prepare(
+              const CanvasPlacement &placement, ResidentPass &pass, unsigned count, scene::Scene *scene, bool reusable)
           {
             if (this->active_)
               return this->active_->borrow();
@@ -311,7 +311,7 @@ namespace loka
                   break;
               }
               this->slice_.finish();
-              this->preparedWidth_ = width;
+              this->preparedWidth_ = reusable ? width : 0;
             }
             pass.open(this->active_, scene, this->slice_, this->base_, placement, count);
             return pass;
@@ -334,8 +334,11 @@ namespace loka
           }
           const ResidentPass &prepare(const CanvasPlacement &placement, ResidentPass &pass) const
           {
-            return this->root_ ? this->root_->prepare(
-                                     placement, pass, this->root_->key_.window.count, this->root_->stateOwner_.scene())
+            return this->root_ ? this->root_->prepare(placement,
+                                                      pass,
+                                                      this->root_->key_.window.count,
+                                                      this->root_->stateOwner_.scene(),
+                                                      this->root_->delivery_ != Generation::WALKING)
                                : pass;
           }
 
