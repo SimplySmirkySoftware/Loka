@@ -1,0 +1,327 @@
+#ifndef LOKA_APP_NODES_NESTABLE_LAZY_LIST_HPP
+#define LOKA_APP_NODES_NESTABLE_LAZY_LIST_HPP
+
+#include "app/nodes/nestable/LazyView.hpp"
+#include "app/layout/LazySpans.hpp"
+
+namespace loka
+{
+#ifdef TEST_BUILD
+  namespace testing
+  {
+    void recordLazyListLayoutWake();
+  }
+#endif
+  namespace app
+  {
+    /** Width available to one vertical list item, in layout coordinates. */
+    struct LazyItemOffer
+    {
+      int width;
+    };
+    template <class T> class LazyListNode;
+    namespace lazy_view_detail
+    {
+      template <class T> class ListFamily;
+      /** Height is a synchronous, pure function of the compared Props and offer. */
+      template <class T> struct ItemHeight
+      {
+        static void require()
+        {
+          int (T::*member)(const LazyItemOffer &) const = &T::lazyHeight;
+          (void)member;
+        }
+        static int read(const T &value, int width)
+        {
+          const LazyItemOffer offer = {width};
+          return value.lazyHeight(offer);
+        }
+      };
+    } // namespace lazy_view_detail
+
+    /** Borrows the ancestor's list attachment and optional viewport. */
+    template <class T> struct LazyListProps : scene::NodePropsBase<LazyListProps<T> >
+    {
+      typedef LazyListProps TypeTag;
+      typedef LazyListNode<T> NodeType;
+      template <class List>
+      LazyListProps(const core::ObservableList<T> &source, reservation::SeatNodes<List> nodes, unsigned maximum)
+          : recipe(nodes, maximum),
+            list(&source),
+            viewport(0),
+            margin(1)
+      {
+        lazy_view_detail::ItemHeight<T>::require();
+      }
+      bool operator<(const scene::PropsBase &rhs) const
+      {
+        if (rhs.propsTypeId() != this->propsTypeId())
+          return false;
+        const LazyListProps &p = static_cast<const LazyListProps &>(rhs);
+        if (!(this->recipe == p.recipe))
+          return this->recipe < p.recipe;
+        if (this->list != p.list)
+          return std::less<const core::ObservableList<T> *>()(this->list, p.list);
+        if (this->viewport != p.viewport)
+          return std::less<core::State<core::Frame> *>()(this->viewport, p.viewport);
+        return this->margin < p.margin;
+      }
+      lazy_view_detail::WindowRecipe<T, lazy_view_detail::ListFamily<T> > recipe;
+      const core::ObservableList<T> *list;
+      core::State<core::Frame> *viewport;
+      unsigned short margin;
+    };
+
+    namespace lazy_view_detail
+    {
+      /** Edges belong to one owner entry, including successful applies before a redirect. */
+      class EntryChanges
+      {
+      public:
+        EntryChanges()
+            : layout_(false),
+              full_(false)
+        {
+        }
+        void applied(bool edge)
+        {
+          this->layout_ |= edge;
+        }
+        void replay()
+        {
+          this->full_ = true;
+        }
+        bool fullDelivery() const
+        {
+          return this->full_;
+        }
+        void finish(scene::BoundaryNode &owner) const
+        {
+          if (this->layout_)
+          {
+#ifdef TEST_BUILD
+            loka::testing::recordLazyListLayoutWake();
+#endif
+            owner.markViewDirty(scene::NODE_DIRTY_LAYOUT);
+          }
+        }
+
+      private:
+        bool layout_, full_;
+      };
+
+      /** One prefix allocation and external admission sequence per mounted owner. */
+      template <class T> class ListGeometry
+      {
+        typedef layout::LazySpans Spans;
+        typedef Spans::Stamp Stamp;
+        typedef LazyListProps<T> Props;
+        static Stamp stamp(const Props &p, int width)
+        {
+          const core::ListRevision &r = p.list->revision().get();
+          Stamp s = {p.list, r.structure, r.content, width, p.list->size()};
+          return s;
+        }
+        struct Input
+        {
+          Stamp measurement;
+          unsigned capacity;
+          const core::State<core::Frame> *binding;
+          core::Frame viewport;
+          unsigned short margin;
+          bool operator==(const Input &other) const
+          {
+            return measurement == other.measurement && capacity == other.capacity && binding == other.binding
+                   && viewport == other.viewport && margin == other.margin;
+          }
+        };
+
+      public:
+        explicit ListGeometry(const Props &p)
+            : props_(p),
+              last_(),
+              serial_(0)
+        {
+        }
+        const Props &liveProps() const
+        {
+          return this->props_;
+        }
+        layout::LazyExtent extent() const
+        {
+          return this->spans_.extent();
+        }
+        bool seed(const LazyViewKey &key, unsigned long content, int &base) const
+        {
+          const Props &p = this->props_;
+          if (p.list->revision().get().content != content)
+            return false;
+          if (!key.window.count)
+            return true;
+          return this->spans_.base(stamp(p, p.viewport ? p.viewport->get().width : 0), key.window.first, base);
+        }
+        layout::LazyWindow select(const core::Frame &view, EntryChanges &changes)
+        {
+          const Props &p = this->props_;
+          const Input sample = {stamp(p, view.width), p.list->capacity(), p.viewport, view, p.margin};
+          if (!(sample == this->last_))
+          {
+            changes.applied(this->last_.measurement.width != view.width);
+            this->last_ = sample;
+            ++this->serial_;
+            this->syncSpans(sample, changes);
+          }
+          return this->spans_.indicesIn(view, p.margin);
+        }
+
+      private:
+        int height(unsigned index, int width) const
+        {
+          return ItemHeight<T>::read(this->props_.list->at(static_cast<unsigned short>(index)).value, width);
+        }
+
+        void syncSpans(const Input &input, EntryChanges &changes)
+        {
+          Stamp next = input.measurement;
+          if (input.capacity > LOKA_LAZYFLEX_MAX_ITEMS)
+            next.list = 0;
+          const Stamp previous = this->spans_.completedStamp() ? *this->spans_.completedStamp() : Stamp();
+          if (previous.list && previous == next)
+            return;
+          const core::ListChange change = this->props_.list->revision().get().change;
+          Spans::Result result = Spans::REBUILD;
+          // Spans checks the exact predecessor. If it asks for a rebuild, reuse
+          // the sampled row there so a missed publication still costs at most N.
+          unsigned sampled = next.length;
+          int height = 0;
+          if (previous.list && previous.list == next.list && previous.width == next.width && change.count == 1)
+          {
+            if ((change.kind == core::LIST_INSERT || change.kind == core::LIST_UPDATE) && change.first < next.length)
+            {
+              sampled = change.first;
+              height = this->height(sampled, next.width);
+              if (change.kind == core::LIST_INSERT)
+                result = this->spans_.insert(previous, next, sampled, height);
+              else
+                result = this->spans_.update(previous, next, sampled, height);
+            }
+            else if (change.kind == core::LIST_REMOVE)
+              result = this->spans_.remove(previous, next, change.first);
+          }
+          if (result.action == Spans::REBUILD)
+          {
+            if (previous.list != next.list || previous.structure != next.structure || previous.content != next.content)
+              changes.replay();
+            result = this->spans_.begin(next, input.capacity, this->serial_);
+            if (result.action == Spans::BUILDING)
+            {
+              for (unsigned i = 0; i < next.length; ++i)
+                if (!this->spans_.append(i == sampled ? height : this->height(i, next.width)))
+                  break;
+              result = this->spans_.finish();
+            }
+          }
+          changes.applied(result.extentChanged);
+        }
+        const Props &props_;
+        Spans spans_;
+        Input last_;
+        unsigned long serial_;
+      };
+
+      template <class T> class ListFamily : public ListGeometry<T>
+      {
+      public:
+        typedef LazyListProps<T> Props;
+        typedef ListGeometry<T> Inputs;
+        typedef lazy_view_detail::EntryChanges EntryChanges;
+        class ResidentBase
+        {
+        protected:
+          ResidentBase()
+              : base_(0)
+          {
+          }
+          bool seed(const Inputs &inputs, const LazyViewKey &key, unsigned long content)
+          {
+            return inputs.seed(key, content, this->base_);
+          }
+
+        private:
+          int base_;
+        };
+        explicit ListFamily(const Props &p)
+            : ListGeometry<T>(p)
+        {
+        }
+        const Inputs &inputs(const Props &) const
+        {
+          return *this;
+        }
+        layout::LazyWindow select(const Props &, const core::Frame &view, EntryChanges &changes)
+        {
+          return Inputs::select(view, changes);
+        }
+        static const Props &live(const Inputs &inputs)
+        {
+          return inputs.liveProps();
+        }
+        static CanvasPlacement placement(const Inputs &inputs, unsigned first, const core::Frame &viewport)
+        {
+          // Until resident projection lands, extent-only placement skips the child traversal.
+          CanvasPlacement result = {layout::FixedGrid(1, 1),
+                                    core::Frame(0, 0, viewport.width, 0),
+                                    inputs.extent(),
+                                    first,
+                                    CanvasPlacement::PLACE_RESIDENTS};
+          return result;
+        }
+      };
+    } // namespace lazy_view_detail
+
+    template <class T> class LazyListNode : public lazy_view_detail::WindowOwner<T, lazy_view_detail::ListFamily<T> >
+    {
+    public:
+      explicit LazyListNode(const LazyListProps<T> &p)
+          : lazy_view_detail::WindowOwner<T, lazy_view_detail::ListFamily<T> >(p)
+      {
+      }
+      bool accepts(const LazyListProps<T> &p) const
+      {
+        return this->props.recipe == p.recipe
+               && (this->props.list->capacity() <= LOKA_LAZYFLEX_MAX_ITEMS || this->composition().root()
+                   || p.list->capacity() > LOKA_LAZYFLEX_MAX_ITEMS);
+      }
+    };
+    namespace scene
+    {
+      template <class NodeT, class T> struct NodePropsCompatibility<NodeT, LazyListProps<T> >
+      {
+        static bool accepts(const NodeT *node, const LazyListProps<T> &p)
+        {
+          return node->accepts(p);
+        }
+      };
+    } // namespace scene
+
+    template <class T> struct LazyListDefinition : scene::BoundaryDefinition<LazyListProps<T>, LazyListNode<T> >
+    {
+      typedef scene::BoundaryDefinition<LazyListProps<T>, LazyListNode<T> > Base;
+      explicit LazyListDefinition(const LazyListProps<T> &p)
+          : Base(p)
+      {
+      }
+      LazyListDefinition &margin(unsigned short value)
+      {
+        this->props.margin = value;
+        return *this;
+      }
+      LazyListDefinition &viewport(core::State<core::Frame> &value)
+      {
+        this->props.viewport = &value;
+        return *this;
+      }
+    };
+  } // namespace app
+} // namespace loka
+#endif

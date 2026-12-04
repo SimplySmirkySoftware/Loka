@@ -1218,3 +1218,11 @@ loka_compile_pin(image-view-image-double-attr
 loka_compile_pin(image-view-double-file
   REFUSES pins/refuses_image_view_double_file.cpp
   ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(lazylist-missing
+  REFUSES pins/refuses_lazylist_missing.cpp
+  ACCEPTS pins/accepts_lazylist_missing_fixed.cpp)
+
+loka_compile_pin(lazylist-signature
+  REFUSES pins/refuses_lazylist_signature.cpp
+  ACCEPTS pins/accepts_lazylist_signature_fixed.cpp)

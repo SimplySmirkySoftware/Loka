@@ -31,6 +31,7 @@ set(LOKA_SHARED_TEST_SOURCES
   ${_LOKA_TEST_SOURCE_ROOT}/tests/LazyLayoutTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/LazySpansTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/LazyViewTests.cpp
+  ${_LOKA_TEST_SOURCE_ROOT}/tests/LazyVariableListTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/TextDocumentKernelTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/TextDocumentViewTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/TextReaderTests.cpp

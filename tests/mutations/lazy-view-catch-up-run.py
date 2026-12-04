@@ -38,9 +38,10 @@ MUTATIONS = [
     ("ack-failed-pass", VIEW, "if (!this->matches(list))\n          this->items_.owe(0, window.count);",
      "if (!this->matches(list))\n          " + DISCARD, "testLazyViewEqualRevisionSourceSwap", STALE_PROPS),
     ("service-before-outgoing-detach", VIEW, AFTER_CAPTURE,
-     AFTER_CAPTURE + "\n        this->serviceDelivery(0, 0, this->componentContext()->scene());",
+     AFTER_CAPTURE + "\n        typename Family::EntryChanges changes;\n"
+     "        this->serviceDelivery(0, 0, this->componentContext()->scene(), changes);",
      "testLazyViewOutgoingDetachDelivery", STALE_PROPS,
-     ("        this->serviceDelivery(0, 0);\n", "")),
+     ("          this->serviceDelivery(0, 0);\n", "")),
     ("live-construction", VIEW, "lazy_view_detail::ItemValue<T>(\n              this->source_->at(static_cast<unsigned short>(window.first + i)).value)",
      "LazyItem<T>(*this->source_, static_cast<unsigned short>(window.first + i))",
      "testLazyViewBuildsFromCapturedRows", "constructed[i] == 9 + i"),

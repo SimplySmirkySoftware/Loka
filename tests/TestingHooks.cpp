@@ -37,6 +37,15 @@ namespace loka
       unsigned receivePendingTolerances = 0;
       unsigned buttonDrawConversionRefusals = 0;
     } // namespace
+    static unsigned lazyListLayoutWakes;
+    void recordLazyListLayoutWake()
+    {
+      ++lazyListLayoutWakes;
+    }
+    unsigned lazyListLayoutWakeCount()
+    {
+      return lazyListLayoutWakes;
+    }
     static int lazyItemCloneCountdown;
     void failLazyItemValueClone(int ordinal)
     {
@@ -394,14 +403,16 @@ namespace loka
         int g_allocationsUntilFailure = 0;
         int g_allocationLive = 0;
         int g_allocationAttempts = 0;
+        int g_matchingAttempts = 0;
 
         void *allocateWithFailures(std::size_t size, const LokaAllocationSite &site)
         {
           ++g_allocationAttempts;
-          if (g_allocationsUntilFailure > 0 && site.ownerTag && site.typeTag
-              && std::strcmp(site.ownerTag, g_failureOwner) == 0 && std::strcmp(site.typeTag, g_failureType) == 0)
+          if (site.ownerTag && site.typeTag && std::strcmp(site.ownerTag, g_failureOwner) == 0
+              && std::strcmp(site.typeTag, g_failureType) == 0)
           {
-            if (--g_allocationsUntilFailure == 0)
+            ++g_matchingAttempts;
+            if (g_allocationsUntilFailure > 0 && --g_allocationsUntilFailure == 0)
               return 0;
           }
           void *memory = new (std::nothrow) char[size];
@@ -430,6 +441,7 @@ namespace loka
         g_failureType = type;
         g_allocationsUntilFailure = count;
         g_allocationAttempts = 0;
+        g_matchingAttempts = 0;
         LokaAllocSetBackend(&allocateWithFailures, &freeWithFailures);
       }
 
@@ -440,6 +452,10 @@ namespace loka
         g_allocationsUntilFailure = 0;
       }
 
+      int lokaAllocMatchingAttempts()
+      {
+        return g_matchingAttempts;
+      }
       int lokaAllocRawLive()
       {
         return g_allocationLive;

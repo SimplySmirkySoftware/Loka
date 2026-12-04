@@ -88,6 +88,7 @@ void testFileImageViewLocatorAndPaths();
 #include "CanvasLayoutTests.hpp"
 #include "LazyScopeTests.hpp"
 #include "LazyViewTests.hpp"
+#include "LazyVariableListTests.hpp"
 #include "LazyLayoutTests.hpp"
 #include "LazySpansTests.hpp"
 #include "PropsReconciliationTests.hpp"

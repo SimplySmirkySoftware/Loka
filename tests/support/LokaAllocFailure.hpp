@@ -12,6 +12,7 @@ namespace loka
       // Refuse only the count-th matching allocation; zero disables refusal.
       void failLokaAllocRaw(const char *owner, const char *type, int count);
       void allowLokaAllocRaw();
+      int lokaAllocMatchingAttempts();
       int lokaAllocRawLive();
       int lokaAllocRawAttempts();
     } // namespace testing
