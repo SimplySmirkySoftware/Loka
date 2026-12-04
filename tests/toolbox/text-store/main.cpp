@@ -28,8 +28,16 @@ namespace
 {
   std::FILE *transcript;
   unsigned passes, failures;
-  bool samplingBirth;
+  bool samplingBirth, traceLarge;
 } // namespace
+void loka::toolbox::testing::trace(const char *step)
+{
+  if (traceLarge)
+  {
+    std::fprintf(transcript, "TRACE %s ticks=%lu\r", step, static_cast<unsigned long>(TickCount()));
+    std::fflush(transcript);
+  }
+}
 void loka::toolbox::testing::record(const char *label, bool pass)
 {
   if (pass)
@@ -37,7 +45,7 @@ void loka::toolbox::testing::record(const char *label, bool pass)
   else
     ++failures;
   if (samplingBirth && pass)
-    return; // Count successful hook checks without synchronous transcript I/O in the timed interval.
+    return; // Count successful hook checks. Only TRACE and failures write during a timed birth.
   std::fprintf(transcript, "%s %s\r", pass ? "PASS" : "FAIL", label);
 }
 namespace
@@ -51,7 +59,7 @@ namespace
     LOKA_VERIFY(TextReplacement::FromUtf8(blob, placement, value) == TEXT_DOCUMENT_OK);
     return value;
   }
-  bool timeBirth, checkOldMark;
+  bool checkOldMark;
   class Controller : public ToolboxScenePlatformController
   {
   public:
@@ -72,22 +80,24 @@ namespace
       {
         // The kernel has read the old row before entering create. Exercise its
         // change latch at the rail door, then consume it before the kernel reread.
-        unsigned long n = TXNGetChangeCount(TextStoreAccess::object(*old));
+        unsigned long n = STORE_RESULT(TXNGetChangeCount, TXNGetChangeCount(TextStoreAccess::object(*old)));
         TextStoreAccess::entry(*old, n + 1);
         TextStoreAccess::entry(*old, n);
       }
       const unsigned failuresBefore = failures;
-      samplingBirth = timeBirth;
+      samplingBirth = traceLarge;
+      trace("before createTextStore");
       const unsigned long start = TickCount();
       const TextStoreBirth result = ToolboxScenePlatformController::createTextStore(source, old, out, reading);
       const unsigned long ticks = static_cast<unsigned long>(TickCount()) - start;
+      trace("after createTextStore");
       samplingBirth = false;
-      if (timeBirth && failuresBefore == failures)
+      if (traceLarge && failuresBefore == failures)
         std::fprintf(transcript,
-                     "INFO 32769-unit whole birth %s ticks=%lu\r",
+                     "INFO 32769-unit whole birth %s ticks=%lu (includes trace I/O)\r",
                      result == TEXT_STORE_BORN ? "success" : "refused",
                      ticks);
-      checkBirthFiles(result);
+      STORE_VOID(checkBirthFiles, checkBirthFiles(result));
       if (checkOldMark && old)
       {
         TextStoreReading preserved;
@@ -101,9 +111,39 @@ namespace
       }
       return result;
     }
+    virtual void retireTextStore(TextStoreRow &row)
+    {
+      STORE_VOID(retireTextStore, ToolboxScenePlatformController::retireTextStore(row));
+    }
+    virtual bool peekTextStore(TextStoreRow &row)
+    {
+      return STORE_RESULT(peekTextStore, ToolboxScenePlatformController::peekTextStore(row));
+    }
+    virtual TextChunkResult readTextChunk(TextStoreRow &row,
+                                          unsigned long &offset,
+                                          unsigned long end,
+                                          char *out,
+                                          unsigned long capacity,
+                                          unsigned long &written)
+    {
+      char step[96];
+      if (traceLarge)
+      {
+        std::sprintf(step, "before readTextChunk offset=%lu", offset);
+        trace(step);
+      }
+      const TextChunkResult result =
+          ToolboxScenePlatformController::readTextChunk(row, offset, end, out, capacity, written);
+      if (traceLarge)
+      {
+        std::sprintf(step, "after readTextChunk offset=%lu written=%lu result=%d", offset, written, int(result));
+        trace(step);
+      }
+      return result;
+    }
     virtual bool readTextStore(TextStoreRow &row, TextStoreReading &out)
     {
-      const bool ok = ToolboxScenePlatformController::readTextStore(row, out);
+      const bool ok = STORE_RESULT(readTextStore, ToolboxScenePlatformController::readTextStore(row, out));
       if (this->readingNumber)
       {
         const bool first = this->readingNumber == 1;
@@ -182,11 +222,13 @@ namespace
   bool nativeBody(TXNObject object, const UInt16 *units, unsigned long count)
   {
     Handle data = 0;
-    const bool ok = TXNGetData(object, 0, kTXNEndOffset, &data) == noErr && TXNDataSize(object) == 2 * count
-                    && (data ? GetHandleSize(data) == static_cast<long>(2 * count) : count == 0)
-                    && (!count || !std::memcmp(*data, units, 2 * count));
+    const bool ok =
+        STORE_RESULT(TXNGetData, TXNGetData(object, 0, kTXNEndOffset, &data)) == noErr
+        && STORE_RESULT(TXNDataSize, TXNDataSize(object)) == 2 * count
+        && (data ? STORE_RESULT(GetHandleSize, GetHandleSize(data)) == static_cast<long>(2 * count) : count == 0)
+        && (!count || !std::memcmp(*data, units, 2 * count));
     if (data)
-      DisposeHandle(data);
+      STORE_VOID(DisposeHandle, DisposeHandle(data));
     return ok;
   }
 
@@ -200,8 +242,11 @@ namespace
     TextStoreRow &row = *controller.fresh;
     TXNObject object = TextStoreAccess::object(row);
     TXNActionKey action;
-    record("MLTE attached to offscreen port", TXNIsObjectAttachedToWindow(object));
-    record("opening undo and redo empty", !TXNCanUndo(object, &action) && !TXNCanRedo(object, &action));
+    record("MLTE attached to offscreen port",
+           STORE_RESULT(TXNIsObjectAttachedToWindow, TXNIsObjectAttachedToWindow(object)));
+    record("opening undo and redo empty",
+           !STORE_RESULT(TXNCanUndo, TXNCanUndo(object, &action))
+               && !STORE_RESULT(TXNCanRedo, TXNCanRedo(object, &action)));
     TextChangedRange range;
     TextStoreReading reading;
     record("opening full range", controller.birthReading.queryRange(range) && range == TextChangedRange(0, 0, count));
@@ -213,28 +258,34 @@ namespace
     const unsigned long length = std::strlen(utf8);
     char bytes[512];
     TextChunkResult result;
+    unsigned long previous = 0;
     while ((result = controller.readTextChunk(row, cursor, kTextNativeEnd, bytes, sizeof bytes, written))
            == TEXT_CHUNK_PROGRESS)
     {
-      if (!written || written > length - compared || std::memcmp(bytes, utf8 + compared, written))
+      if (cursor <= previous || !written || written > length - compared || std::memcmp(bytes, utf8 + compared, written))
         break;
+      previous = cursor;
       compared += written;
     }
     record("opening normalized UTF-8", result == TEXT_CHUNK_END && compared == length && cursor == count);
     // P43J used a focused visible window for real key delivery after checking the parked object.
-    LOKA_VERIFY(TXNAttachObjectToWindow(object, reinterpret_cast<GWorldPtr>(window.window()), true) == noErr);
-    SetPort(window.window());
-    TXNFocus(object, true);
+    LOKA_VERIFY(STORE_RESULT(TXNAttachObjectToWindow,
+                             TXNAttachObjectToWindow(object, reinterpret_cast<GWorldPtr>(window.window()), true))
+                == noErr);
+    STORE_VOID(SetPort, SetPort(window.window()));
+    STORE_VOID(TXNFocus, TXNFocus(object, true));
     EventRecord key = {};
     key.what = keyDown;
     key.message = (7 << 8) | 'x';
     key.when = TickCount();
-    GetMouse(&key.where);
-    LocalToGlobal(&key.where);
-    TXNKeyDown(object, &key);
+    STORE_VOID(GetMouse, GetMouse(&key.where));
+    STORE_VOID(LocalToGlobal, LocalToGlobal(&key.where));
+    STORE_VOID(TXNKeyDown, TXNKeyDown(object, &key));
     Handle typed = 0;
-    bool landed = TXNDataSize(object) == 2 * (count + 1) && TXNCanUndo(object, &action)
-                  && TXNGetData(object, caret, caret + 1, &typed) == noErr && typed && GetHandleSize(typed) == 2;
+    bool landed = STORE_RESULT(TXNDataSize, TXNDataSize(object)) == 2 * (count + 1)
+                  && STORE_RESULT(TXNCanUndo, TXNCanUndo(object, &action))
+                  && STORE_RESULT(TXNGetData, TXNGetData(object, caret, caret + 1, &typed)) == noErr && typed
+                  && STORE_RESULT(GetHandleSize, GetHandleSize(typed)) == 2;
     if (landed)
     {
       UInt16 unit = *reinterpret_cast<const UInt16 *>(*typed);
@@ -242,11 +293,11 @@ namespace
     }
     record("typed key landed at opening caret", landed);
     if (typed)
-      DisposeHandle(typed);
-    TXNUndo(object);
-    TXNUndo(object);
+      STORE_VOID(DisposeHandle, DisposeHandle(typed));
+    STORE_VOID(TXNUndo, TXNUndo(object));
+    STORE_VOID(TXNUndo, TXNUndo(object));
     record("two undos preserve opening units", nativeBody(object, units, count));
-    TXNFocus(object, false);
+    STORE_VOID(TXNFocus, TXNFocus(object, false));
   }
 
   void countFact(void *count)
@@ -254,6 +305,28 @@ namespace
     ++*static_cast<unsigned *>(count);
   }
 
+  void traceFact(void *)
+  {
+    trace("document fact observed");
+  }
+  void traceReply(void *)
+  {
+    trace("replacement reply observed");
+  }
+  void reconcileReplacement(WindowAdmissionTestApp &app, TextDocument &document)
+  {
+    if (traceLarge)
+    {
+      document.fact()->bind(&traceFact, 0, false);
+      document.replaceReply()->bind(&traceReply, 0, false);
+    }
+    STORE_VOID(reconcileAtCompletion, app.reconcileAtCompletion());
+    if (traceLarge)
+    {
+      document.replaceReply()->unbind(&traceReply, 0);
+      document.fact()->unbind(&traceFact, 0);
+    }
+  }
   void failureMatrix(Controller &controller,
                      WindowAdmissionTestApp &app,
                      TextDocument &document,
@@ -295,11 +368,13 @@ namespace
       failure = cases[i].failure;
       std::fprintf(transcript, "INFO refusal case=%d\r", int(failure));
       const unsigned created = createdObjects, disposed = deletedObjects;
-      timeBirth = failure == CONTENT;
-      LOKA_VERIFY(document.replace(failure == NONE ? nul : timeBirth ? large : small) == POST_ACCEPTED);
+      traceLarge = failure == CONTENT;
+      trace("before replace (refusal)");
+      LOKA_VERIFY(document.replace(failure == NONE ? nul : traceLarge ? large : small) == POST_ACCEPTED);
+      trace("after replace (refusal)");
       checkOldMark = true;
-      app.reconcileAtCompletion();
-      checkOldMark = timeBirth = false;
+      reconcileReplacement(app, document);
+      checkOldMark = traceLarge = false;
       document.fact()->unbind(&countFact, &writes);
       const Reply<TextReplacement> &reply = document.replaceReply()->get();
       record("refused replacement reason",
@@ -434,11 +509,18 @@ namespace
       encoded[3 * i + 2] = static_cast<char>(0x80 | (u & 63));
     }
     const TextReplacement large = replacement(encoded, sizeof(encoded) - 1);
-    timeBirth = true;
+    traceLarge = true;
+    trace("before replace (success)");
+    TextStoreRow *previous = controller.fresh;
     LOKA_VERIFY(document->replace(large) == POST_ACCEPTED);
-    app.reconcileAtCompletion();
-    timeBirth = false;
-    checkOpening(controller, native, unique, 32769, encoded, 32769);
+    trace("after replace (success)");
+    reconcileReplacement(app, *document);
+    const bool born = controller.fresh && controller.fresh != previous;
+    record("large replacement published",
+           born && document->replaceReply()->get().kind() == Reply<TextReplacement>::GRANTED);
+    if (born)
+      STORE_VOID(checkOpening, checkOpening(controller, native, unique, 32769, encoded, 32769));
+    traceLarge = false;
     failureMatrix(controller, app, *document, large);
   }
   void observeMlteNul()
