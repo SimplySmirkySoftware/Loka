@@ -37,15 +37,6 @@ namespace loka
       unsigned receivePendingTolerances = 0;
       unsigned buttonDrawConversionRefusals = 0;
     } // namespace
-    static unsigned lazyListLayoutWakes;
-    void recordLazyListLayoutWake()
-    {
-      ++lazyListLayoutWakes;
-    }
-    unsigned lazyListLayoutWakeCount()
-    {
-      return lazyListLayoutWakes;
-    }
     static int lazyItemCloneCountdown;
     void failLazyItemValueClone(int ordinal)
     {

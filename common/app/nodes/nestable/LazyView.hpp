@@ -339,6 +339,13 @@ namespace loka
         ItemIndex &operator=(const ItemIndex &);
       };
 
+      enum PropsDelivery
+      {
+        DELIVER_NONE,
+        DELIVER_CHANGE,
+        DELIVER_WINDOW
+      };
+
       /** Fixed windows borrow Props directly and carry no measurement or wake ledger. */
       template <class T> struct FixedFamily
       {
@@ -347,9 +354,11 @@ namespace loka
         struct EntryChanges
         {
           void applied(bool) {}
-          bool fullDelivery() const
+          PropsDelivery delivery(bool revisionNotification, core::ListChangeKind kind) const
           {
-            return false;
+            if (!revisionNotification)
+              return DELIVER_NONE;
+            return kind == core::LIST_BATCH ? DELIVER_WINDOW : DELIVER_CHANGE;
           }
           void finish(scene::BoundaryNode &) const {}
         };
@@ -714,20 +723,22 @@ namespace loka
         }
         void viewportChanged()
         {
-          EntryChanges changes;
-          if (this->selectWindow(changes) || changes.fullDelivery())
-            this->serviceDelivery(0, this->props.list->size(), changes);
-          changes.finish(*this);
+          this->observedInputChanged(false);
         }
         void revisionChanged()
         {
+          this->observedInputChanged(true);
+        }
+        void observedInputChanged(bool revisionNotification)
+        {
           EntryChanges changes;
-          const bool wasPending = this->selectWindow(changes) || changes.fullDelivery();
-          const loka::core::ListChange change = this->props.list->revision().get().change;
-          this->serviceDelivery(wasPending || change.kind == loka::core::LIST_BATCH ? 0 : change.first,
-                                wasPending || change.kind == loka::core::LIST_BATCH ? this->props.list->size()
-                                                                                    : change.first + change.count,
-                                changes);
+          const core::ListChange change = this->props.list->revision().get().change;
+          const bool wasPending = this->selectWindow(changes);
+          const PropsDelivery delivery = changes.delivery(revisionNotification, change.kind);
+          if (wasPending || delivery == DELIVER_WINDOW)
+            this->serviceDelivery(0, this->props.list->size(), changes);
+          else if (delivery == DELIVER_CHANGE)
+            this->serviceDelivery(change.first, change.first + change.count, changes);
           changes.finish(*this);
         }
         void serviceDelivery(unsigned first, unsigned end)

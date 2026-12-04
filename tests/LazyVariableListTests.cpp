@@ -11,7 +11,6 @@ namespace loka
 {
   namespace testing
   {
-    unsigned lazyListLayoutWakeCount();
     void failLazyItemValueClone(int ordinal);
   } // namespace testing
 } // namespace loka
@@ -22,7 +21,6 @@ namespace
   using namespace loka::app::scene;
   using namespace loka::core;
   using loka::dsl::testing::SceneTestAccess;
-  using loka::testing::lazyListLayoutWakeCount;
   int calls, binds;
   class RowNode;
   struct RowProps : NodePropsBase<RowProps>
@@ -66,6 +64,22 @@ namespace
   typedef LazyListDefinition<RowProps> Definition;
   typedef LazyListNode<RowProps> Owner;
   typedef LazyListProps<RowProps> Props;
+  class ObservedOwner : public Owner
+  {
+  public:
+    explicit ObservedOwner(const LazyListProps<RowProps> &p)
+        : Owner(p),
+          layoutOnlyRequests(0)
+    {
+    }
+    virtual bool flushViewDirtyImmediately(NodeDirtyFlags flags) const
+    {
+      if (flags == NODE_DIRTY_LAYOUT)
+        ++this->layoutOnlyRequests;
+      return Owner::flushViewDirtyImmediately(flags);
+    }
+    mutable unsigned layoutOnlyRequests;
+  };
   struct Model
   {
     List *source, *other;
@@ -97,7 +111,7 @@ namespace
                                     .arm(false, model->definition(*model->source))
                                     .otherwise(model->definition(*model->other)));
       else
-        c.declare(model->definition(*model->source));
+        c.declare(BoundaryDefinition<Props, ObservedOwner>(model->definition(*model->source).props));
     }
   };
   struct Fixture
@@ -182,17 +196,62 @@ namespace
     NullScenePlatformController platform;
     Scene scene;
   };
+  void widenOnRevision(void *data)
+  {
+    Fixture &f = *static_cast<Fixture *>(data);
+    StateTrackerGuard guard(&f.tracker);
+    f.view.set(Frame(0, 2, f.view.get().width + 1, 5));
+  }
 } // namespace
+
+void testLazyListPublicationAndLayoutRequests()
+{
+  Fixture f;
+  f.window(0, 3);
+  const ObservedOwner &owner = *static_cast<ObservedOwner *>(f.node());
+  const int bound = binds;
+  unsigned wake = owner.layoutOnlyRequests;
+  calls = 0;
+  LOKA_VERIFY(f.list.update(f.list.at(4).id, RowProps(4)) == EDIT_OK);
+  LOKA_VERIFY(owner.layoutOnlyRequests == wake + 1);
+  LOKA_VERIFY(calls == 1 && binds == bound && f.canvas()->placement().extent.frame.height == 16);
+  f.drain();
+  f.window(0, 3);
+  wake = owner.layoutOnlyRequests;
+  LOKA_VERIFY(f.list.update(f.list.at(4).id, RowProps(4)) == EDIT_OK);
+  f.drain();
+  LOKA_VERIFY(owner.layoutOnlyRequests == wake && binds == bound);
+
+  State<ListRevision> &revision = const_cast<State<ListRevision> &>(f.list.revision());
+  revision.bind(&widenOnRevision, &f, false, true, 1);
+  calls = 0;
+  LOKA_VERIFY(f.list.update(f.list.at(4).id, RowProps(5)) == EDIT_OK);
+  f.drain();
+  f.window(0, 3);
+  LOKA_VERIFY(f.view.get().width == 11 && calls == 5);
+  LOKA_VERIFY(binds == bound);
+
+  revision.bind(&widenOnRevision, &f, false, true, 1);
+  const ListOp<RowProps> edits[] = {ListOp<RowProps>(UPDATE, f.list.at(2).id, 0, RowProps(4)),
+                                    ListOp<RowProps>(UPDATE, f.list.at(4).id, 0, RowProps(6))};
+  ArrayListOpCursor<RowProps> batch(edits, 2);
+  calls = 0;
+  LOKA_VERIFY(f.list.apply(batch) == EDIT_OK);
+  f.drain();
+  f.window(0, 3);
+  LOKA_VERIFY(calls == 5 && binds == bound + 3);
+}
 
 void testLazyListOwnerEntryCosts()
 {
   Fixture f;
   LOKA_VERIFY(calls == 5);
   f.window(0, 3);
-  unsigned wake = lazyListLayoutWakeCount();
+  const ObservedOwner &owner = *static_cast<ObservedOwner *>(f.node());
+  unsigned wake = owner.layoutOnlyRequests;
   int bound = binds;
   LOKA_VERIFY(f.list.update(f.list.at(2).id, RowProps(4)) == EDIT_OK);
-  LOKA_VERIFY(calls == 6 && lazyListLayoutWakeCount() == wake + 1 && binds == bound + 1);
+  LOKA_VERIFY(calls == 6 && owner.layoutOnlyRequests == wake + 1 && binds == bound + 1);
   f.drain();
   calls = 0;
   LOKA_VERIFY(f.list.insert(0, RowProps(5)) == EDIT_OK);
@@ -210,12 +269,12 @@ void testLazyListOwnerEntryCosts()
   f.scroll(Frame(0, 3, 11, 5));
   LOKA_VERIFY(calls == 5);
   calls = 0;
-  wake = lazyListLayoutWakeCount();
+  bound = binds;
   f.rebind(f.list);
-  LOKA_VERIFY(calls == 0 && lazyListLayoutWakeCount() == wake + 1);
-  wake = lazyListLayoutWakeCount();
+  LOKA_VERIFY(calls == 0 && binds == bound + static_cast<int>(f.canvas()->childrenCount()));
+  wake = owner.layoutOnlyRequests;
   LOKA_VERIFY(f.list.update(f.list.at(4).id, RowProps(3)) == EDIT_OK);
-  LOKA_VERIFY(calls == 1 && lazyListLayoutWakeCount() == wake);
+  LOKA_VERIFY(calls == 1 && owner.layoutOnlyRequests == wake);
   // Sample the second source twice, leaving two publications between owner entries.
   Props isolated(f.other, Nodes(), 16);
   lazy_view_detail::ListGeometry<RowProps> geometry(isolated);
@@ -225,12 +284,15 @@ void testLazyListOwnerEntryCosts()
   LOKA_VERIFY(f.other.update(f.other.at(4).id, RowProps(7)) == EDIT_OK);
   calls = 0;
   geometry.select(f.view.get(), gap);
-  LOKA_VERIFY(calls == 5 && gap.fullDelivery() && geometry.extent().frame.height == 27);
+  LOKA_VERIFY(calls == 5 && gap.delivery(true, LIST_UPDATE) == lazy_view_detail::DELIVER_WINDOW
+              && geometry.extent().frame.height == 27);
   calls = 0;
   const ListOp<RowProps> edits[] = {ListOp<RowProps>(UPDATE, f.list.at(2).id, 0, RowProps(6)),
                                     ListOp<RowProps>(UPDATE, f.list.at(4).id, 0, RowProps(6))};
   ArrayListOpCursor<RowProps> batch(edits, 2);
+  bound = binds;
   LOKA_VERIFY(f.list.apply(batch) == EDIT_OK && calls == 5);
+  LOKA_VERIFY(binds == bound + static_cast<int>(f.canvas()->childrenCount()));
   LOKA_VERIFY(f.list.reset() == EDIT_OK);
   f.drain();
   f.window(0, 0);

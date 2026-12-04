@@ -6,12 +6,6 @@
 
 namespace loka
 {
-#ifdef TEST_BUILD
-  namespace testing
-  {
-    void recordLazyListLayoutWake();
-  }
-#endif
   namespace app
   {
     /** Width available to one vertical list item, in layout coordinates. */
@@ -80,34 +74,30 @@ namespace loka
       public:
         EntryChanges()
             : layout_(false),
-              full_(false)
+              delivery_(DELIVER_NONE)
         {
         }
         void applied(bool edge)
         {
           this->layout_ |= edge;
         }
-        void replay()
+        void setDelivery(PropsDelivery delivery)
         {
-          this->full_ = true;
+          this->delivery_ = delivery;
         }
-        bool fullDelivery() const
+        PropsDelivery delivery(bool, core::ListChangeKind) const
         {
-          return this->full_;
+          return this->delivery_;
         }
         void finish(scene::BoundaryNode &owner) const
         {
           if (this->layout_)
-          {
-#ifdef TEST_BUILD
-            loka::testing::recordLazyListLayoutWake();
-#endif
             owner.markViewDirty(scene::NODE_DIRTY_LAYOUT);
-          }
         }
 
       private:
-        bool layout_, full_;
+        bool layout_;
+        PropsDelivery delivery_;
       };
 
       /** One prefix allocation and external admission sequence per mounted owner. */
@@ -166,6 +156,8 @@ namespace loka
           const Input sample = {stamp(p, view.width), p.list->capacity(), p.viewport, view, p.margin};
           if (!(sample == this->last_))
           {
+            changes.setDelivery(
+                publicationDelivery(this->last_.measurement, sample.measurement, p.list->revision().get().change.kind));
             changes.applied(this->last_.measurement.width != view.width);
             this->last_ = sample;
             ++this->serial_;
@@ -175,6 +167,21 @@ namespace loka
         }
 
       private:
+        // Either watch can be first to sample a publication.
+        static PropsDelivery publicationDelivery(const Stamp &previous, const Stamp &next, core::ListChangeKind kind)
+        {
+          if (previous.list != next.list)
+            return DELIVER_WINDOW;
+          if (previous.structure == next.structure && previous.content == next.content)
+            return DELIVER_NONE;
+          if (kind == core::LIST_BATCH)
+            return DELIVER_WINDOW;
+          const bool update = kind == core::LIST_UPDATE;
+          if (next.structure == previous.structure + !update && next.content == previous.content + update)
+            return DELIVER_CHANGE;
+          return DELIVER_WINDOW;
+        }
+
         int height(unsigned index, int width) const
         {
           return ItemHeight<T>::read(this->props_.list->at(static_cast<unsigned short>(index)).value, width);
@@ -210,8 +217,6 @@ namespace loka
           }
           if (result.action == Spans::REBUILD)
           {
-            if (previous.list != next.list || previous.structure != next.structure || previous.content != next.content)
-              changes.replay();
             result = this->spans_.begin(next, input.capacity, this->serial_);
             if (result.action == Spans::BUILDING)
             {
