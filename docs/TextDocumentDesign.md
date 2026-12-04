@@ -624,8 +624,8 @@ Linux suite results do not establish native behavior.
 
 Above Textension 1.0, the Unicode controller parks its MLTE objects on one lazy
 offscreen GWorld. Each birth creates an independent windowless object, sets
-bottom-line input, installs UTF-16 with CR separators, attaches to the GWorld and
-places the caret. By Loka convention, both Toolbox and Win32 refuse U+0000 at
+bottom-line input, attaches to the GWorld and places the caret. By Loka
+convention, both Toolbox and Win32 refuse U+0000 at
 birth with NOT_REPRESENTABLE. Textension 1.0 and the TextEdit rail report
 UNSUPPORTED. The view doors still refuse attachment. Retiring a row cuts its kernel links.
 The controller deletes retired objects at the native drain and disposes its
@@ -638,10 +638,15 @@ including an empty interior interval, with at most two units per endpoint. One
 bounded data window supplies whole UTF-8 scalars and folds CR, LF and CRLF to LF.
 A refusal leaves the cursor in place. Each call disposes its own native handles.
 
-Toolbox retains the birth edit in MLTE's undo history (page 4t, P4). The first
-undo after initial birth empties the body. The first undo after a successful
-replacement also empties the body because each replacement starts with its own
-empty object.
+Initial birth and successful replacement both start with empty undo and redo
+histories. An empty body opens directly. On Textension 1.3 and later, a
+nonempty body is staged as UTF-16BE with CR separators in Temporary Items for
+one synchronous create call. The rail removes the file immediately after
+import and verifies the native bytes before attaching the object. A crash or
+persistent deletion failure can leave the staged file behind. Earlier versions
+refuse nonempty births. If staging, import, removal or verification fails,
+the app receives REFUSED in `replaceReply()` for a replacement. The old row
+keeps its body, selection, mark and undo history.
 
 ### Win32 document view (4w-2b)
 

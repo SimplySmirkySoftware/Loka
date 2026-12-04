@@ -2,7 +2,18 @@
 #include "ToolboxTextParking.hpp"
 #include "app/text/TextStoreSource.hpp"
 #include <MacMemory.h>
+#include <Files.h>
+#include <Script.h>
+#ifdef LOKA_TOOLBOX_MULTIVERSAL_INTERFACES
+// Folder Manager selectors absent from Multiversal's umbrella.
+static const short kOnSystemDisk = -32768;
+static const Boolean kCreateFolder = true;
+#else
+#include <Folders.h>
+#endif
 #include <climits>
+#include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <new>
 
@@ -56,15 +67,13 @@ namespace
     {
       return this->size_;
     }
-    OSStatus install(TXNObject object) const
+    const UInt16 *units() const
     {
-      UInt16 empty = 0;
-      return TXNSetData(object,
-                        kTXNUnicodeTextData,
-                        this->size_ ? this->units_ : &empty,
-                        this->size_ * sizeof(UInt16),
-                        0,
-                        kTXNEndOffset);
+      return this->units_;
+    }
+    long bytes() const
+    {
+      return static_cast<long>(this->size_ * sizeof(UInt16));
     }
 
   private:
@@ -87,10 +96,16 @@ namespace
       if (this->handle_)
         DisposeHandle(this->handle_);
     }
-    bool fetch(TXNObject object, unsigned long begin, unsigned long end)
+    OSStatus fetch(TXNObject object, unsigned long begin, unsigned long end)
     {
-      return TXNGetData(object, begin, end, &this->handle_) == noErr && this->handle_
-             && static_cast<unsigned long>(GetHandleSize(this->handle_)) == (end - begin) * sizeof(UInt16);
+      const OSStatus status = TXNGetData(object, begin, end, &this->handle_);
+      if (status != noErr)
+        return status;
+      if (!this->handle_)
+        return memFullErr;
+      if (static_cast<unsigned long>(GetHandleSize(this->handle_)) != (end - begin) * sizeof(UInt16))
+        return paramErr;
+      return noErr;
     }
     const UInt16 *units() const
     {
@@ -102,6 +117,129 @@ namespace
     NativeSlice &operator=(const NativeSlice &);
     Handle handle_;
   };
+  /** Owns only the candidate it created, for the duration of one synchronous birth. */
+  class BirthFile
+  {
+  public:
+    BirthFile()
+        : owned_(false),
+          fork_(0)
+    {
+    }
+    ~BirthFile()
+    {
+      this->closeFork();
+      if (this->remove() != noErr)
+        ::fputs("Loka: unable to remove temporary text store\n", stderr);
+    }
+
+    OSStatus stage(const BirthBuffer &buffer)
+    {
+      short volume;
+      SInt32 directory;
+      OSErr err = FindFolder(kOnSystemDisk, kTemporaryFolderType, kCreateFolder, &volume, &directory);
+      if (err != noErr)
+        return err;
+      unsigned char name[] = "\017Loka Text.tmp 1";
+      for (unsigned i = 0; i < 8; ++i)
+      {
+        name[name[0]] = static_cast<unsigned char>('1' + i);
+        err = FSMakeFSSpec(volume, directory, name, &this->spec_);
+        if (err != noErr && err != fnfErr)
+          return err;
+        err = FSpCreate(&this->spec_, 'ttxt', kTXNUnicodeTextFile, smSystemScript);
+        if (err != dupFNErr)
+          break;
+      }
+      if (err != noErr)
+        return err;
+      this->owned_ = true;
+      short fork;
+      err = FSpOpenDF(&this->spec_, fsWrPerm, &fork);
+      if (err != noErr)
+        return err;
+      this->fork_ = fork;
+      SInt32 count = buffer.bytes();
+      err = FSWrite(this->fork_, &count, buffer.units());
+      const OSErr closed = this->closeFork();
+      if (err != noErr)
+        return err;
+      if (count != buffer.bytes())
+        return dskFulErr;
+      return closed;
+    }
+    const FSSpec *spec() const
+    {
+      return this->owned_ ? &this->spec_ : 0;
+    }
+    OSErr remove()
+    {
+      if (!this->owned_)
+        return noErr;
+      const OSErr err = FSpDelete(&this->spec_);
+      if (err == noErr || err == fnfErr)
+        this->owned_ = false;
+      return err;
+    }
+
+  private:
+    OSErr closeFork()
+    {
+      if (!this->fork_)
+        return noErr;
+      const OSErr err = FSClose(this->fork_);
+      if (err == noErr)
+        this->fork_ = 0;
+      return err;
+    }
+    BirthFile(const BirthFile &);
+    BirthFile &operator=(const BirthFile &);
+    FSSpec spec_;
+    bool owned_;
+    short fork_;
+  };
+
+  OSStatus openObject(const BirthBuffer &buffer, TXNObject &object)
+  {
+    BirthFile file;
+    OSStatus status = buffer.size() ? file.stage(buffer) : static_cast<OSStatus>(noErr);
+    if (status == noErr)
+    {
+      TXNFrameID frame;
+      // A narrow parked frame makes MLTE 1.3 line layout quadratic in the body: on Mac OS 9.2.2,
+      // 8,192 units took 566 ticks at 32 px and 32,769 CJK units never returned. A 4,000 px frame
+      // laid out 32,769 units in 42 ticks (probe P43L).
+      Rect rect = {0, 0, 32, 4000};
+      status = TXNNewObject(file.spec(),
+                            0,
+                            &rect,
+                            kTXNDoNotInstallDragProcsMask,
+                            kTXNTextEditStyleFrameType,
+                            buffer.size() ? kTXNUnicodeTextFile : kTXNTextFile,
+                            kTXNUnicodeEncoding,
+                            &object,
+                            &frame,
+                            0);
+    }
+    const OSErr removed = file.remove();
+    if (removed != noErr)
+    {
+      if (object)
+        TXNDeleteObject(object);
+      object = 0;
+      // The destructor retries cleanup. Preserve an earlier staging or import refusal.
+      return status == noErr ? removed : status;
+    }
+    if (status != noErr || !buffer.size())
+      return status;
+    if (TXNDataSize(object) != static_cast<unsigned long>(buffer.bytes()))
+      return paramErr;
+    NativeSlice imported;
+    status = imported.fetch(object, 0, buffer.size());
+    if (status == noErr && std::memcmp(imported.units(), buffer.units(), buffer.bytes()) != 0)
+      return paramErr;
+    return status;
+  }
   bool high(UInt16 c)
   {
     return c >= 0xd800 && c <= 0xdbff;
@@ -115,7 +253,7 @@ namespace
     if (index && index < length)
     {
       NativeSlice pair;
-      if (!pair.fetch(object, index - 1, index + 1))
+      if (pair.fetch(object, index - 1, index + 1) != noErr)
         return TEXT_CHUNK_REFUSED_RESOURCE;
       const UInt16 *units = pair.units();
       if ((high(units[0]) && low(units[1])) || (units[0] == '\r' && units[1] == '\n'))
@@ -133,17 +271,19 @@ TextStoreBirth ToolboxTextStore::create(ToolboxTextParking &parking,
 {
   fresh = 0;
   TXNFeatureBits features = 0;
-  if (!TextensionAdmitsTextStore(TXNVersionInformation(&features)))
+  const unsigned long version = TXNVersionInformation(&features);
+  const TextPlacement placement = source.requestedPlacement();
+  unsigned int scalar;
+  bool separator;
+  bool more = source.next(scalar, separator);
+  if (!TextensionAdmitsTextStore(version, more))
     return TEXT_STORE_REFUSED_UNSUPPORTED;
   TextStoreBirth result = parking.ensure();
   if (result != TEXT_STORE_BORN)
     return result;
   BirthBuffer buffer;
-  const TextPlacement placement = source.requestedPlacement();
   unsigned long caret = 0;
-  unsigned int scalar;
-  bool separator;
-  while (source.next(scalar, separator))
+  while (more)
   {
     result = buffer.append(separator ? '\r' : scalar);
     if (result != TEXT_STORE_BORN)
@@ -151,27 +291,15 @@ TextStoreBirth ToolboxTextStore::create(ToolboxTextParking &parking,
     if (placement.kind() == TextPlacement::END
         || (placement.kind() == TextPlacement::AT_UTF8_OFFSET && source.logicalOffset() <= placement.utf8Offset()))
       caret = buffer.size();
+    more = source.next(scalar, separator);
   }
   TXNObject object = 0;
-  TXNFrameID frameID;
-  Rect rect = {0, 0, 32, 32};
-  OSStatus status = TXNNewObject(0,
-                                 0,
-                                 &rect,
-                                 kTXNDoNotInstallDragProcsMask,
-                                 kTXNTextEditStyleFrameType,
-                                 kTXNTextFile,
-                                 kTXNUnicodeEncoding,
-                                 &object,
-                                 &frameID,
-                                 0);
+  OSStatus status = openObject(buffer, object);
   TXNControlTag tag = kTXNInlineStateTag;
   TXNControlData data;
   data.uValue = kTXNUseBottomline;
   if (status == noErr)
     status = TXNSetTXNObjectControls(object, false, 1, &tag, &data);
-  if (status == noErr)
-    status = buffer.install(object);
   if (status == noErr)
     status = TXNAttachObjectToWindow(object, parking.world(), false);
   if (status == noErr)
@@ -182,7 +310,9 @@ TextStoreBirth ToolboxTextStore::create(ToolboxTextParking &parking,
   {
     if (object)
       TXNDeleteObject(object);
-    return status == noErr || status == memFullErr ? TEXT_STORE_REFUSED_ALLOCATION : TEXT_STORE_REFUSED_UNSUPPORTED;
+    return status == noErr || status == memFullErr || status == dskFulErr || status == dirFulErr || status == tmfoErr
+               ? TEXT_STORE_REFUSED_ALLOCATION
+               : TEXT_STORE_REFUSED_UNSUPPORTED;
   }
   const TextChangedRange range(0, 0, buffer.size());
   reading = TextStoreReading(false, &range, caret, caret, false);
@@ -238,7 +368,7 @@ TextChunkResult ToolboxTextStore::chunk(
   const unsigned long remaining = end - offset;
   const unsigned long span = capacity >= (remaining + 1) / 2 ? remaining : capacity * 2;
   NativeSlice slice;
-  if (!slice.fetch(this->object_, offset, offset + span))
+  if (slice.fetch(this->object_, offset, offset + span) != noErr)
     return TEXT_CHUNK_REFUSED_RESOURCE;
   // Encoding and refusal rules parallel Win32TextStore::chunk over its locked EDIT buffer.
   const UInt16 *text = slice.units();
