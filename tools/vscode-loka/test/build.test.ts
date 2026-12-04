@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {BuildStart, Operation} from '../src/build.ts';
+import {noSaves} from './fake.ts';
 import {createBuild} from '../src/build.ts';
 
 function prepare({kind}: BuildStart): Operation {
   assert.ok(kind !== 'FILE');
-  return kind === 'BUILD' ? {kind, cwd: '/workspace', directory: '/build', target: 'Target'}
-    : {kind, cwd: '/workspace', command: 'configure'};
+  return kind !== 'CONFIGURE' ? {kind: 'BUILD', origin: kind === 'SAVE' ? 'SAVE' : 'COMMAND', cwd: '/workspace', directory: '/build', target: 'Target'}
+    : {kind, origin: 'COMMAND', cwd: '/workspace', command: 'configure'};
 }
 
 function fixture() {
@@ -14,7 +15,7 @@ function fixture() {
   let resolve!: (value: object) => void, reject!: (reason: unknown) => void;
   let throws = false;
   const reports: string[] = [];
-  const build = createBuild({fileAccepted() {}, prepare, fault: () => {},
+  const build = createBuild({...noSaves, fileAccepted() {}, prepare, fault: () => {},
     admitted: () => trusted,
     execute() {
       ++calls;
@@ -116,7 +117,7 @@ test('dispose or rejection drops early facts', async () => {
 
 test('admission nested START is queued and launches once', () => {
   const trace: string[] = []; let calls = 0;
-  const build = createBuild({fileAccepted() {}, prepare, fault: () => {},
+  const build = createBuild({...noSaves, fileAccepted() {}, prepare, fault: () => {},
     admitted() { trace.push('outer-before'); build.start(); trace.push('outer-after'); return true; },
     execute() { ++calls; return new Promise<object>(() => {}); },
     report() { trace.push('nested'); }, reload() {},
@@ -128,7 +129,7 @@ test('admission nested START is queued and launches once', () => {
 
 test('admission nested DISPOSE launches current task then becomes terminal', async () => {
   let calls = 0, reloads = 0; const reports: string[] = [];
-  const build = createBuild({fileAccepted() {}, prepare, fault() {},
+  const build = createBuild({...noSaves, fileAccepted() {}, prepare, fault() {},
     admitted() { build.dispose(); return true; },
     execute() { ++calls; return Promise.resolve({}); },
     reload() { ++reloads; }, report(message) { reports.push(message); },
@@ -139,7 +140,7 @@ test('admission nested DISPOSE launches current task then becomes terminal', asy
 
 test('execute synchronous notifications: outer-before, outer-after, nested; early success once', async () => {
   const trace: string[] = [], execution = {}; let reloads = 0;
-  const build = createBuild({fileAccepted() {}, prepare, fault() {}, admitted: () => true,
+  const build = createBuild({...noSaves, fileAccepted() {}, prepare, fault() {}, admitted: () => true,
     execute(): Promise<object> {
       trace.push('outer-before'); build.ended(execution, 0); build.taskEnded(execution); build.start();
       assert.deepEqual(Object.getOwnPropertyDescriptor(build, 'run')!.value.early, []);
@@ -157,7 +158,7 @@ for (const settlement of ['ACQUIRED', 'REJECTED']) {
   for (const original of [{fault: settlement}, undefined]) {
     test(`${settlement} callback reports original ${String(original)} once and fail-stops`, async () => {
       const faults: unknown[] = [], execution = {}; let calls = 0, reports = 0;
-      const build = createBuild({fileAccepted() {}, prepare, admitted: () => true,
+      const build = createBuild({...noSaves, fileAccepted() {}, prepare, admitted: () => true,
         execute() {
           ++calls; build.ended(execution, 0);
           return settlement === 'ACQUIRED' ? Promise.resolve(execution) : Promise.reject('expected rejection');
@@ -176,7 +177,7 @@ for (const settlement of ['ACQUIRED', 'REJECTED']) {
 
 test('synchronous execute rejection is queued; reporting fault is not another rejection', () => {
   const original = {}; let reports = 0, faults = 0;
-  const build = createBuild({fileAccepted() {}, prepare, admitted: () => true, execute() { throw 'expected'; }, reload() {},
+  const build = createBuild({...noSaves, fileAccepted() {}, prepare, admitted: () => true, execute() { throw 'expected'; }, reload() {},
     report() { ++reports; throw original; }, fault() { ++faults; },
   });
   assert.throws(() => build.start(), error => error === original);
@@ -185,7 +186,7 @@ test('synchronous execute rejection is queued; reporting fault is not another re
 
 test('thenable assimilation settles once asynchronously; throwing getter becomes REJECTED', async () => {
   let reloads = 0; const reports: string[] = [], execution = {};
-  const build = createBuild({fileAccepted() {}, prepare, admitted: () => true, fault() {},
+  const build = createBuild({...noSaves, fileAccepted() {}, prepare, admitted: () => true, fault() {},
     execute() {
       build.ended(execution, 0);
       return {then(resolve: (value: object) => void, reject: (error: unknown) => void) {
@@ -195,7 +196,7 @@ test('thenable assimilation settles once asynchronously; throwing getter becomes
   });
   build.start(); assert.equal(reloads, 0); await tick(); await tick();
   assert.equal(reloads, 1); assert.deepEqual(reports, ['Built Target']);
-  const other = createBuild({fileAccepted() {}, prepare, admitted: () => true, fault() {}, reload() {},
+  const other = createBuild({...noSaves, fileAccepted() {}, prepare, admitted: () => true, fault() {}, reload() {},
     execute() { return Object.defineProperty({}, 'then', {get() { throw 'getter'; }}) as PromiseLike<object>; },
     report(message) { reports.push(message); },
   });
@@ -256,3 +257,45 @@ for (const kind of ['BUILD', 'CONFIGURE'] as const) for (const end of ['failure'
     assert.equal(f.run().kind, end === 'dispose' ? 'DISPOSED' : 'IDLE');
   });
 }
+
+test('old panel expiry cannot mature a replacement window; dispose cancels the current window once', () => {
+  const timers: {fire(): void; cancels: number}[] = [];
+  let scope = {panel: {}, folder: 'file:///workspace', directory: '/build'};
+  let reads = 0;
+  const tasks: Operation[] = [];
+  const build = createBuild({prepare, admitted: () => true, fileAccepted() {}, reload() {}, report() {},
+    fault: assert.fail, saveScope() { ++reads; return scope; },
+    after(ms, fire) {
+      assert.equal(ms, 200);
+      const timer = {fire, cancels: 0}; timers.push(timer);
+      return () => { ++timer.cancels; };
+    },
+    execute(operation) { tasks.push(operation); return Promise.resolve({}); },
+  });
+  build.saved(scope); build.saved({...scope});
+  scope = {...scope, panel: {}};
+  build.saved(scope);
+  assert.deepEqual(timers.map(t => t.cancels), [1, 0]);
+  timers[0].fire();
+  assert.deepEqual(tasks, []); assert.equal(reads, 0);
+  build.dispose(); build.dispose(); timers[1].fire(); timers[0].fire();
+  assert.deepEqual(timers.map(t => t.cancels), [1, 1]);
+  assert.deepEqual(tasks, []); assert.equal(reads, 0);
+});
+
+for (const entry of ['command', 'timer']) test(entry + ' drain fault releases demand and reports once', () => {
+  const scope = {panel: {}, folder: 'folder', directory: '/build'}, error = Error('scope read');
+  let fire!: () => void, cancels = 0, reads = 0;
+  const faults: unknown[] = [];
+  const build = createBuild({prepare, fileAccepted() {}, reload() {}, report: assert.fail,
+    admitted: () => true, execute: () => assert.fail('unexpected task'), fault: reason => faults.push(reason),
+    saveScope() { ++reads; throw error; },
+    after(_ms, callback) { fire = callback; return () => { ++cancels; }; },
+  });
+  build.saved(scope);
+  if (entry === 'command') assert.throws(() => build.start(), reason => reason === error);
+  else fire();
+  fire(); build.start(); build.dispose();
+  assert.equal(reads, 1); assert.equal(cancels, entry === 'command' ? 1 : 0);
+  assert.deepEqual(faults, entry === 'timer' ? [error] : []);
+});

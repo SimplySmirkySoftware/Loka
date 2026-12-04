@@ -114,90 +114,6 @@ namespace
 
     return out;
   }
-
-  int ResolveImageLayoutWidth(const loka::app::ImageViewNode *node,
-                              const loka::win32::Win32DisplayScale &scale,
-                              int fallbackWidth)
-  {
-    if (!node)
-    {
-      return fallbackWidth;
-    }
-    int sizePolicy = loka::app::IMAGE_VIEW_SIZE_AUTO;
-    if (node->props.hasAttr_ && node->props.attr_.hasSizePolicyValue_)
-    {
-      sizePolicy = static_cast<int>(node->props.attr_.sizePolicyValue_);
-    }
-    const bool hasExplicitWidth = node->props.width_ > 0;
-    int srcWidth = 0;
-    if (node->props.image_)
-    {
-      const loka::core::resource::Image current = node->props.image_->get();
-      srcWidth = current.width();
-    }
-    if (hasExplicitWidth)
-    {
-      return node->props.width_;
-    }
-    if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC && srcWidth > 0)
-    {
-      // Source rectangles remain decoded pixels (DPI only, no space scale).
-      // Only the intrinsic layout reservation converts to lu here.
-      // Keep conversion aligned with Win32ScenePlatformController::queryNaturalWidth.
-      return scale.intrinsicPixelsToLu(srcWidth);
-    }
-    if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_FILL_PARENT)
-    {
-      return fallbackWidth;
-    }
-    return fallbackWidth;
-  }
-
-  int ResolveImageLayoutHeight(const loka::app::ImageViewNode *node,
-                               const loka::win32::Win32DisplayScale &scale,
-                               int resolvedWidth,
-                               int fallbackHeight)
-  {
-    if (!node)
-    {
-      return fallbackHeight > 0 ? fallbackHeight : loka::app::layout::FallbackControlMetrics::kImageFallbackHeight;
-    }
-    int sizePolicy = loka::app::IMAGE_VIEW_SIZE_AUTO;
-    if (node->props.hasAttr_ && node->props.attr_.hasSizePolicyValue_)
-    {
-      sizePolicy = static_cast<int>(node->props.attr_.sizePolicyValue_);
-    }
-    const bool hasExplicitHeight = node->props.height_ > 0;
-    int srcWidth = 0;
-    int srcHeight = 0;
-    if (node->props.image_)
-    {
-      const loka::core::resource::Image current = node->props.image_->get();
-      srcWidth = current.width();
-      srcHeight = current.height();
-    }
-    if (hasExplicitHeight)
-    {
-      return node->props.height_;
-    }
-    if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_FILL_PARENT && fallbackHeight > 0)
-    {
-      return fallbackHeight;
-    }
-    if (srcWidth > 0 && srcHeight > 0 && resolvedWidth > 0)
-    {
-      return (resolvedWidth * srcHeight) / srcWidth;
-    }
-    if (srcHeight > 0)
-    {
-      return scale.intrinsicPixelsToLu(srcHeight);
-    }
-    if (fallbackHeight > 0)
-    {
-      return fallbackHeight;
-    }
-    return loka::app::layout::FallbackControlMetrics::kImageFallbackHeight;
-  }
 } // namespace
 
 Win32ImageViewContext::Win32ImageViewContext(Win32ScenePlatformController *controller,
@@ -293,9 +209,41 @@ void Win32ImageViewContext::applyDetachedPresentation()
 
 short Win32ImageViewContext::layout(loka::app::scene::IPlatformController *, loka::app::scene::LayoutState &state)
 {
-  const loka::win32::Win32DisplayScale &scale = this->controller()->displayScale();
-  const int imageWidth = ResolveImageLayoutWidth(this->node_, scale, state.width);
-  const int imageHeight = ResolveImageLayoutHeight(this->node_, scale, imageWidth, state.height);
+  int imageWidth = state.width;
+  int imageHeight = state.height > 0 ? state.height : loka::app::layout::FallbackControlMetrics::kImageFallbackHeight;
+  if (this->node_)
+  {
+    const loka::app::ImageViewProps &props = this->node_->props;
+    const loka::app::ImageViewSizePolicy policy = props.hasAttr_ && props.attr_.hasSizePolicyValue_
+                                                      ? props.attr_.sizePolicyValue_
+                                                      : loka::app::IMAGE_VIEW_SIZE_AUTO;
+    const loka::core::resource::Image image = props.image_ ? props.image_->get() : loka::core::resource::Image::Empty();
+    // Empty intrinsic layout twins: ToolboxImageViewContext and MacImageViewContext.
+    if (policy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC && props.width_ <= 0 && props.height_ <= 0 && !image.isValid())
+    {
+      imageWidth = 0;
+      imageHeight = 0;
+    }
+    else
+    {
+      const loka::win32::Win32DisplayScale &scale = this->controller()->displayScale();
+      const int srcWidth = image.width();
+      const int srcHeight = image.height();
+      if (props.width_ > 0)
+        imageWidth = props.width_;
+      else if (policy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC && srcWidth > 0)
+        imageWidth = scale.intrinsicPixelsToLu(srcWidth);
+
+      if (props.height_ > 0)
+        imageHeight = props.height_;
+      else if (policy == loka::app::IMAGE_VIEW_SIZE_FILL_PARENT && state.height > 0)
+        imageHeight = state.height;
+      else if (srcWidth > 0 && srcHeight > 0 && imageWidth > 0)
+        imageHeight = (imageWidth * srcHeight) / srcWidth;
+      else if (srcHeight > 0)
+        imageHeight = scale.intrinsicPixelsToLu(srcHeight);
+    }
+  }
   this->relayout(state.x, state.y, imageWidth, imageHeight);
   state.width = static_cast<short>(imageWidth);
   state.height = static_cast<short>(imageHeight);

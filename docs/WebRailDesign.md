@@ -54,7 +54,7 @@ Each continuation has a fresh lexical turn. K = 4 counts additional tails after 
 
 ## Timing and shutdown
 
-WebIdle alone owns policy identity, last sample, interval deadline, accumulated frame elapsed, and independent frame/task slots. Every outer entry advances the sample timestamp, even under NONE. INTERVAL uses App's accumulation and advances its deadline after dispatch. EVERY_TICK accumulates intervening event elapsed and dispatches only at frame provenance. Policy changes reset timing and reconcile both slots. Valid callbacks consume their handles before entering; replaced, cancelled and already-consumed callbacks do nothing.
+WebIdle alone owns policy identity, last sample, interval deadline, accumulated frame elapsed, and independent frame, task and measurement retry slots. Every outer entry advances the sample timestamp, even under NONE. INTERVAL uses App's accumulation and advances its deadline after dispatch. EVERY_TICK accumulates intervening event elapsed and dispatches only at frame provenance. Policy changes reset timing and reconcile the frame and task slots. The retry keeps its original deadline. Valid callbacks consume their handles before entering; replaced, cancelled and already-consumed callbacks do nothing.
 
 Scheduling runs once after an outer batch. EVERY_TICK independently arms rAF. Pending admission selects immediate; otherwise INTERVAL selects a timeout; otherwise the task slot is empty. QUITTING cancels normal registrations and selects shutdown. Immediate currently uses `setTimeout(0)`. Its nested-timer clamp can add delay; MessageChannel is a permitted future adapter implementation of the same task door, not a stronger input-order guarantee.
 
@@ -252,9 +252,11 @@ Metrics use A = ceil(raw ascent), D = ceil(raw descent), H = A + D, checked with
 byte lengths through TextDecoder and retains no heap view. Context loss and
 allocation failure return REFUSED. A null descriptor decode returns PROTOCOL.
 
-REFUSED retains the last successful snapshot and uses the existing requeue and
-after-flush relayout seam. Persistent refusal is persistent work: one build
-attempt per run, without a retry budget. PROTOCOL asserts in debug and ends the
+REFUSED retains the last successful snapshot, restores the attempted layout
+inputs and arms the session's WebIdle retry slot with a fixed 500 ms delay.
+Further refusals keep the same handle and deadline. Refusal alone queues no
+Scene work and arms no immediate continuation. An independent layout can use
+the restored inputs before the timer fires. PROTOCOL asserts in debug and ends the
 build without requeue or a relayout request in release. Later legitimate input
 may try again. A first failure displays empty text at height zero. Neither failure
 clears an existing snapshot. Retire drops the slot; park retains it.
@@ -386,8 +388,8 @@ Text height is not limited by Button chrome. Leaf chrome arithmetic is unchanged
 
 An estimate failure **does not refuse the Stack visit**. The handler dispatches
 children through the common computation with all-zero metrics. REFUSED (including
-out-of-range heights) requests relayout once per visit through the existing
-controller door; it does not restore Stack layout inputs. PROTOCOL asserts in
+out-of-range heights) arms the measurement retry clock and leaves Stack layout
+inputs consumed. PROTOCOL asserts in
 debug, and release dispatches with zero metrics without a handler-originated
 retry. Leaf measurement can independently refuse and request a retry.
 
@@ -406,11 +408,12 @@ a reusable snapshot can continue to display. A leaf refusal in a ScrollView can
 stop later dispatch and prevent commit. There is no such channel on the
 projection root.
 
-Persistent REFUSED retries have no budget, like the existing Text leaf path.
-After-run requests avoid re-entering the current Scene drain, but finite Web tail
-batches can arm another IMMEDIATE task indefinitely. There is no promise of one
-attempt per event-loop turn or of stopping between flushes. Backoff for both
-paths remains separate work.
+A matching RETRY timer admitted as an outer entry visits the session's live roots
+and requests layout on each. Continued refusal arms another 500 ms timer.
+A callback during bootstrap, dispatch or completion re-arms the timer. Quit
+cancels it, and public `wake(RETRY)` cannot trigger the root visit. A refused
+natural-width probe alone still has no retry. Its flexible offer can persist
+until an independent layout.
 
 SHARED rows divide remaining width without natural width consultations. NATURAL
 and Toolbar's NATURAL_LABELS_SHARE use the traversal as their natural source;
@@ -442,8 +445,8 @@ common loop itself; the Web dispatch entry refuses its later visits.
 Cost: one estimate boundary crossing per reached aligned-row visit, no extra tree
 walk. Common aligned height consultation occurs at most twice per child; natural
 width consultation can recurse through wrappers and rescan when shrinking.
-Natural Web text consultations normalize and measure each time. Retry revisits
-the existing Scene root. No metrics, retry flag or last-height member is retained.
+Natural Web text consultations normalize and measure each time. A retry walks the session's route rows once
+and requests layout on every live root. No metrics, retry flag or last-height member is retained.
 
 Build-verified: Linux x86_64 C++98 native testing, Release and ASan builds,
 Emscripten 7.0.0 testing-web, and production LokaHelloWeb, with the host fake and
@@ -663,7 +666,8 @@ and receive a script-free MESSAGE page; Select Example does not read the catalog
 For a workspace-installed copy in Restricted Mode, VS Code does not load the
 extension at all: Loka commands do not exist and its own refusal page is not reached.
 Catalog reads and validation are synchronous at Select, Build and replacement
-preparation, with no watcher or editor/configuration listener. Missing, malformed,
+preparation, with no file watcher or configuration listener; the save listener
+queues demand without reading the catalog. Missing, malformed,
 unsupported-version, empty and unreadable catalogs diagnose **Configure**.
 A nonempty saved identity absent from a valid catalog diagnoses **Select Example**;
 it never falls back silently. Missing or empty selection uses `apps[0]`, without
@@ -769,10 +773,10 @@ the content-bottom check refuses before the rect write and prevents extent and
 origin commit. This is an existing root limitation, not a new Grid safety wall.
 
 Measurement REFUSED preserves the last successful snapshot, restores the layout
-inputs, and schedules the existing after-flush retry. An initial failure stays hidden; a retained snapshot
+inputs, and schedules the shared 500 ms retry. An initial failure stays hidden; a retained snapshot
 stays visible. Refusal inside ScrollView conservatively prevents its commit even
 though Cell's height does not require measurement. PROTOCOL retains its existing
-debug assertion and release behavior without retry. No new retry clock exists.
+debug assertion and release behavior without retry.
 
 The accepted preview appearance is Web chrome with square Cell corners: padding, border,
 `appearance:none`, no wrapping, and hidden overflow. At width 27, the content
@@ -858,6 +862,17 @@ The next build picks up new preview files. In VS Code, choose **Loka: Select
 Example**, select **Tutorial / Step3Node**, then use **Build** and **Open Preview**.
 For a component that borrows a parent's live state, supply a small preview-only
 Boundary that owns the state for as long as the component is mounted.
+
+With a preview panel open, saving a local `.cpp`, `.hpp`, `.h`, `.c`, `.cmake`, or
+`CMakeLists.txt` in the first trusted workspace folder rebuilds the example selected
+at build admission. This includes hidden and diagnostic panels. The resource setting
+`loka.preview.buildOnSave` defaults to true. The resolved build directory is excluded,
+so choosing the workspace folder or an ancestor excludes every file. JavaScript inputs
+and changes made outside the editor do not trigger a build. Idle saves share a 200 ms
+window from the first save. Saves during a task can request one follow-up, which waits
+for any successful Preview This File selection write to settle. A hung task holds that
+follow-up, and repeated editor saves can sustain one build per run. Automatic tasks
+keep terminal focus and reveal disabled and request the normal panel reload on success.
 
 ## Generated Web example catalog
 
@@ -1050,7 +1065,7 @@ prints a skip.
 
 The optional Linux smoke in `tools/vscode-loka/test/smoke/` loads the development
 extension with Workspace Trust enabled. Launch order is T3, R, optional T2, then optional F,
-with a fresh profile and owned empty workspace for each launch. W and WR follow
+with a fresh profile and owned workspace for each launch. F copies tracked source files into its workspace before Configure. W and WR follow
 these cells using ordinary installed drivers (no extension development path).
 
 | Launch | Cells, in order | Observation |
@@ -1058,7 +1073,7 @@ these cells using ordinary installed drivers (no extension development path).
 | T3 | T1, K3, K2, K1, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `exit 3` fails; update the folder setting to `exit 0` and Configure succeeds; first Open reports missing catalog. |
 | R | R1, R3, R2, R4, R5 | Activation and six commands; Configure refusal; first Open refusal; Build refusal; Select Example refusal toast with no quick-input element, then successful command settlement after `notifications.clearAll`. No task starts throughout this suite. |
 | T2 | T1', T2 | Grant trust and first Open with the supplied built Web tree. |
-| F | F1–F7 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web. |
+| F | F1–F9 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web, then successful and failing builds on save. |
 | W | W3, W4 | Initially absent; place, trust, install from Workspace Recommendations, activate at the exact placed path; place a marked payload and restart without reinstall, observing the changed status. |
 | WR | WR1, WR2 | Cancel an untrusted install at the VS Code trust modal; restart W’s installed profile with fresh shared storage and verify no extension, command or status while the install record persists. |
 
@@ -1104,6 +1119,8 @@ leaves later cells reported as not run because an earlier cell failed.
 | F5 | Select Example chooses apps[1], whose JavaScript is absent; status is `Loka: Build the module JavaScript and Wasm files first`, body is the unprefixed text, with no script or fixture marker. |
 | F6 | Build task identity for apps[1] and exit 0; `Running` and MineSweeper's `New Game` button offset for `macos`. This is Window content margin. It does not require the transient `Built` status. |
 | F7 | Select `web` with focus checked independently of `Requested`; MineSweeper's Window content margin changes; reopening reports only `web` as `Requested`. |
+| F8 | Saving a comment in the copied MineSweeper WebMain.cpp starts one Build with reveal Never and exit 0. The focused editor and hidden workbench panel are sampled before and after. The running module has a fresh script version and the expected New Game button. Toggling the terminal then makes the panel visible. |
+| F9 | Saving `#error smoke` in the same source starts a quiet Build with a nonzero process exit and matching Build failed status. The same editor and panel checks apply. Restoring and saving the original text builds successfully and reloads the preview. |
 
 The shared picker procedure checks closed-before, exactly one visible widget,
 active INPUT within it, the complete ordered aria-label list and exactly one
@@ -1156,7 +1173,7 @@ LOKA_VSCODE and built `out/extension.js` are prerequisites. Missing prerequisite
 `LOKA_REQUIRE_VSCODE_SMOKE=1` makes them failures. Without LOKA_WEB_BUILD,
 T1'/T2 print a named skip and the remaining successful cells return 0.
 `LOKA_REQUIRE_VSCODE_RUNTIME=1` requires the Web tree and implies required smoke.
-F checks `emcmake` and `cmake` separately. Missing tools print a named F1–F7 skip;
+F checks `emcmake` and `cmake` separately. Missing tools print a named F1–F9 skip;
 the other launches can still pass. `LOKA_REQUIRE_VSCODE_FLOW=1` requires both and
 implies required smoke at the shell, supervisor and launcher prerequisite doors.
 SMOKE does not imply FLOW. A present but broken tool fails F1, rather than skipping.
@@ -1341,8 +1358,8 @@ and four continuations have no callback-return convergence guarantee. A nested
 select may return before the DOM catches up.
 
 Layout uses the offered width and Button's default-font height (line height plus
-vertical insets and border). Measurement refusal uses the existing text refusal
-and after-run retry doors. Protocol failure asserts in debug and uses zero height
+vertical insets and border). Measurement refusal restores the attempted inputs and arms the
+shared measurement retry clock. Protocol failure asserts in debug and uses zero height
 in release. Layout alone publishes visibility: successful measurement, coordinate
 checks and projection write rect then projected=true; every refusal exit writes
 projected=false. Render never measures or publishes visibility, and still updates
@@ -1457,9 +1474,9 @@ An invalid source value clears the slot and unprojects at height zero without
 building or requesting a retry; it still refuses the measurement channel. A later
 valid value builds and projects normally. A transient build refusal for a valid
 source retains the prior snapshot's geometry and paint, restores dirty inputs
-and requests after-run layout. DOM REFUSED requests after-run layout
-without restoring already-consumed leaf inputs; persistent failure costs one
-attempt per flush and recovery needs no app mutation. PROTOCOL asserts in debug
+and arms the shared measurement retry clock. DOM REFUSED arms the same clock
+and leaves leaf inputs consumed. Its next root layout reapplies the built
+snapshot without requiring an app mutation. PROTOCOL asserts in debug
 and requests no retry in release. A first build failure only hides projection,
 without a runs import. Atomicity covers child replacement only: the rectangle
 and C++ snapshot may already have changed before DOM refusal.

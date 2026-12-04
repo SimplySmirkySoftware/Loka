@@ -124,7 +124,7 @@ test('async fault sink contains throwing diagnostic and rejected error notificat
 /** Direct adapter fixture exercises containment that mailbox cleanup deliberately masks. */
 function adapterFixture(t: {after(fn: () => void): void}) {
   const f = fakeHost(); t.after(() => f.cleanup());
-  let current: {doors: PreviewDoors; adapter: ReturnType<typeof createPanelAdapter>} | undefined;
+  let current: {panel: object; doors: PreviewDoors; adapter: ReturnType<typeof createPanelAdapter>} | undefined;
   const faults: unknown[] = [];
   const make = () => createPanelAdapter(f.api,
     f.api.window.createWebviewPanel('loka.preview', 'Loka Preview', 2, {}),

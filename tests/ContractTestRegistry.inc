@@ -1,4 +1,7 @@
 #ifdef LOKA_FILE_IMAGE_TESTS
+LOKA_TEST(testDocumentImageFileProjection)
+LOKA_TEST(testDocumentImageMissingFile)
+LOKA_TEST(testDocumentImageHeadless)
 LOKA_TEST(testFileImageViewDetachAndRetire)
 LOKA_TEST(testFileImageViewAllocationRefusals)
 LOKA_TEST(testFileImageViewLayout)

@@ -33,7 +33,7 @@ public:
   virtual void drainNativeRetirements();
   /** Cost: each leaf layout visit; fixed handler lookup and at most one creation attempt. */
   virtual bool prepareProjectedLayout(loka::app::scene::Node *, loka::app::scene::LayoutState &);
-  /** Cost: measurement refusal or resize; O(1) request on the mounted owner Scene. */
+  /** Cost: resize; O(1) request on the mounted owner Scene. */
   virtual void requestRelayout();
   /** Cost: Scene completion once; one own root native query and bounded route lookup. */
   virtual bool readNativeFocus(loka::app::scene::NodeContext *&out);
@@ -55,6 +55,10 @@ public:
   bool project(const loka::app::scene::LayoutState &, loka::app::scene::LayoutState &);
   /** Cost: Traversal failure once; marks only the current channel in O(1). */
   void refuseMeasurement();
+  /** Cost: each refused leaf build; restores its inputs, marks the current channel and arms one timer, no rows. */
+  void refuseMeasurement(loka::app::scene::Node *node, const loka::app::scene::LayoutState &state);
+  /** Cost: each refused build, estimate or DOM apply; one session retry registration check, no rows. */
+  void owesMeasurementRetry();
   /** Cost: Each channel coordinate before assignment; checks one integer, no rows. */
   bool checkCoordinate(int value);
 

@@ -18,7 +18,7 @@ int WebStackLayoutHandler::layoutNode(Node *node,
     if (status != WEB_MEASURE_OK)
     {
       if (status == WEB_MEASURE_REFUSED)
-        this->controller_.requestRelayout();
+        this->controller_.owesMeasurementRetry();
     }
     else
     {

@@ -429,8 +429,7 @@ short WebElementContext::layout(IPlatformController *, LayoutState &state)
   }
   if (status == WEB_MEASURE_REFUSED)
   {
-    this->controller_.refuseTextMeasurement(this->owner(), state);
-    this->controller_.refuseMeasurement();
+    this->controller_.refuseMeasurement(this->owner(), state);
   }
   const int height = LeafHeight(*this->owner(), state.height, this->projection_.get());
   if (!this->controller_.checkCoordinate(height) || !this->controller_.checkCoordinate(state.y + height))
@@ -513,6 +512,16 @@ bool WebScenePlatformController::checkCoordinate(int value)
 void WebScenePlatformController::refuseMeasurement()
 {
   this->projectionParents_.current().markShortRangeRefused();
+}
+void WebScenePlatformController::refuseMeasurement(Node *node, const LayoutState &state)
+{
+  node->requeueLayoutInputs(state.inputs);
+  this->refuseMeasurement();
+  this->owesMeasurementRetry();
+}
+void WebScenePlatformController::owesMeasurementRetry()
+{
+  this->session_.armMeasurementRetry();
 }
 bool WebScenePlatformController::project(const LayoutState &state, LayoutState &projected)
 {

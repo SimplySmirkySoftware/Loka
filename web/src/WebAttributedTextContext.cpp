@@ -23,8 +23,7 @@ short WebAttributedTextContext::layout(IPlatformController *, LayoutState &state
   }
   if (status == WEB_MEASURE_REFUSED)
   {
-    this->controller_.refuseTextMeasurement(this->owner(), state);
-    this->controller_.refuseMeasurement();
+    this->controller_.refuseMeasurement(this->owner(), state);
   }
   assert(status != WEB_MEASURE_PROTOCOL && "Web attributed build protocol refusal");
   const WebAttributedSnapshot *snapshot = this->projection_.get();
@@ -50,7 +49,7 @@ void WebAttributedTextContext::render(IPlatformController *)
   const int status = web_set_runs(
       this->element_.token(), snapshot->words(), snapshot->wordCount(), snapshot->bytes(), snapshot->byteLength());
   if (status == WEB_RUNS_REFUSED)
-    this->controller_.requestRelayout();
+    this->controller_.owesMeasurementRetry();
   assert(status != WEB_RUNS_PROTOCOL && "Web runs protocol refusal");
 }
 void WebAttributedTextContext::onFactChanged(NodeLifecycleFact old, NodeLifecycleFact next)
