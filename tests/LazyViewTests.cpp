@@ -41,7 +41,7 @@ namespace loka
       withoutPoll(app::LazyViewNode<T> &view, app::scene::ComponentContext &context, app::scene::ComposeEvent event)
       {
         view.app::scene::template StdCompositionBoundaryNodeBase<app::LazyViewProps<T> >::composeWithContext(context,
-                                                                                                           event);
+                                                                                                             event);
         if (event != app::scene::COMPOSE_EVENT_DETACH)
           view.serviceDelivery(0, 0);
       }
