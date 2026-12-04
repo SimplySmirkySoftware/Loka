@@ -144,6 +144,7 @@ const server=createServer(async(req,res)=>{
         replaceService:service=>{WebDOM.text=service},
         resources:()=>WebDOM.resources.size,
         immediatePending:()=>[...WebDOM.tasks.values()].some(row=>row.kind===2),
+        retryPending:()=>[...WebDOM.tasks.values()].filter(row=>row.kind===4).length,
         admit:()=>LokaWebText.admit(LokaWebStyle.wire.fingerprint,LokaWebStyle.wire.count,
           document,navigator,CSS,message=>console.error(message)),
         badDescriptor:token=>_web_set_text_style(token,0,8)
@@ -321,7 +322,7 @@ try {
     return {before,after:snapshot()};
   })()`);
   assert.deepEqual(failed.after,failed.before,'failed traversal preserves range, content offset and fact');
-  await client.evaluate('fixture.textTest.replaceService(savedScrollService);fixture._web_wake(2,performance.now())');
+  await client.evaluate('fixture.textTest.replaceService(savedScrollService);new Promise(r=>setTimeout(r,800))');
   const fraction=await client.evaluate(`(() => {
     scrollCell.s.style.zoom='1.25';scrollCell.s.scrollTop=10.8;
     const before=scrollCell.s.scrollTop;scrollCell.s.dispatchEvent(new Event('scroll'));

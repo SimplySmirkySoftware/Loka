@@ -20,7 +20,7 @@ MUTATIONS = [
      'const status=LokaWebStyle.webRunsStatus, row=WebDOM.row(token);\n'
      '    if(row) row.element.replaceChildren(document.createDocumentFragment());',
      'clear children before validation', 'js'),
-    ('h', 'web/src/WebAttributedTextContext.cpp', '    this->controller_.requestRelayout();',
+    ('h', 'web/src/WebAttributedTextContext.cpp', '    this->controller_.owesMeasurementRetry();',
      '    (void)status;', 'omit apply retry', 'native'),
     ('k', 'web/src/WebAttributedTextContext.cpp', 'if (bottom > SHRT_MAX)',
      'if (false && bottom > SHRT_MAX)', 'drop absolute bottom check', 'native'),
