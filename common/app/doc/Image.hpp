@@ -2,7 +2,7 @@
 #define LOKA_APP_DOC_IMAGE_HPP
 
 #include "app/doc/BlockReader.hpp"
-#include "app/doc/Lowering.hpp"
+#include "app/nodes/ImageView.hpp"
 #include "app/style/AttributedTextRead.hpp"
 
 namespace loka
@@ -108,13 +108,18 @@ namespace loka
         }
       };
 
-      /** Cost: one styled segment per composition or retained projection. */
-      inline AttributedTextDefinitionWithAttr Lower(const ImageProps &props)
+      /** Builds one file view per projection, with an optional representable screen size. */
+      inline app::detail::FileImageWithAttr Lower(const ImageProps &props)
       {
-        return AttributedText(Styled(props.alt, Italic)) + BlockStyle().wrap(TEXT_WRAP_WORD);
+        app::detail::FileImageWithAttr image =
+            ImageView().file(props.source).attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
+        const ImageSize *size = props.size.get();
+        if (size && size->width() > 0 && size->width() <= 32767 && size->height() > 0 && size->height() <= 32767)
+          image.size(static_cast<int>(size->width()), static_cast<int>(size->height()));
+        return image;
       }
 
-      /** An image projects its alternative text into one wrapped text child. */
+      /** A document image projects its source into one file-backed image view. */
       class ImageNode : public BlockNode<ImageProps>
       {
       public:
@@ -132,13 +137,13 @@ namespace loka
     } // namespace doc
     namespace scene
     {
-      /** Cost: each retained apply updates one owned text child and stores the authored props. */
+      /** Cost: each retained apply updates one file view and stores the authored props. */
       template <> struct NodePropsApplier<doc::ImageNode, doc::ImageProps>
       {
         static bool apply(doc::ImageNode *node, const doc::ImageProps &props)
         {
-          if (AttributedTextNode *leaf = doc::detail::ProjectionLeaf(node->childrenHead()))
-            doc::Lower(props).applyPropsToNode(leaf);
+          if (Node *child = node->childrenHead())
+            doc::Lower(props).applyPropsToNode(child);
           node->props = props;
           return true;
         }
