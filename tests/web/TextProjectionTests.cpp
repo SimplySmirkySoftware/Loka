@@ -4,6 +4,7 @@
 #include "FakeBoundary.hpp"
 #include "support/TestVerify.hpp"
 #include "support/LifecycleFactTestAccess.hpp"
+#include "platform/String.hpp"
 #include "app/nodes/Text.hpp"
 #include "app/nodes/controls/Button.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
@@ -398,6 +399,14 @@ namespace
       loka::core::LokaAllocSetBackend(0, 0);
     }
   }
+  class RefusedBytes : public loka::platform::String
+  {
+  public:
+    virtual bool appendUtf8(std::string &) const
+    {
+      return false;
+    }
+  };
   void NaturalCharacterization()
   {
     webtest::reset();
@@ -428,6 +437,11 @@ namespace
     failAllocation = 1;
     LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_REFUSED && out == 123);
     loka::core::LokaAllocSetBackend(0, 0);
+    LOKA_VERIFY(webtest::metricCalls + webtest::measureCalls == calls);
+    // Bytes the source could not hand over may arrive next time, as for a leaf build.
+    const loka::core::String refused =
+        loka::core::String::FromPlatform(loka::core::Managed<loka::platform::String>::Wrap(new RefusedBytes()));
+    LOKA_VERIFY(WebTextLayout::natural(refused, constraint, false, false, out) == WEB_NATURAL_REFUSED && out == 123);
     LOKA_VERIFY(webtest::metricCalls + webtest::measureCalls == calls);
 #ifdef NDEBUG
     webtest::measureStatus = WEB_MEASURE_PROTOCOL;
