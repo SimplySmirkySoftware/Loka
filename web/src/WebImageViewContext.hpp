@@ -20,6 +20,7 @@ public:
   virtual void onFactChanged(loka::app::scene::NodeLifecycleFact old, loka::app::scene::NodeLifecycleFact next);
 
 private:
+  short refusePlacement(short y);
   /** Cost: one render or terminal transition; one element import before the previous hold drops. */
   void apply(const loka::core::resource::Image &incoming, loka::app::ImageFit fit);
   loka::core::resource::Image applied_;

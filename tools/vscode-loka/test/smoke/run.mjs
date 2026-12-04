@@ -454,6 +454,8 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
         await observe(owner, () => cdp.webview(), imagePreviewMatches,
           'visible 30 x 20 blob image with a 3 x 2 source', observationDeadline, 'T2 image',
           body => body?.rows?.filter(row => row.tag === 'img') ?? body);
+      } else if (name === 'T2') {
+        console.log(`[skip] T2 image preview: selected module ${cell.moduleId}`);
       }
       if (stepStatuses[name]) {
         let last = '';

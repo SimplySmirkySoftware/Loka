@@ -4,6 +4,8 @@
 #include "WebSession.hpp"
 #include "WebScenePlatformController.hpp"
 #include "ImageFixture.hpp"
+#include "WebTestAccess.hpp"
+#include "app/RectSurface.hpp"
 #include "FakeBoundary.hpp"
 #include "app/nodes/ImageView.hpp"
 #include "support/LifecycleFactTestAccess.hpp"
@@ -214,6 +216,27 @@ namespace
     LOKA_VERIFY(ImageView().image(&state).applyPropsToNode(&node));
     node.render(&controller);
     LOKA_VERIFY(installed == 1);
+    node.props.size(30, 12);
+    for (int translated = 0; translated <= 1; ++translated)
+    {
+      seat.x = 4;
+      seat.y = 6;
+      LOKA_VERIFY(node.layoutProjected(&controller, seat) == 18);
+      LOKA_VERIFY(row.projected && row.x == 4 && row.y == 6 && row.width == 30 && row.height == 12);
+      if (translated)
+      {
+        // Content fits, but the viewport translation pushes its bottom past SHRT_MAX.
+        WebResourceContext &context = *static_cast<WebResourceContext *>(node.getContext());
+        LOKA_VERIFY(loka::web::testing::Access::viewportVisit(context, seat, -32750));
+      }
+      else
+      {
+        seat.y = 32760;
+        LOKA_VERIFY(node.layoutProjected(&controller, seat) == seat.y);
+      }
+      LOKA_VERIFY(!row.projected && row.x == 0 && row.y == 0 && row.width == 0 && row.height == 0);
+    }
+    seat.y = 0;
     node.props.size(32767, 12);
     seat.x = 1;
     LOKA_VERIFY(node.layoutProjected(&controller, seat) == seat.y && !row.projected);
@@ -244,6 +267,28 @@ namespace
     LOKA_VERIFY(!installed && finalDrops == 3 && row.revoked);
     controller.drainNativeRetirements();
   }
+  void BottomAlignedRow()
+  {
+    using namespace loka::app;
+    using namespace loka::app::scene;
+    webtest::reset();
+    WebSession session;
+    loka::core::MutableState<Image> picture(Image::FromNative(reinterpret_cast<void *>(1), 3, 2, 0, 0));
+    StackNode row(HStack().alignVertical(VERTICAL_ALIGNMENT_BOTTOM).props);
+    row.addChild(ImageView().image(&picture).attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC)).create());
+    row.addChild(RectSurface().size(20, 40).create());
+    row.addChild(Text("bottom").create());
+    WebScenePlatformController controller(session, 0, 100, 80, 0);
+    controller.onChange(&row, NODE_DIRTY_LAYOUT, false);
+    const webtest::Resource &image = webtest::resources[webtest::token(loka::web::IMAGE)];
+    const webtest::Resource &label = webtest::resources[webtest::token(loka::web::TEXT)];
+    LOKA_VERIFY(label.y > 0 && label.y + label.height == 40);
+    // Common RowLayout uses preferredChildHeightForRow's row-height fallback before the rail sizes the image.
+    LOKA_VERIFY(image.projected && image.y == 0 && image.width == 3 && image.height == 2);
+    LifecycleFactTestAccess::MarkSubtreeRetired(&row);
+    LifecycleFactTestAccess::DeliverFacts(&row);
+  }
+
   /** Cost: test session bootstrap once, one config. */
   AppConfigurable *PictureApp(PlatformContext *platform)
   {
@@ -300,6 +345,7 @@ void WebImageTests()
 {
   Headers();
   Retirement();
+  BottomAlignedRow();
   Placement();
   SharedPictures();
 }

@@ -38,23 +38,23 @@ short WebImageViewContext::layout(IPlatformController *, LayoutState &state)
   }
   // Validate in content and projected coordinates before narrowing, even at the root.
   if (width < 0 || width > SHRT_MAX || height > SHRT_MAX || state.x + width > SHRT_MAX || state.y + height > SHRT_MAX)
-  {
-    this->controller_.refuseMeasurement();
-    web_set_projected(this->token(), 0);
-    return state.y;
-  }
+    return this->refusePlacement(state.y);
   state.width = static_cast<short>(width);
   state.height = static_cast<short>(height);
   LayoutState projected;
   if (!this->controller_.project(state, projected) || projected.x + width > SHRT_MAX || projected.y + height > SHRT_MAX)
-  {
-    this->controller_.refuseMeasurement();
-    web_set_projected(this->token(), 0);
-    return state.y;
-  }
+    return this->refusePlacement(state.y);
   web_set_rect(this->token(), projected.x, projected.y, width, state.height);
   web_set_projected(this->token(), width > 0 && height > 0);
   return static_cast<short>(state.y + height);
+}
+short WebImageViewContext::refusePlacement(short y)
+{
+  this->controller_.refuseMeasurement();
+  // As in WebCardBandContext, a hidden element must also relinquish its scrollable rectangle.
+  web_set_rect(this->token(), 0, 0, 0, 0);
+  web_set_projected(this->token(), 0);
+  return y;
 }
 void WebImageViewContext::apply(const Image &incoming, ImageFit fit)
 {
