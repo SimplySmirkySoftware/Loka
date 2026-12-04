@@ -18,26 +18,12 @@ using namespace loka::app;
 using namespace loka::app::scene;
 namespace
 {
-  class Controller : public WebScenePlatformController
-  {
-  public:
-    unsigned requests;
-    Controller(WebSession &s, uint32_t root)
-        : WebScenePlatformController(s, root, 320, 200, 0),
-          requests(0)
-    {
-    }
-    virtual void requestRelayout()
-    {
-      ++this->requests;
-    }
-  };
   class Rig
   {
   public:
     WebSession session;
     WebElement root;
-    Controller *controller;
+    WebScenePlatformController *controller;
     TextNode node;
     LayoutState state;
     Rig()
@@ -47,7 +33,7 @@ namespace
       webtest::reset();
       int width = 320, height = 200;
       LOKA_VERIFY(this->root.create(this->session.routes(), this->session.tokens(), loka::web::ROOT, 0, width, height));
-      this->controller = new Controller(this->session, this->root.token());
+      this->controller = new WebScenePlatformController(this->session, this->root.token(), width, height, 0);
       this->node.setPropsTypeId(TextProps::staticTypeId());
       this->state.width = 100;
       LOKA_VERIFY(this->controller->prepareProjectedLayout(&this->node, this->state));
@@ -165,8 +151,9 @@ namespace
       LOKA_VERIFY(webtest::textBuilds == builds + 1);
       builds = webtest::textBuilds;
       scene.flushInvalidation();
-      LOKA_VERIFY(webtest::textBuilds == builds + 1);
+      LOKA_VERIFY(webtest::textBuilds == builds && webtest::task(loka::web::RETRY));
       webtest::failMeasure = 0;
+      controller.requestRelayout();
       scene.flushInvalidation();
 #ifdef NDEBUG
       webtest::measureStatus = WEB_MEASURE_PROTOCOL;
@@ -279,7 +266,7 @@ namespace
     webtest::failMeasure = 1;
     webtest::calls.clear();
     rig.visit();
-    LOKA_VERIFY(rig.text() == "old" && rig.state.height == 13 && rig.controller->requests == 1);
+    LOKA_VERIFY(rig.text() == "old" && rig.state.height == 13 && webtest::task(loka::web::RETRY));
     bool oldFont = false, oldBlock = false;
     for (unsigned i = 0; i < webtest::calls.size(); ++i)
     {
@@ -341,32 +328,36 @@ namespace
   void FailureExits()
   {
     ButtonFailureExits();
-    Rig rig;
-    webtest::failMeasure = 1;
-    rig.visit();
-    LOKA_VERIFY(rig.text().empty() && rig.state.height == 0 && rig.controller->requests == 1);
-    rig.visit();
-    LOKA_VERIFY(rig.text() == "old");
+    {
+      Rig rig;
+      webtest::failMeasure = 1;
+      rig.visit();
+      LOKA_VERIFY(rig.text().empty() && rig.state.height == 0 && webtest::task(loka::web::RETRY));
+      rig.visit();
+      LOKA_VERIFY(rig.text() == "old");
+    }
     // Each injected service stage fails once, then identical input succeeds.
     for (int stage = 1; stage <= 4; ++stage)
     {
+      Rig rig;
       rig.apply("abc");
       rig.visit();
       rig.apply("def");
       webtest::failMeasure = stage;
-      const unsigned before = rig.controller->requests;
       rig.visit();
-      LOKA_VERIFY(rig.text() == "abc" && rig.controller->requests == before + 1);
+      LOKA_VERIFY(rig.text() == "abc" && webtest::task(loka::web::RETRY));
       rig.visit();
       LOKA_VERIFY(rig.text() == "def");
     }
 #ifdef NDEBUG
+    Rig rig;
+    rig.apply("def");
+    rig.visit();
     rig.apply("protocol");
     webtest::measureStatus = WEB_MEASURE_PROTOCOL;
     webtest::failMeasure = 1;
-    const unsigned requests = rig.controller->requests;
     rig.visit();
-    LOKA_VERIFY(rig.text() == "def" && rig.controller->requests == requests);
+    LOKA_VERIFY(rig.text() == "def" && !webtest::task(loka::web::RETRY));
     rig.apply("recovered");
     rig.visit();
     LOKA_VERIFY(rig.text() == "recovered");
@@ -479,7 +470,8 @@ namespace
     const uint32_t tokenBefore = rig.session.tokens().take();
     LOKA_VERIFY(rig.controller->queryNaturalWidth(&rig.node, out) && out == 7);
     LOKA_VERIFY(rig.controller->queryNaturalWidth(&rig.node, out) && out == 7);
-    LOKA_VERIFY(webtest::textBuilds == builds && webtest::resources.size() == resources && !rig.controller->requests);
+    LOKA_VERIFY(webtest::textBuilds == builds && webtest::resources.size() == resources
+                && !webtest::task(loka::web::RETRY));
     LOKA_VERIFY(rig.session.tokens().take() == tokenBefore + 1);
     const char *labels[] = {"", "abc", "a\nb"};
     for (unsigned i = 0; i < 3; ++i)
