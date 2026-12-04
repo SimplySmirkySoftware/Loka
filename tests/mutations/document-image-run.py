@@ -13,7 +13,7 @@ MUTATIONS = [
     ("skip-image-dispatch", IMAGE, "class ImageNode : public BlockNode<ImageProps>",
      "class ImageNode : public scene::ComponentNodeWithProps<ImageProps>", "Markdown",
      (": BlockNode<ImageProps>(props)", ": scene::ComponentNodeWithProps<ImageProps>(props)")),
-    ("retain-old-alt", IMAGE, "doc::Lower(props).applyPropsToNode(leaf);", "(void)leaf;", "Screen"),
+    ("retain-old-image-projection", IMAGE, "doc::Lower(props).applyPropsToNode(child);", "(void)child;", "FileProjection"),
     ("allow-list-image", FRAMES, "!this->acceptsBlock() || !CollectDocumentLine(p.source",
      "!CollectDocumentLine(p.source", "Html"),
     ("body-escape-alt", TAG, "AppendHtmlByte(out, alt[i], true);",
