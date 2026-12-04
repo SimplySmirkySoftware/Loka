@@ -70,6 +70,12 @@
           "scope": "resource",
           "description": "Build directory, absolute or relative to the first workspace folder, containing loka-web-apps.json."
         },
+        "loka.preview.buildOnSave": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Rebuild the selected example when a C/C++ or CMake file is saved with a preview open. Files in the build directory are excluded. A build directory equal to or above the workspace folder excludes every file."
+        },
         "loka.preview.configureCommand": {
           "type": "string",
           "default": "emcmake cmake --preset web",
