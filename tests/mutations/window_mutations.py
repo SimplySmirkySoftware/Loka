@@ -16,13 +16,17 @@ def run(command, log):
 
 def mutation(entry, build, test, logs):
     name, filename, old, new, pin, expected, *other_edits = entry
-    path = ROOT / filename
-    original = path.read_bytes()
-    source = original.decode()
-    for old, new in [(old, new), *other_edits]:
-        if source.count(old) != 1:
+    originals = {}
+    sources = {}
+    for edit in [(old, new), *other_edits]:
+        file, old, new = edit if len(edit) == 3 else (filename, *edit)
+        path = ROOT / file
+        if path not in originals:
+            originals[path] = path.read_bytes()
+            sources[path] = originals[path].decode()
+        if sources[path].count(old) != 1:
             raise ValueError("anchor mismatch: " + name)
-        source = source.replace(old, new)
+        sources[path] = sources[path].replace(old, new)
 
     def check(phase):
         build_log = logs / f"{name}-{phase}-build.log"
@@ -38,20 +42,22 @@ def mutation(entry, build, test, logs):
 
     check("baseline")
     try:
-        path.write_bytes(source.encode())
+        for path, source in sources.items():
+            path.write_bytes(source.encode())
         check("mutant")
     finally:
-        path.write_bytes(original)
-        if path.read_bytes() != original:
-            raise RuntimeError("restoration failed: " + name)
+        for path, original in originals.items():
+            path.write_bytes(original)
+            if path.read_bytes() != original:
+                raise RuntimeError("restoration failed: " + name)
         check("restored")
     print(f"killed {name}: {pin} ({expected})", flush=True)
 
 
-def main(mutations, log_dir, description):
+def main(mutations, log_dir, description, preset="testing"):
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--build", default="cmake --build --preset testing --target LokaContractTests LokaScenarioTests -j8")
-    parser.add_argument("--test", default="ctest --preset testing --output-on-failure --no-tests=error -R", help="command to which the pin name is appended")
+    parser.add_argument("--build", default=f"cmake --build --preset {preset} --target LokaContractTests LokaScenarioTests -j8")
+    parser.add_argument("--test", default=f"ctest --preset {preset} --output-on-failure --no-tests=error -R", help="command to which the pin name is appended")
     parser.add_argument("mutation", nargs="?", default="all", choices=["all"] + [m[0] for m in mutations])
     args = parser.parse_args()
 

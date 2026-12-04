@@ -33,6 +33,11 @@ namespace loka
         {
           this->clearOwnedStates();
         }
+        /** The enclosing boundary owns the scheduler for this generation. */
+        Scene *scene() const
+        {
+          return this->enclosingBoundary() ? this->enclosingBoundary()->getScene() : 0;
+        }
         LazyScopeStatus status() const
         {
           return this->status_;

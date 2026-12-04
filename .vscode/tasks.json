@@ -196,6 +196,24 @@
       "problemMatcher": "$gcc"
     },
     {
+      "label": "Build: macOS VariableList",
+      "hide": true,
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "macos-debug",
+        "--target",
+        "LokaVariableListMacOS"
+      ],
+      "dependsOn": [
+        "Configure: macOS Native"
+      ],
+      "group": "build",
+      "problemMatcher": "$gcc"
+    },
+    {
       "label": "Build: macOS Tutorial",
       "hide": true,
       "type": "shell",
@@ -453,6 +471,21 @@
         "win32-debug",
         "--target",
         "LokaLazyListWin32"
+      ],
+      "group": "build",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Build: Win32 VariableList",
+      "hide": true,
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "win32-debug",
+        "--target",
+        "LokaVariableListWin32"
       ],
       "group": "build",
       "problemMatcher": "$msCompile"
@@ -926,6 +959,24 @@
         "retro68-68k-release",
         "--target",
         "LokaLazyList68K_APPL"
+      ],
+      "dependsOn": [
+        "Configure: Retro68 68K"
+      ],
+      "group": "build",
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Build: Retro68 68K VariableList",
+      "hide": true,
+      "type": "shell",
+      "command": "${workspaceFolder}/scripts/retro68-cmake.sh",
+      "args": [
+        "--build",
+        "--preset",
+        "retro68-68k-release",
+        "--target",
+        "LokaVariableList68K_APPL"
       ],
       "dependsOn": [
         "Configure: Retro68 68K"

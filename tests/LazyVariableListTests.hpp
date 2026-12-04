@@ -9,4 +9,15 @@ void testLazyListSelectionRangeAndOffers();
 void testLazyListExtentPreflightCostsZeroRows();
 void testLazyListRecipeAndFixedGridControls();
 
+void testLazyListExtentReadDuringResidentPass();
+void testLazyListNestedLayoutBorrowsOuterFrames();
+void testLazyListBaseMovesWithoutLocalMeasurement();
+void testLazyListBaseSeedSurvivesFirstRefusal();
+void testLazyListAdoptsSourceAfterReplay();
+void testLazyListResizeDuringInstallAndReattach();
+void testLazyListComposeTailOwnsItsWake();
+void testLazyListCaptureAndCancelReplay();
+void testLazyListInvalidResidentPreservesReadyBottom();
+void testLazyListSavedTailMeasuresActualResidents();
+
 #endif

@@ -62,3 +62,12 @@ LazyView borrows the resulting viewport. The former Prev/Next buttons are remove
 ScrollView's programmatic request door is not consumed by the rails yet, and the
 example does not simulate a request by writing a rail fact. Null page/clamp pins
 publish through the same result door as native scrolling.
+
+## VariableList
+
+The companion LokaVariableList target uses the same cards and commands. Rows
+cycle through 32, 40 and 48 pixels. Renaming changes that card's height and
+moves the following cards. ScrollView supplies the current viewport to the
+list. The per-item seat recipe admits up to 12 cards. Build
+`LokaVariableList68K_APPL` with the `retro68-68k-release` preset, or use the
+VariableList macOS or Windows launch configuration.

@@ -395,6 +395,7 @@ namespace loka
         int g_allocationLive = 0;
         int g_allocationAttempts = 0;
         int g_matchingAttempts = 0;
+        std::size_t g_matchingBytes = 0;
 
         void *allocateWithFailures(std::size_t size, const LokaAllocationSite &site)
         {
@@ -403,6 +404,7 @@ namespace loka
               && std::strcmp(site.typeTag, g_failureType) == 0)
           {
             ++g_matchingAttempts;
+            g_matchingBytes = size;
             if (g_allocationsUntilFailure > 0 && --g_allocationsUntilFailure == 0)
               return 0;
           }
@@ -433,6 +435,7 @@ namespace loka
         g_allocationsUntilFailure = count;
         g_allocationAttempts = 0;
         g_matchingAttempts = 0;
+        g_matchingBytes = 0;
         LokaAllocSetBackend(&allocateWithFailures, &freeWithFailures);
       }
 
@@ -443,6 +446,10 @@ namespace loka
         g_allocationsUntilFailure = 0;
       }
 
+      std::size_t lastMatchingAllocationBytes()
+      {
+        return g_matchingBytes;
+      }
       int lokaAllocMatchingAttempts()
       {
         return g_matchingAttempts;

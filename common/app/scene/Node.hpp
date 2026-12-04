@@ -1600,6 +1600,17 @@ namespace loka
         }
         virtual bool applyPropsToNode(Node *node) const
         {
+          return this->applyWithReceipt(node, IgnorePropsReceipt());
+        }
+
+      protected:
+        struct IgnorePropsReceipt
+        {
+          void operator()() const {}
+        };
+        /** Notify the projection owner of accepted Props before synchronous bindings can read them. */
+        template <class Receipt> bool applyWithReceipt(Node *node, const Receipt &accepted) const
+        {
           if (!this->isCompatibleWithNode(node))
           {
             return false;
@@ -1610,6 +1621,7 @@ namespace loka
           {
             typed->setNodeTag(this->nodeTag());
             typed->setNativeLifetimeHint(this->nativeLifetimeHint());
+            accepted();
             node->finishPropsApply();
           }
           return applied;

@@ -2,6 +2,7 @@
 #define LOKA_TESTS_SUPPORT_LOKA_ALLOC_FAILURE_HPP
 
 #ifdef TEST_BUILD
+#include <cstddef>
 namespace loka
 {
   namespace core
@@ -13,6 +14,7 @@ namespace loka
       void failLokaAllocRaw(const char *owner, const char *type, int count);
       void allowLokaAllocRaw();
       int lokaAllocMatchingAttempts();
+      std::size_t lastMatchingAllocationBytes();
       int lokaAllocRawLive();
       int lokaAllocRawAttempts();
     } // namespace testing

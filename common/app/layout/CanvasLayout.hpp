@@ -15,7 +15,8 @@ namespace loka
 
       /** One geometry implementation for all rails. Return value is the content
           bottom (parent Y + full content height), never the visible subset's height.
-          The far-edge row is included, including when it just touches the viewport.
+          Variable windows borrow completed frames only after admission. For standalone Canvas
+          the far-edge row is included, including when it just touches the viewport.
           No translation scope is needed: child coordinates already include the
           viewport subtraction and the parent's placement origin. */
       class CanvasPlatformLayoutHandler : public scene::IPlatformLayoutHandler
@@ -57,15 +58,14 @@ namespace loka
           if (status == CANVAS_LAYOUT_READY && !add(state.y, extent.height, resultY))
             status = CANVAS_LAYOUT_INT_RANGE_REFUSED;
           if (status != CANVAS_LAYOUT_READY)
-            return refuse(*canvas, status, state.y);
+            return finish(*canvas, status, state.y);
           const CanvasPlacement placement = canvas->placement();
           const LazyLayout &p = placement.policy;
           const loka::core::Frame viewport = placement.viewport;
           if (viewport.width < 0 || viewport.height < 0)
-            return refuse(*canvas, CANVAS_LAYOUT_INVALID_INPUT, state.y);
-          canvas->recordLayoutStatus(CANVAS_LAYOUT_READY);
+            return finish(*canvas, CANVAS_LAYOUT_INVALID_INPUT, state.y);
           if (!viewport.width || !viewport.height || !canvas->childrenCount())
-            return resultY;
+            return finish(*canvas, CANVAS_LAYOUT_READY, resultY);
 
           size_t first = 0;
           size_t last = canvas->childrenCount();
@@ -77,18 +77,28 @@ namespace loka
             const int size = vertical ? viewport.height : viewport.width;
             int end = 0;
             if (!add(origin, size, end))
-              return refuse(*canvas, CANVAS_LAYOUT_INT_RANGE_REFUSED, state.y);
+              return finish(*canvas, CANVAS_LAYOUT_INT_RANGE_REFUSED, state.y);
             if (end < 0)
-              return resultY;
+              return finish(*canvas, CANVAS_LAYOUT_READY, resultY);
             const size_t rows = rowCount(canvas->childrenCount(), p.wrap);
             const size_t firstRow = origin > 0 ? static_cast<size_t>(origin / cellMain) : 0;
             if (firstRow >= rows)
-              return resultY;
+              return finish(*canvas, CANVAS_LAYOUT_READY, resultY);
             size_t lastRow = static_cast<size_t>(end / cellMain);
             if (lastRow >= rows)
               lastRow = rows - 1;
             first = firstRow * p.wrap;
             last = lastRow == rows - 1 ? canvas->childrenCount() : (lastRow + 1) * p.wrap;
+          }
+          ResidentPass pass;
+          const bool variable = placement.traversal == CanvasPlacement::PLACE_VARIABLE_RESIDENTS;
+          if (variable)
+          {
+            canvas->prepareResidents(placement, pass);
+            if (pass.status() != CANVAS_LAYOUT_READY)
+              return finish(*canvas, pass.status(), pass.status() == CANVAS_LAYOUT_INVALID_INPUT ? resultY : state.y);
+            if (!add(state.y, pass.extentHeight(), resultY))
+              return finish(*canvas, CANVAS_LAYOUT_INT_RANGE_REFUSED, state.y);
           }
           // Composition is linked: O(first) to seek once, then O(candidate children).
           loka::dsl::CompositionCursor<scene::Node> cursor(canvas->childrenHead(), canvas->childrenCount());
@@ -99,27 +109,34 @@ namespace loka
             scene::Node *child = cursor.next();
             if (!child)
               break;
-            const loka::core::Frame cell = p.place(placement.firstIndex + i);
+            loka::core::Frame cell;
+            if (variable)
+            {
+              if (!pass.frame(static_cast<unsigned>(i), cell))
+                return finish(*canvas, CANVAS_LAYOUT_INT_RANGE_REFUSED, state.y);
+            }
+            else
+              cell = p.place(placement.firstIndex + i);
             int x = 0;
             int y = 0;
             if (!subtract(cell.x, viewport.x, x) || !subtract(cell.y, viewport.y, y))
-              return refuse(*canvas, CANVAS_LAYOUT_INT_RANGE_REFUSED, state.y);
+              return finish(*canvas, CANVAS_LAYOUT_INT_RANGE_REFUSED, state.y);
             // Cross-axis rejection uses differences, avoiding overflowing far edges.
             if (placement.traversal == CanvasPlacement::CLIP_CELLS
                 && (x <= -p.cellWidth || x > viewport.width || y <= -p.cellHeight || y > viewport.height))
               continue;
             if (!add(x, state.x, x) || !add(y, state.y, y))
-              return refuse(*canvas, CANVAS_LAYOUT_INT_RANGE_REFUSED, state.y);
+              return finish(*canvas, CANVAS_LAYOUT_INT_RANGE_REFUSED, state.y);
             if (x < SHRT_MIN || x > SHRT_MAX || y < SHRT_MIN || y > SHRT_MAX)
-              return refuse(*canvas, CANVAS_LAYOUT_SHORT_RANGE_REFUSED, state.y);
+              return finish(*canvas, CANVAS_LAYOUT_SHORT_RANGE_REFUSED, state.y);
             scene::LayoutState childState = state;
             childState.x = static_cast<short>(x);
             childState.y = static_cast<short>(y);
-            childState.width = p.cellWidth;
-            childState.height = p.cellHeight;
+            childState.width = variable ? static_cast<short>(cell.width) : p.cellWidth;
+            childState.height = variable ? static_cast<short>(cell.height) : p.cellHeight;
             traversal->layoutChild(child, childState);
           }
-          return resultY;
+          return finish(*canvas, CANVAS_LAYOUT_READY, resultY);
         }
 
       private:
@@ -127,7 +144,7 @@ namespace loka
         {
           return count / wrap + (count % wrap != 0);
         }
-        static int refuse(CanvasNode &node, CanvasLayoutStatus status, int result)
+        static int finish(CanvasNode &node, CanvasLayoutStatus status, int result)
         {
           node.recordLayoutStatus(status);
           return result;

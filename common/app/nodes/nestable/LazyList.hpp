@@ -150,6 +150,13 @@ namespace loka
             return true;
           return this->spans_.base(stamp(p, p.viewport ? p.viewport->get().width : 0), key.window.first, base);
         }
+        bool currentBase(const LazyViewKey &key, int &base) const
+        {
+          const Stamp *s = this->spans_.completedStamp();
+          return s && s->list == this->props_.list && s->structure == key.structure && key.window.first <= s->length
+                 && key.window.count <= s->length - key.window.first
+                 && (!key.window.count || this->spans_.base(*s, key.window.first, base));
+        }
         layout::LazyWindow select(const core::Frame &view, EntryChanges &changes)
         {
           const Props &p = this->props_;
@@ -240,20 +247,100 @@ namespace loka
         typedef LazyListProps<T> Props;
         typedef ListGeometry<T> Inputs;
         typedef lazy_view_detail::EntryChanges EntryChanges;
-        class ResidentBase
+        /** The index owns the backing block until after the local slice dies. */
+        class ResidentGeometry : public ItemIndex
         {
         protected:
-          ResidentBase()
-              : base_(0)
+          ResidentGeometry()
+              : adopted_(0),
+                replaying_(false),
+                base_(0),
+                preparedWidth_(0),
+                active_(0)
           {
+          }
+          void reserve(unsigned count)
+          {
+            this->allocate(count, &this->slice_);
           }
           bool seed(const Inputs &inputs, const LazyViewKey &key, unsigned long content)
           {
-            return inputs.seed(key, content, this->base_);
+            if (!inputs.seed(key, content, this->base_))
+              return false;
+            this->adopted_ = inputs.liveProps().list;
+            return true;
+          }
+          void binding(const core::ObservableList<T> *source)
+          {
+            if (source != this->adopted_)
+              this->replaying_ = true;
+          }
+          bool reconcile(const Inputs &inputs, const LazyViewKey &key, bool settled)
+          {
+            const core::ObservableList<T> *source = inputs.liveProps().list;
+            if (!settled && (this->replaying_ || this->adopted_ != source))
+              return false;
+            int base = this->base_;
+            if (!inputs.currentBase(key, base))
+              return false;
+            const bool moved = base != this->base_;
+            this->base_ = base;
+            this->adopted_ = source;
+            this->replaying_ = false;
+            return moved;
+          }
+          void invalidate()
+          {
+            this->preparedWidth_ = 0;
+          }
+          void prepare(const CanvasPlacement &placement, ResidentPass &pass, unsigned count, scene::Scene *scene)
+          {
+            if (this->active_)
+            {
+              pass.borrow(*this->active_);
+              return;
+            }
+            const int width = placement.viewport.width;
+            if (!layout::span_detail::dimension(width))
+              return;
+            if (this->preparedWidth_ != width)
+            {
+              this->slice_.begin(count);
+              for (unsigned i = 0; i < count; ++i)
+              {
+                const scene::ComponentNodeWithProps<T> *row = static_cast<typename T::NodeType *>(this->at(i));
+                if (!this->slice_.append(ItemHeight<T>::read(row->props, width)))
+                  break;
+              }
+              this->slice_.finish();
+              this->preparedWidth_ = width;
+            }
+            pass.open(this->active_, scene, this->slice_, this->base_, placement, count);
           }
 
         private:
+          const core::ObservableList<T> *adopted_;
+          bool replaying_;
           int base_;
+          layout::LazySlice slice_;
+          int preparedWidth_;
+          ResidentPass *active_;
+        };
+        struct CanvasResidents
+        {
+          typedef LazyGenerationNode<T, ListFamily> Generation;
+          explicit CanvasResidents(Generation *root = 0)
+              : root_(root)
+          {
+          }
+          void prepare(const CanvasPlacement &placement, ResidentPass &pass) const
+          {
+            if (this->root_)
+              this->root_->prepareResidents(placement, pass);
+          }
+
+        private:
+          Generation *root_;
         };
         explicit ListFamily(const Props &p)
             : ListGeometry<T>(p)
@@ -273,12 +360,11 @@ namespace loka
         }
         static CanvasPlacement placement(const Inputs &inputs, unsigned first, const core::Frame &viewport)
         {
-          // Until resident projection lands, extent-only placement skips the child traversal.
           CanvasPlacement result = {layout::FixedGrid(1, 1),
-                                    core::Frame(0, 0, viewport.width, 0),
+                                    core::Frame(0, 0, viewport.width, viewport.height),
                                     inputs.extent(),
                                     first,
-                                    CanvasPlacement::PLACE_RESIDENTS};
+                                    CanvasPlacement::PLACE_VARIABLE_RESIDENTS};
           return result;
         }
       };
@@ -327,6 +413,13 @@ namespace loka
         return *this;
       }
     };
+    /** Vertical window of components measured from their Props at the offered width. */
+    template <class T, class List>
+    LazyListDefinition<T>
+    LazyList(const core::ObservableList<T> &source, reservation::SeatNodes<List> nodes, unsigned maximum)
+    {
+      return LazyListDefinition<T>(LazyListProps<T>(source, nodes, maximum));
+    }
   } // namespace app
 } // namespace loka
 #endif

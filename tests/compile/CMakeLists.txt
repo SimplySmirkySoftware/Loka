@@ -1226,3 +1226,15 @@ loka_compile_pin(lazylist-missing
 loka_compile_pin(lazylist-signature
   REFUSES pins/refuses_lazylist_signature.cpp
   ACCEPTS pins/accepts_lazylist_signature_fixed.cpp)
+
+loka_compile_pin(lazylist-wrap
+  REFUSES pins/refuses_lazylist_wrap.cpp
+  ACCEPTS pins/accepts_lazylist_wrap.cpp)
+
+loka_compile_pin(lazylist-cells
+  REFUSES pins/refuses_lazylist_cells.cpp
+  ACCEPTS pins/accepts_lazylist_cells.cpp)
+
+loka_compile_pin(lazylist-component
+  REFUSES pins/refuses_lazylist_component.cpp
+  ACCEPTS pins/accepts_lazylist_wrap.cpp)
