@@ -394,14 +394,41 @@ items, including overlap. There are no per-item visibility states or Show seats.
 All item-local state and focus are lost on a successful key change. Native focus
 acceptance on target systems remains a runtime-verification follow-up.
 
-The stable view owns its viewport copy and key State. A generation borrows the
-current view inputs upward and owns its completed window and a bounded index
-of its own fixed item nodes. Building that index is O(count) per attach. Content
-refresh intersects the published change with the admitted window and directly
-applies props at `global - first`, O(changed ∩ window); a batch visits the window.
-Refresh is skipped while a declaration is pending, including after refusal.
-If demand returns to the installed key, that cancellation refreshes the retained
-window in O(count), recovering content edits skipped while demand was pending.
+The stable view owns its viewport copy and key State. The generation records its
+construction source, full key and content revision. Before any item constructor,
+kind probe or attach, it checks the source structure and bounds and captures the
+window into typed definitions. Each clone owns one value. A refused child capture
+or deep clone rejects the candidate. The public live `LazyItem` requires a valid
+index at each read.
+
+The installed generation indexes its own fixed child chain in O(count) at attach.
+The non-detach owner compose tail services that generation after replacement and
+outgoing detach. A matching sample costs O(1). A new list with the same key or a
+content revision missed during installation requires one full-window pass.
+Settled content delivery visits only the changed range intersecting the window.
+A batch, same-key props rebind or cancellation back to the installed key visits
+the full window once. Pending structural replacement defers delivery.
+
+Every live application checks the source, full key, structure and bounds, then
+copies the row before calling its bindings. Every retained item must accept
+application of its declared component Props, including any specialized Props
+compatibility or application policy. Debug asserts on refusal. Release skips
+the refused application, continues with the remaining rows, and accepts later
+edits to the refused row.
+
+The generation clips every request to its window. Its item index queues each
+owed row once. The walk saves the queue tail on entry and removes each row
+before applying its Props. A nested edit of an unread queued row is covered by
+its upcoming live read. Edits to visited rows (including the current or final
+row) and to visible rows outside this pass append behind the saved tail. Empty
+intersections add no work. A stable pass finishes through its saved tail.
+When rows remain, the generation requests layout after the run. Each owner
+compose tail services at most one walk. A source, structure or key mismatch
+stops the walk and leaves the full window owed. Replacement discards the old
+index and its debt.
+A generation reattached after parking re-indexes its children, drops the old
+queue and owes its full window, since edits made while it was parked may not
+have been delivered.
 
 `LazyLayout` is the props-owned policy value, answering extent, selection and
 placement. `FixedGrid` supplies both axes and a default margin of one main-axis
@@ -422,8 +449,8 @@ list size. A pending declaration requests layout through the existing Scene
 after-run door, so retry needs no fresh scroll and does not spin the current
 scheduler drain. The reserved seat's request phase determines whether the after-run poll asks
 for another run. A terminal warm declaration refusal settles until a key change.
-Cold mount keeps the shared Keyed replay policy: drain-only does not retry;
-an external update may retry by design.
+A stale key or range detected before capture requests layout after the run so a
+cold reset can recover. Genuine cold allocation refusal waits for an external update.
 
 ### LazyView reserved generations (#704)
 

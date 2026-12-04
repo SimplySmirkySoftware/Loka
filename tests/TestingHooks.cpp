@@ -36,6 +36,15 @@ namespace loka
       } textInputCommitObservation;
       unsigned receivePendingTolerances = 0;
       unsigned buttonDrawConversionRefusals = 0;
+    } // namespace
+    static int lazyItemCloneCountdown;
+    void failLazyItemValueClone(int ordinal)
+    {
+      lazyItemCloneCountdown = ordinal;
+    }
+    bool refuseLazyItemValueClone()
+    {
+      return lazyItemCloneCountdown > 0 && --lazyItemCloneCountdown == 0;
     }
     void observeTextInputCommits(void (*probe)(void *), void *data)
     {

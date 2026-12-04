@@ -2,6 +2,7 @@
 #include "WebSession.hpp"
 namespace
 {
+  const double kMeasurementRetryMs = 500;
   void WakeCallback(void *owner, unsigned handle, int kind, double now)
   {
     if (kind >= 0 && kind < loka::web::WAKE_COUNT)
@@ -43,7 +44,16 @@ WebIdle::~WebIdle()
 {
   this->cancel();
 }
+void WebIdle::armRetry(WebSession &session)
+{
+  this->retry_.arm(loka::web::RETRY, kMeasurementRetryMs, session);
+}
 void WebIdle::cancel()
+{
+  this->cancelPolicy();
+  this->retry_.cancel();
+}
+void WebIdle::cancelPolicy()
 {
   this->frame_.cancel();
   this->task_.cancel();
@@ -55,7 +65,7 @@ void WebIdle::synchronize(const loka::app::IdlePolicy &policy, double now)
   this->policy_ = policy;
   this->deadline_ = now + policy.intervalSeconds * 1000;
   this->frameElapsed_ = 0;
-  this->cancel();
+  this->cancelPolicy();
 }
 bool WebIdle::sample(App &app, double now, loka::web::Wake provenance, double &elapsed)
 {
@@ -91,6 +101,7 @@ void WebIdle::schedule(
 {
   if (quitting)
   {
+    this->retry_.cancel();
     this->frame_.cancel();
     this->task_.arm(loka::web::SHUTDOWN, 0, session);
     return;
@@ -109,5 +120,7 @@ void WebIdle::schedule(
 }
 bool WebIdle::consume(loka::web::Wake kind, unsigned handle)
 {
+  if (kind == loka::web::RETRY)
+    return this->retry_.consume(kind, handle);
   return kind == loka::web::FRAME ? this->frame_.consume(kind, handle) : this->task_.consume(kind, handle);
 }

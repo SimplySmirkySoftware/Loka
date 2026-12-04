@@ -182,8 +182,8 @@ namespace loka
     {
       /** Owns constructed entries, including unused capacity. T must be default
           constructible, copyable without allocation/throwing, and have operator!=.
-          Default construction and copying must not allocate. Destruction and
-        assignment must not call back into either list owner. */
+          Default construction and copying must not allocate. Copy construction, assignment,
+          and destruction must not call back into either list owner. */
       template <class T> class EntryBuffer
       {
       public:

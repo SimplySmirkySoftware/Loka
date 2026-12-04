@@ -1,4 +1,7 @@
 #ifdef LOKA_FILE_IMAGE_TESTS
+void testDocumentImageFileProjection();
+void testDocumentImageMissingFile();
+void testDocumentImageHeadless();
 void testFileImageViewDetachAndRetire();
 void testFileImageViewAllocationRefusals();
 void testFileImageViewLayout();
