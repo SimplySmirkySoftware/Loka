@@ -206,7 +206,10 @@ namespace
     if (status == noErr)
     {
       TXNFrameID frame;
-      Rect rect = {0, 0, 32, 32};
+      // A narrow parked frame makes MLTE 1.3 line layout quadratic in the body: on Mac OS 9.2.2,
+      // 8,192 units took 566 ticks at 32 px and 32,769 CJK units never returned. A 4,000 px frame
+      // laid out 32,769 units in 42 ticks (probe P43L).
+      Rect rect = {0, 0, 32, 4000};
       status = TXNNewObject(file.spec(),
                             0,
                             &rect,
