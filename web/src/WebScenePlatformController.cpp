@@ -9,6 +9,7 @@
 #include "app/nodes/AttributedText.hpp"
 #include "WebCardBandContext.hpp"
 #include "WebRectSurfaceContext.hpp"
+#include "WebImageViewContext.hpp"
 #include "WebTextDescriptor.hpp"
 #include "WebScenePlatformController.hpp"
 #include "WebSession.hpp"
@@ -52,6 +53,7 @@ namespace
       return ctx;
     }
   };
+  Handler<ImageViewNode, WebImageViewContext, loka::web::IMAGE> ImageHandler;
   Handler<CardBandNode, WebCardBandContext, loka::web::CARD_BAND> CardBandHandler;
   Handler<RectSurfaceNode, WebRectSurfaceContext, loka::web::RECT_SURFACE> RectSurfaceHandler;
   Handler<PopupMenuNode, WebPopupContext, loka::web::POPUP> PopupHandler;
@@ -62,7 +64,6 @@ namespace
   Handler<ScrollViewNode, WebScrollContext, loka::web::SCROLL> ScrollHandler;
   RefusedNodeHandler Refused[] = {RefusedNodeHandler(NodeTypeToken<EditTextNode>()),
                                   RefusedNodeHandler(NodeTypeToken<TextEditorNode>()),
-                                  RefusedNodeHandler(NodeTypeToken<ImageViewNode>()),
                                   RefusedNodeHandler(NodeTypeToken<ScrollBarNode>())};
   short Narrow(int n)
   {
@@ -190,6 +191,8 @@ bool WebScenePlatformController::prepareProjectedLayout(Node *node, LayoutState 
   if (!node)
     return false;
   // Cost: projected visit once; one typed handler lookup, no resource rows.
+  if (node->asImageViewNode())
+    return ImageHandler.ensureContext(node, this, state) != 0;
   if (node->asAttributedTextNode())
     return AttributedTextHandler.ensureContext(node, this, state) != 0;
   if (node->asTextNode())
@@ -303,6 +306,14 @@ namespace
 } // namespace
 bool WebScenePlatformController::queryNaturalWidth(Node *node, short &out) const
 {
+  if (node && node->asImageViewNode())
+  {
+    int width = 0;
+    if (!queryIntrinsicImageWidth(node->asImageViewNode()->props, width) || width > SHRT_MAX)
+      return false;
+    out = static_cast<short>(width);
+    return true;
+  }
   if (!node || (!node->asTextNode() && !node->asButtonNode()))
     return false;
   const TextInput input = ReadLeafText(*node);
