@@ -43,8 +43,7 @@ short WebPopupContext::layout(IPlatformController *, LayoutState &state)
   const int status = WebTextLayout::rowEstimate(line, button);
   if (status == WEB_MEASURE_REFUSED)
   {
-    this->controller_.refuseTextMeasurement(this->owner(), state);
-    this->controller_.refuseMeasurement();
+    this->controller_.refuseMeasurement(this->owner(), state);
     web_set_projected(this->token(), 0);
     return state.y;
   }
