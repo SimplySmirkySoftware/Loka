@@ -293,16 +293,14 @@ namespace loka
           {
             this->preparedWidth_ = 0;
           }
-          void prepare(const CanvasPlacement &placement, ResidentPass &pass, unsigned count, scene::Scene *scene)
+          const ResidentPass &
+          prepare(const CanvasPlacement &placement, ResidentPass &pass, unsigned count, scene::Scene *scene)
           {
             if (this->active_)
-            {
-              pass.borrow(*this->active_);
-              return;
-            }
+              return this->active_->borrow();
             const int width = placement.viewport.width;
             if (!layout::span_detail::dimension(width))
-              return;
+              return pass;
             if (this->preparedWidth_ != width)
             {
               this->slice_.begin(count);
@@ -316,6 +314,7 @@ namespace loka
               this->preparedWidth_ = width;
             }
             pass.open(this->active_, scene, this->slice_, this->base_, placement, count);
+            return pass;
           }
 
         private:
@@ -333,10 +332,11 @@ namespace loka
               : root_(root)
           {
           }
-          void prepare(const CanvasPlacement &placement, ResidentPass &pass) const
+          const ResidentPass &prepare(const CanvasPlacement &placement, ResidentPass &pass) const
           {
-            if (this->root_)
-              this->root_->prepareResidents(placement, pass);
+            return this->root_ ? this->root_->prepare(
+                                     placement, pass, this->root_->key_.window.count, this->root_->stateOwner_.scene())
+                               : pass;
           }
 
         private:

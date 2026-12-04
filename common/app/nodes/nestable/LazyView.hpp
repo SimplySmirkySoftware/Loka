@@ -409,7 +409,10 @@ namespace loka
         struct CanvasResidents
         {
           explicit CanvasResidents(LazyGenerationNode<T, FixedFamily> * = 0) {}
-          void prepare(const CanvasPlacement &, ResidentPass &) const {}
+          const ResidentPass &prepare(const CanvasPlacement &, ResidentPass &pass) const
+          {
+            return pass;
+          }
         };
         explicit FixedFamily(const Props &) {}
         const Inputs &inputs(const Props &p) const
@@ -486,9 +489,9 @@ namespace loka
         {
           registrar.markDirtyOnChange(this->props.viewport, scene::NODE_DIRTY_LAYOUT);
         }
-        virtual void prepareResidents(const CanvasPlacement &placement, ResidentPass &pass)
+        virtual const ResidentPass &prepareResidents(const CanvasPlacement &placement, ResidentPass &pass)
         {
-          this->props.prepare(placement, pass);
+          return this->props.prepare(placement, pass);
         }
         virtual CanvasPlacement placement() const
         {
@@ -551,7 +554,6 @@ namespace loka
           scene::ComponentNodeWithProps<T> *required = static_cast<typename T::NodeType *>(0);
           (void)required;
         }
-        using scene::NodeDefinition<T, typename T::NodeType>::applyWithReceipt;
         typedef ItemValue CloneType;
         virtual scene::NodeDefinitionBase *clone() const
         {
@@ -579,10 +581,6 @@ namespace loka
             delivery_(FRESH)
       {
         this->reserve(this->matches(*this->source_) ? this->key_.window.count : 0);
-      }
-      void prepareResidents(const CanvasPlacement &placement, ResidentPass &pass)
-      {
-        this->prepare(placement, pass, this->key_.window.count, this->stateOwner_.scene());
       }
       virtual void declareScope(scene::NodeComposition &c)
       {
@@ -624,6 +622,7 @@ namespace loka
       }
 
     private:
+      friend struct Family::CanvasResidents;
       friend class lazy_view_detail::WindowOwner<T, Family>;
       typedef loka::core::ObservableList<T> List;
       enum Delivery
@@ -633,14 +632,6 @@ namespace loka
         WALKING
       };
 
-      struct AcceptedRow
-      {
-        LazyGenerationNode &generation;
-        void operator()() const
-        {
-          generation.invalidate();
-        }
-      };
       bool matches(const List &list) const
       {
         const layout::LazyWindow &window = this->key_.window;
@@ -690,8 +681,8 @@ namespace loka
           const unsigned local = this->takeOwed();
           lazy_view_detail::ItemValue<T> value(list.at(static_cast<unsigned short>(window.first + local)).value);
           scene::Node *row = this->at(local);
-          const AcceptedRow receipt = {*this};
-          const bool applied = value.applyWithReceipt(row, receipt);
+          this->invalidate();
+          const bool applied = value.applyPropsToNode(row);
           assert(applied && "LazyView rows must accept their declared component Props");
           changes.applied(applied);
           if (local == last)

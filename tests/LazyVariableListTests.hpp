@@ -10,6 +10,9 @@ void testLazyListExtentPreflightCostsZeroRows();
 void testLazyListRecipeAndFixedGridControls();
 
 void testLazyListExtentReadDuringResidentPass();
+void testLazyListShortRailNestedBottom();
+void testLazyListCustomApplierProjectsInstalledHeight();
+void testLazyFixedCanvasStatusDuringChild();
 void testLazyListNestedLayoutBorrowsOuterFrames();
 void testLazyListBaseMovesWithoutLocalMeasurement();
 void testLazyListBaseSeedSurvivesFirstRefusal();

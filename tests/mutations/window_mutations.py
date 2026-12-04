@@ -1,6 +1,7 @@
 """Build each window mutant and require its named assertion before restoring the source."""
 
 import argparse
+import os
 from pathlib import Path
 import shlex
 import signal
@@ -29,6 +30,16 @@ def mutation(entry, build, test, logs):
         sources[path] = sources[path].replace(old, new)
 
     def check(phase):
+        if pin.endswith(".cpp"):
+            log = logs / f"{name}-{phase}.log"
+            compiler = shlex.split(os.environ.get("CXX", "c++"))
+            status = run(compiler + ["-std=c++98", "-fsyntax-only", "-Icommon", pin], log)
+            if phase == "mutant":
+                if status:
+                    raise RuntimeError(f"{name}: escaping reader still refused, see {log}")
+            elif not status or expected not in log.read_text():
+                raise RuntimeError(f"{name}: missing expected refusal, see {log}")
+            return
         build_log = logs / f"{name}-{phase}-build.log"
         if run(build, build_log):
             raise RuntimeError(f"{name}: build failed, see {build_log}")

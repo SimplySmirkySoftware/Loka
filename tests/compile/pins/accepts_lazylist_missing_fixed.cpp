@@ -26,6 +26,9 @@ public:
   }
   virtual void composeChildren(NodeComposition &) {}
 };
+typedef Props FixedPropsWithoutLazyHeight;
+template class loka::app::LazyGenerationNode<FixedPropsWithoutLazyHeight>;
+
 void pin(loka::core::ObservableList<Props> &list, NodeComposition &c)
 {
   loka::app::reservation::SeatNodes<loka::app::reservation::Nodes<Probe, 1> > nodes;

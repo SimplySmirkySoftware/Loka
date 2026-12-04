@@ -30,18 +30,16 @@ namespace loka
         /** Full content extents, checked before multiplication. Empty content is 0x0. */
         static CanvasLayoutStatus contentExtent(const CanvasNode &node, loka::core::Frame &out)
         {
-          const LazyExtent extent = node.placement().extent;
-          switch (extent.status)
-          {
-          case LAZY_EXTENT_INVALID_INPUT:
-            return CANVAS_LAYOUT_INVALID_INPUT;
-          case LAZY_EXTENT_INT_RANGE_REFUSED:
-            return CANVAS_LAYOUT_INT_RANGE_REFUSED;
-          case LAZY_EXTENT_READY:
-            out = extent.frame;
-            return CANVAS_LAYOUT_READY;
-          }
-          return CANVAS_LAYOUT_INVALID_INPUT;
+          return contentExtent(node.placement().extent, out);
+        }
+
+        /** Short-coordinate rails consume only extents admitted by this traversal. */
+        static short
+        layoutShort(CanvasNode &canvas, scene::LayoutState &state, scene::IPlatformLayoutTraversal &traversal)
+        {
+          int width = 0;
+          state.y = static_cast<short>(place(&canvas, state, &traversal, SHRT_MAX, width));
+          return static_cast<short>(width);
         }
 
         virtual int
@@ -49,21 +47,36 @@ namespace loka
                                const loka::app::layout::LazyWindow * = 0,
                                loka::app::layout::StackSpans * = 0)
         {
-          CanvasNode *canvas = node ? node->asCanvasNode() : 0;
+          int width = 0;
+          return place(node ? node->asCanvasNode() : 0, state, traversal, INT_MAX, width);
+        }
+
+      private:
+        static int place(CanvasNode *canvas,
+                         const scene::LayoutState &state,
+                         scene::IPlatformLayoutTraversal *traversal,
+                         int maximum,
+                         int &width)
+        {
           if (!canvas || !traversal)
             return state.y;
           loka::core::Frame extent;
-          CanvasLayoutStatus status = contentExtent(*canvas, extent);
+          const CanvasPlacement placement = canvas->placement();
+          CanvasLayoutStatus status = contentExtent(placement.extent, extent);
           int resultY = state.y;
-          if (status == CANVAS_LAYOUT_READY && !add(state.y, extent.height, resultY))
-            status = CANVAS_LAYOUT_INT_RANGE_REFUSED;
+          if (status == CANVAS_LAYOUT_READY)
+            status = extent.width > maximum ? CANVAS_LAYOUT_SHORT_RANGE_REFUSED
+                                            : admitBottom(state.y, extent.height, maximum, resultY);
           if (status != CANVAS_LAYOUT_READY)
             return finish(*canvas, status, state.y);
-          const CanvasPlacement placement = canvas->placement();
+          width = extent.width;
           const LazyLayout &p = placement.policy;
           const loka::core::Frame viewport = placement.viewport;
           if (viewport.width < 0 || viewport.height < 0)
             return finish(*canvas, CANVAS_LAYOUT_INVALID_INPUT, state.y);
+          const bool variable = placement.traversal == CanvasPlacement::PLACE_VARIABLE_RESIDENTS;
+          if (!variable)
+            canvas->recordLayoutStatus(CANVAS_LAYOUT_READY);
           if (!viewport.width || !viewport.height || !canvas->childrenCount())
             return finish(*canvas, CANVAS_LAYOUT_READY, resultY);
 
@@ -90,15 +103,18 @@ namespace loka
             first = firstRow * p.wrap;
             last = lastRow == rows - 1 ? canvas->childrenCount() : (lastRow + 1) * p.wrap;
           }
-          ResidentPass pass;
-          const bool variable = placement.traversal == CanvasPlacement::PLACE_VARIABLE_RESIDENTS;
+          ResidentPass scope;
+          const ResidentPass &pass = variable ? canvas->prepareResidents(placement, scope) : scope;
           if (variable)
           {
-            canvas->prepareResidents(placement, pass);
             if (pass.status() != CANVAS_LAYOUT_READY)
               return finish(*canvas, pass.status(), pass.status() == CANVAS_LAYOUT_INVALID_INPUT ? resultY : state.y);
-            if (!add(state.y, pass.extentHeight(), resultY))
-              return finish(*canvas, CANVAS_LAYOUT_INT_RANGE_REFUSED, state.y);
+            status = admitBottom(state.y, pass.extentHeight(), maximum, resultY);
+            if (status != CANVAS_LAYOUT_READY)
+            {
+              width = 0;
+              return finish(*canvas, status, state.y);
+            }
           }
           // Composition is linked: O(first) to seek once, then O(candidate children).
           loka::dsl::CompositionCursor<scene::Node> cursor(canvas->childrenHead(), canvas->childrenCount());
@@ -136,10 +152,31 @@ namespace loka
             childState.height = variable ? static_cast<short>(cell.height) : p.cellHeight;
             traversal->layoutChild(child, childState);
           }
-          return finish(*canvas, CANVAS_LAYOUT_READY, resultY);
+          return variable ? finish(*canvas, CANVAS_LAYOUT_READY, resultY) : resultY;
         }
 
       private:
+        static CanvasLayoutStatus contentExtent(const LazyExtent &extent, loka::core::Frame &out)
+        {
+          switch (extent.status)
+          {
+          case LAZY_EXTENT_INVALID_INPUT:
+            return CANVAS_LAYOUT_INVALID_INPUT;
+          case LAZY_EXTENT_INT_RANGE_REFUSED:
+            return CANVAS_LAYOUT_INT_RANGE_REFUSED;
+          case LAZY_EXTENT_READY:
+            out = extent.frame;
+            return CANVAS_LAYOUT_READY;
+          }
+          return CANVAS_LAYOUT_INVALID_INPUT;
+        }
+
+        static CanvasLayoutStatus admitBottom(short y, int height, int maximum, int &bottom)
+        {
+          if (add(y, height, bottom) && bottom <= maximum)
+            return CANVAS_LAYOUT_READY;
+          return maximum == SHRT_MAX ? CANVAS_LAYOUT_SHORT_RANGE_REFUSED : CANVAS_LAYOUT_INT_RANGE_REFUSED;
+        }
         static size_t rowCount(size_t count, unsigned short wrap)
         {
           return count / wrap + (count % wrap != 0);

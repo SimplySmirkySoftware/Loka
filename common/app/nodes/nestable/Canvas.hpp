@@ -16,6 +16,10 @@ namespace loka
     {
     };
     class CanvasNode;
+    namespace layout
+    {
+      class CanvasPlatformLayoutHandler;
+    }
 
     /** Fixed cells in declaration order. Only viewport is live and borrowed;
         its owner must outlive this node. COLUMN wraps columns, ROW wraps rows. */
@@ -91,7 +95,7 @@ namespace loka
         Only the outer guard closes the slot and discharges nested layout work. */
     class ResidentPass
     {
-    public:
+      friend class layout::CanvasPlatformLayoutHandler;
       ResidentPass()
           : slice_(0),
             base_(0),
@@ -124,14 +128,12 @@ namespace loka
       {
         return this->slice_ && this->slice_->frame(local, this->base_, this->width_, out);
       }
-      void borrow(ResidentPass &outer)
+
+    public:
+      const ResidentPass &borrow()
       {
-        this->slice_ = outer.slice_;
-        this->base_ = outer.base_;
-        this->width_ = outer.width_;
-        this->height_ = outer.height_;
-        this->status_ = outer.status_;
-        outer.owed_ = true;
+        this->owed_ = true;
+        return *this;
       }
       void open(ResidentPass *&slot,
                 scene::Scene *scene,
@@ -204,12 +206,20 @@ namespace loka
           result.extent.status = layout::LAZY_EXTENT_INVALID_INPUT;
         return result;
       }
-      virtual void prepareResidents(const CanvasPlacement &, ResidentPass &) {}
+
+    private:
+      friend class layout::CanvasPlatformLayoutHandler;
+      virtual const ResidentPass &prepareResidents(const CanvasPlacement &, ResidentPass &pass)
+      {
+        return pass;
+      }
+
+    public:
       CanvasLayoutStatus layoutStatus() const
       {
         return this->layoutStatus_;
       }
-      /** Projection records a completed attempt, replacing any previous refusal. */
+      /** Fixed layout publishes admission before traversal. Variable layout publishes its final outcome. */
       void recordLayoutStatus(CanvasLayoutStatus status)
       {
         this->layoutStatus_ = status;

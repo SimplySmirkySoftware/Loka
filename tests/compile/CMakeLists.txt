@@ -1238,3 +1238,7 @@ loka_compile_pin(lazylist-cells
 loka_compile_pin(lazylist-component
   REFUSES pins/refuses_lazylist_component.cpp
   ACCEPTS pins/accepts_lazylist_wrap.cpp)
+
+loka_compile_pin(lazylist-handler-owned-pass
+  REFUSES pins/refuses_lazylist_saved_pass.cpp
+  ACCEPTS pins/accepts_lazylist_missing_fixed.cpp)
