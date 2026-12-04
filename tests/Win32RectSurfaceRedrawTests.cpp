@@ -951,6 +951,52 @@ void testWin32ImageViewRemovalRestoresGround()
   exerciseImageTransparency(controller, host.window.hwnd(), true);
 }
 
+void testWin32ImageViewIntrinsicCollapseRestoresGround()
+{
+  using namespace loka::app;
+  using namespace loka::app::scene;
+  using namespace PropsReconciliationSupport;
+  typedef loka::dsl::testing::SceneTestAccess SceneAccess;
+  typedef loka::core::resource::Image Image;
+  TransparentPaintWindow host;
+  HWND root = host.window.hwnd();
+  Win32ScenePlatformController controller(root, loka::win32::Win32DisplayScale(96, RailMetrics()));
+  RegisterWin32BuiltInSupport(controller);
+  loka::core::MutableState<Image> image(blackTestImage(root));
+  loka::core::PushStateTracker tracker;
+  tracker.addState(&image);
+  Column column;
+  column << ImageView().image(&image).attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
+  Scene scene((Boundary<Tree<Column> >(Props<Column>(&column))));
+  LOKA_VERIFY(scene.mount(&controller));
+  SceneAccess::updateAttached(scene, true);
+  settle(scene);
+  LOKA_VERIFY(RedrawAccess::lastOnChangeRequiredLayout(controller));
+  ShowWindow(root, SW_SHOWNOACTIVATE);
+  flushTransparentPaint(controller, root);
+
+  HWND child = FindWindowExW(root, NULL, L"LOKA_IMAGE_VIEW", NULL);
+  LOKA_VERIFY(child != NULL);
+  RECT frame;
+  LOKA_VERIFY(GetWindowRect(child, &frame));
+  LOKA_VERIFY(frame.right - frame.left == 32 && frame.bottom - frame.top == 16);
+  POINT sample = {frame.left + 16, frame.top + 8};
+  LOKA_VERIFY(ScreenToClient(root, &sample));
+  LOKA_VERIFY(windowPixel(child, 16, 8) == RGB(0, 0, 0));
+  RedrawAccess::resetRedrawStats(controller);
+  {
+    loka::core::StateTrackerGuard guard(&tracker);
+    image.set(Image::Empty());
+  }
+  settle(scene);
+  flushTransparentPaint(controller, root);
+  LOKA_VERIFY(GetWindowRect(child, &frame));
+  LOKA_VERIFY(frame.right == frame.left && frame.bottom == frame.top);
+  LOKA_VERIFY(windowPixel(root, sample.x, sample.y) == GetSysColor(COLOR_BTNFACE));
+  SceneAccess::unmount(scene);
+  controller.drainNativeRetirements();
+}
+
 void testWin32AttributedTextShrinkRestoresGround()
 {
   TransparentPaintWindow host;

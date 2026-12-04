@@ -408,7 +408,7 @@ bool Win32ScenePlatformController::queryNaturalWidth(loka::app::scene::Node *chi
     int pixels = 0;
     if (!loka::app::queryIntrinsicImageWidth(image->props, pixels))
       return false;
-    // Keep conversion aligned with ResolveImageLayoutWidth in Win32ImageViewContext.cpp.
+    // Win32ImageViewContext::layout reserves zero for Empty; only positive natural widths answer here.
     const int lu = this->displayScale().intrinsicPixelsToLu(pixels);
     if (lu <= 0 || lu > SHRT_MAX)
       return false;
