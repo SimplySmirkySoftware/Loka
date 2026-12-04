@@ -666,7 +666,8 @@ and receive a script-free MESSAGE page; Select Example does not read the catalog
 For a workspace-installed copy in Restricted Mode, VS Code does not load the
 extension at all: Loka commands do not exist and its own refusal page is not reached.
 Catalog reads and validation are synchronous at Select, Build and replacement
-preparation, with no watcher or editor/configuration listener. Missing, malformed,
+preparation, with no file watcher or configuration listener; the save listener
+queues demand without reading the catalog. Missing, malformed,
 unsupported-version, empty and unreadable catalogs diagnose **Configure**.
 A nonempty saved identity absent from a valid catalog diagnoses **Select Example**;
 it never falls back silently. Missing or empty selection uses `apps[0]`, without
@@ -862,6 +863,17 @@ Example**, select **Tutorial / Step3Node**, then use **Build** and **Open Previe
 For a component that borrows a parent's live state, supply a small preview-only
 Boundary that owns the state for as long as the component is mounted.
 
+With a preview panel open, saving a local `.cpp`, `.hpp`, `.h`, `.c`, `.cmake`, or
+`CMakeLists.txt` in the first trusted workspace folder rebuilds the example selected
+at build admission. This includes hidden and diagnostic panels. The resource setting
+`loka.preview.buildOnSave` defaults to true. The resolved build directory is excluded,
+so choosing the workspace folder or an ancestor excludes every file. JavaScript inputs
+and changes made outside the editor do not trigger a build. Idle saves share a 200 ms
+window from the first save. Saves during a task can request one follow-up, which waits
+for any successful Preview This File selection write to settle. A hung task holds that
+follow-up, and repeated editor saves can sustain one build per run. Automatic tasks
+keep terminal focus and reveal disabled and request the normal panel reload on success.
+
 ## Generated Web example catalog
 
 The root Emscripten configure finalizes `loka-web-apps.json` in each binary
@@ -1053,7 +1065,7 @@ prints a skip.
 
 The optional Linux smoke in `tools/vscode-loka/test/smoke/` loads the development
 extension with Workspace Trust enabled. Launch order is T3, R, optional T2, then optional F,
-with a fresh profile and owned empty workspace for each launch. W and WR follow
+with a fresh profile and owned workspace for each launch. F copies tracked source files into its workspace before Configure. W and WR follow
 these cells using ordinary installed drivers (no extension development path).
 
 | Launch | Cells, in order | Observation |
@@ -1061,7 +1073,7 @@ these cells using ordinary installed drivers (no extension development path).
 | T3 | T1, K3, K2, K1, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `exit 3` fails; update the folder setting to `exit 0` and Configure succeeds; first Open reports missing catalog. |
 | R | R1, R3, R2, R4, R5 | Activation and six commands; Configure refusal; first Open refusal; Build refusal; Select Example refusal toast with no quick-input element, then successful command settlement after `notifications.clearAll`. No task starts throughout this suite. |
 | T2 | T1', T2 | Grant trust and first Open with the supplied built Web tree. |
-| F | F1–F7 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web. |
+| F | F1–F9 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web, then successful and failing builds on save. |
 | W | W3, W4 | Initially absent; place, trust, install from Workspace Recommendations, activate at the exact placed path; place a marked payload and restart without reinstall, observing the changed status. |
 | WR | WR1, WR2 | Cancel an untrusted install at the VS Code trust modal; restart W’s installed profile with fresh shared storage and verify no extension, command or status while the install record persists. |
 
@@ -1107,6 +1119,8 @@ leaves later cells reported as not run because an earlier cell failed.
 | F5 | Select Example chooses apps[1], whose JavaScript is absent; status is `Loka: Build the module JavaScript and Wasm files first`, body is the unprefixed text, with no script or fixture marker. |
 | F6 | Build task identity for apps[1] and exit 0; `Running` and MineSweeper's `New Game` button offset for `macos`. This is Window content margin. It does not require the transient `Built` status. |
 | F7 | Select `web` with focus checked independently of `Requested`; MineSweeper's Window content margin changes; reopening reports only `web` as `Requested`. |
+| F8 | Saving a comment in the copied MineSweeper WebMain.cpp starts one Build with reveal Never and exit 0. The focused editor and hidden workbench panel are sampled before and after. The running module has a fresh script version and the expected New Game button. Toggling the terminal then makes the panel visible. |
+| F9 | Saving `#error smoke` in the same source starts a quiet Build with a nonzero process exit and matching Build failed status. The same editor and panel checks apply. Restoring and saving the original text builds successfully and reloads the preview. |
 
 The shared picker procedure checks closed-before, exactly one visible widget,
 active INPUT within it, the complete ordered aria-label list and exactly one
@@ -1159,7 +1173,7 @@ LOKA_VSCODE and built `out/extension.js` are prerequisites. Missing prerequisite
 `LOKA_REQUIRE_VSCODE_SMOKE=1` makes them failures. Without LOKA_WEB_BUILD,
 T1'/T2 print a named skip and the remaining successful cells return 0.
 `LOKA_REQUIRE_VSCODE_RUNTIME=1` requires the Web tree and implies required smoke.
-F checks `emcmake` and `cmake` separately. Missing tools print a named F1–F7 skip;
+F checks `emcmake` and `cmake` separately. Missing tools print a named F1–F9 skip;
 the other launches can still pass. `LOKA_REQUIRE_VSCODE_FLOW=1` requires both and
 implies required smoke at the shell, supervisor and launcher prerequisite doors.
 SMOKE does not imply FLOW. A present but broken tool fails F1, rather than skipping.

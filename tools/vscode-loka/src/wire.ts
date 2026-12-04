@@ -7,7 +7,7 @@ import type {PreviewDoors, PreviewPanel} from './preview.ts';
 import {readCatalog, currentExample, previewForFile} from './catalog.ts';
 import {currentSkin} from './skin.ts';
 import {skinNames} from './skins.ts';
-import type {FilePreview} from './build.ts';
+import type {FilePreview, SaveScope} from './build.ts';
 import {createSelection} from './selection.ts';
 import {createBuild} from './build.ts';
 
@@ -17,7 +17,7 @@ type PanelAdapter = PreviewPanel & Readonly<{
   asWebviewUri(file: string): string;
   cspSource: string;
 }>;
-type Slot = Readonly<{doors: PreviewDoors; adapter: PanelAdapter}>;
+type Slot = Readonly<{panel: object; doors: PreviewDoors; adapter: PanelAdapter}>;
 
 /** Cost: one adapter or activation subscription; one contained release attempt. */
 function release(subscription: vscode.Disposable, fault: (error: unknown) => void): void {
@@ -49,7 +49,7 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
   const adapter: PanelAdapter = {
     /** Cost: INITIAL_INSTALL once; publish one slot and register at most two listeners. */
     connect(doors) {
-      slot.set({doors, adapter});
+      slot.set({panel: {}, doors, adapter});
       if (!live) return;
       keep(live.panel.onDidDispose(() => { if (take()) doors.close(); }));
       if (!live) return;
@@ -88,7 +88,7 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
 }
 
 /** Activation owns Selection, Build, the optional Preview and its UI subscriptions.
- * Cost: activation once; fixed eleven subscriptions, no task or workspace scans. */
+ * Cost: activation once; fixed twelve subscriptions, no task or workspace scans. */
 export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   readText = (file: string) => readFileSync(file, 'utf8')): vscode.Disposable {
   let current: Slot | undefined;
@@ -112,9 +112,29 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   const report = (message: string): void => { status.text = 'Loka: ' + message; };
   /** Cost: each skin read/write; one folder-qualified preference key. */
   const skinKey = (folderUri: string): string => 'loka.preview.skin:' + folderUri;
+  /** Cost: scope check or catalog preparation once; read one folder setting, no rows. */
+  const buildDirectory = (scope: vscode.Uri) => resolve(scope.fsPath, setting('buildDirectory', scope));
+  /** Cost: FILE once or save arrival twice; compare lexical path components, no file or catalog IO. */
+  const inside = (path: string): boolean => !!path && !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
+  /** Cost: listener once per document, Build once per admission check; wiring's own slot and settings, no rows. */
+  const saveScope = (uri?: vscode.Uri): SaveScope | undefined => {
+    const workspace = folder()?.uri;
+    if (!current || !admitted() || workspace?.scheme !== 'file') return;
+    if (uri && (uri.scheme !== 'file' || api.workspace.getWorkspaceFolder(uri)?.uri.toString() !== workspace.toString())) return;
+    if (!api.workspace.getConfiguration('loka.preview', workspace).get<boolean>('buildOnSave')) return;
+    const directory = buildDirectory(workspace);
+    if (uri) {
+      if (!inside(relative(workspace.fsPath, uri.fsPath))) return;
+      const fromBuild = relative(directory, uri.fsPath);
+      if (!fromBuild || inside(fromBuild)) return;
+      const name = basename(uri.fsPath);
+      if (name !== 'CMakeLists.txt' && !/\.(cpp|hpp|h|c|cmake)$/.test(name)) return;
+    }
+    return {panel: current.panel, folder: workspace.toString(), directory};
+  };
   /** Cost: each admitted Select/Build/replacement; one file, linear decoder, no retained descriptor. */
   const catalog = (scope = folder()!.uri) => {
-    const directory = resolve(scope.fsPath, setting('buildDirectory', scope));
+    const directory = buildDirectory(scope);
     return {directory, value: readCatalog(resolve(directory, 'loka-web-apps.json'), readText)};
   };
   /** Cost: each admitted Build/replacement; one selection and one skin read, a skin-name scan and catalog scan. */
@@ -142,13 +162,18 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       catch (error) { fault(error); }
     },
   });
-  const build = createBuild<vscode.TaskExecution>({admitted, fault, report,
+  const build = createBuild<vscode.TaskExecution>({admitted, fault, report, saveScope,
+    /** Cost: Build once per idle window; schedule one activation timer, no rows. */
+    after(ms, callback) {
+      const timer = setTimeout(callback, ms);
+      return () => clearTimeout(timer);
+    },
     fileAccepted: display => selection.admit(display),
     /** Cost: one successful build; file builds save one preference and open or reveal once. */
     reload(display) {
       if (!display) { reload(); return; }
       if (!admitted()) { report('Trust the workspace to preview'); return; }
-      void selection.request(display.folderUri, display.app.id, {kind: 'FILE_BUILD', destination: display}).catch(fault);
+      return selection.request(display.folderUri, display.app.id, {kind: 'FILE_BUILD', destination: display}).catch(fault);
     },
     /** Cost: admitted idle start once; Configure reads one setting, Build prepares one row. */
     prepare(start) {
@@ -159,7 +184,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
         if (value.kind !== 'catalog') return value;
         const result = previewForFile(value, path);
         switch (result.kind) {
-          case 'found': return {kind: 'BUILD', cwd, directory, target: result.app.target,
+          case 'found': return {kind: 'BUILD', origin: 'COMMAND', cwd, directory, target: result.app.target,
             display: {app: result.app, directory, folderUri}};
           case 'unregistered': return {message: existsSync(resolve(cwd, result.expected))
             ? 'Preview absent from catalog; the example must call loka_add_web_previews in its CMakeLists, then run Configure'
@@ -172,17 +197,20 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       const workspace = folder();
       if (!workspace) return {message: 'Open a workspace folder'};
       const cwd = workspace.uri.fsPath;
-      if (kind === 'CONFIGURE') return {kind, cwd, command: setting('configureCommand')};
+      if (kind === 'CONFIGURE') return {kind, origin: 'COMMAND', cwd, command: setting('configureCommand')};
       const prepared = prepare();
-      return 'message' in prepared ? prepared : {kind, cwd, directory: prepared.directory, target: prepared.app.target};
+      return 'message' in prepared ? prepared : {kind: 'BUILD', origin: kind === 'SAVE' ? 'SAVE' : 'COMMAND',
+        cwd, directory: prepared.directory, target: prepared.app.target};
     },
     /** Cost: admitted task once; construct/execute one task from the completed operation. */
     execute(operation) {
-      return api.tasks.executeTask(new api.Task({type: 'loka'}, folder()!,
+      const task = new api.Task({type: 'loka'}, folder()!,
         operation.kind === 'CONFIGURE' ? 'Configure' : 'Build', 'Loka',
         operation.kind === 'CONFIGURE'
           ? new api.ShellExecution(operation.command, {cwd: operation.cwd})
-          : new api.ProcessExecution('cmake', ['--build', operation.directory, '--target', operation.target], {cwd: operation.cwd})));
+          : new api.ProcessExecution('cmake', ['--build', operation.directory, '--target', operation.target], {cwd: operation.cwd}));
+      if (operation.origin === 'SAVE') task.presentationOptions = {reveal: api.TaskRevealKind.Never, focus: false};
+      return api.tasks.executeTask(task);
     },
   });
   /** Cost: Select once; one picker, one selection request and current-slot reload.
@@ -252,7 +280,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     if (uri?.scheme !== 'file' || workspace.uri.scheme !== 'file') { report('Open a local file to preview'); return; }
     const cwd = workspace.uri.fsPath;
     const path = relative(cwd, uri.fsPath);
-    if (!path || isAbsolute(path) || path === '..' || path.startsWith('..' + sep)) {
+    if (!inside(path)) {
       report('Open a file inside the first workspace folder'); return;
     }
     build.startFile(cwd, workspace.uri.toString(), path.split(sep).join('/'));
@@ -260,6 +288,11 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   // Each native event forwards one owner event; each command reads the current slot once.
   // Preview fs ports perform two synchronous existence checks per replacement; path/UUID ports are constant work.
   // Clock ports schedule/cancel at most one Preview timer; message/output sinks write once per publication.
+  /** Cost: host once per saved document; test one scope and post at most one event, no catalog rows. */
+  const saves = api.workspace.onDidSaveTextDocument(doc => {
+    const scope = saveScope(doc.uri);
+    if (scope) build.saved(scope);
+  });
   const subscriptions = [output, status,
     api.tasks.onDidEndTaskProcess(event => build.ended(event.execution, event.exitCode)),
     api.tasks.onDidEndTask(event => build.taskEnded(event.execution)),
@@ -271,9 +304,9 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     api.commands.registerCommand('loka.preview.selectSkin', selectSkin),
     api.commands.registerCommand('loka.preview.thisFile', thisFile),
   ];
-  /** Cost: activation shutdown once, not fault retirement; retire current, close its healthy owner
-   * to release its timer, then attempt each of eleven activation releases. */
+  /** Cost: activation shutdown once; unregister saves, dispose the owners and release the remaining subscriptions. */
   return new api.Disposable(() => {
+    release(saves, fault);
     selection.dispose();
     build.dispose();
     if (current) {
