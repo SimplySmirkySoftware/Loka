@@ -78,7 +78,9 @@ public:
   Ingress resize(loka::web::Token root, int width, int height, double now);
   /** Cost: wake wrapper once per valid callback; no dispatch rows, one bounded entry batch. */
   Ingress wake(loka::web::Wake kind, double now);
-  /** Cost: adapter callback once; consumes one own slot before ingress or shutdown. */
+  /** Cost: controller refusal or deferred timer once; checks lifecycle and arms one idle slot, no rows. */
+  void armMeasurementRetry();
+  /** Cost: adapter callback once; consumes one own slot. An accepted retry visits the session's route rows once. */
   void callback(loka::web::Wake kind, unsigned handle, double now);
   /** Cost: controller check twice per click; <=33 route probes and one App-owned
       pending-close query, O(pending closures). No caller walks App rows. */
@@ -121,7 +123,8 @@ private:
   };
   /** Cost: each export once before lookup/borrow; two own phase reads, no rows. */
   Ingress ingress() const;
-  /** Cost: once after each outer batch; App checks its component rows, idle reconciles two slots. */
+  /** Cost: once after each outer batch; App checks its component rows, idle reconciles policy slots and cancels retry
+   * on quit. */
   void schedule(double now);
   /** Cost: one consumed shutdown task; each owner tears down its own rows in reverse order. */
   void shutdown();
@@ -144,7 +147,8 @@ private:
 class WebEntry
 {
 public:
-  /** Cost: accepted export once; one tail plus at most four continuations, App-owned rows only. */
+  /** Cost: accepted export once; retry visits session-owned routes once, then the usual tail and up to four
+   * continuations walk App-owned rows. */
   static WebSession::Ingress
   run(WebSession &, WebSession::Ingress, loka::web::Kind, loka::web::Token, int, int, loka::web::Wake, double);
 };

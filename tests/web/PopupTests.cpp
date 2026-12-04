@@ -188,7 +188,7 @@ namespace
     LOKA_VERIFY(rig.row().options.size() == 3 && rig.row().options[0] == "kept");
     LOKA_VERIFY(rig.row().options[1].empty() && rig.row().optionDisabled[1]);
     LOKA_VERIFY(rig.row().options[2] == "last" && rig.row().selection.index() == 1);
-    LOKA_VERIFY(!webtest::task(IMMEDIATE));
+    LOKA_VERIFY(!webtest::task(RETRY));
     std::puts("PopupUtf8 refused label clears its seat without retry passed");
   }
   void PopupProps()
@@ -239,7 +239,7 @@ namespace
         rig.context().controller().requestRelayout();
         rig.flush();
       }
-      LOKA_VERIFY(!rig.row().projected && webtest::task(IMMEDIATE));
+      LOKA_VERIFY(!rig.row().projected && webtest::task(RETRY));
       if (initial)
         LOKA_VERIFY(rig.row().width == 0 && rig.row().height == 0);
       const unsigned measured = webtest::metricCalls;
@@ -264,9 +264,9 @@ namespace
       webtest::failMetrics = -1;
       rig.context().controller().requestRelayout();
       rig.flush();
-      LOKA_VERIFY(!rig.row().projected && webtest::task(IMMEDIATE));
+      LOKA_VERIFY(!rig.row().projected && webtest::task(RETRY));
       webtest::failMetrics = 0;
-      webtest::fire(webtest::task(IMMEDIATE), 1);
+      webtest::fire(webtest::task(RETRY), 1);
       LOKA_VERIFY(rig.row().projected);
       {
         loka::core::Operation turn;
