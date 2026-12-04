@@ -36,7 +36,9 @@ function plan(rows) {
     ['F4', 'entry'], ...pickerSteps('F4', '', mac), ['F4', 'observed'], ...pickerSteps('F4', 'reopen-', 0),
     ['F5', 'entry'], ...pickerSteps('F5', '', 1), ['F5', 'observed'],
     ['F6', 'entry'], ['F6', 'observed', 135000], ['F7', 'entry'], ...pickerSteps('F7', '', web),
-    ['F7', 'observed'], ...pickerSteps('F7', 'reopen-', 0)];
+    ['F7', 'observed'], ...pickerSteps('F7', 'reopen-', 0),
+    ['F8', 'entry'], ['F8', 'observed', 135000], ['F8', 'terminal-visible'],
+    ['F9', 'entry'], ['F9', 'observed', 135000], ['F9', 'restored', 135000]];
 }
 /** Cost: one selection; one acknowledged observation per move, never wrapping. */
 async function picker(vscode, life, step, cell, target, reopen = false) {
@@ -52,4 +54,5 @@ async function picker(vscode, life, step, cell, target, reopen = false) {
   await life.limit(pending, 5000, 'Picker command settlement');
   await step(cell, prefix + 'closed-after');
 }
-module.exports = {markers, message, fixture, skins, plan, picker};
+const saveSource = 'source/example/MineSweeper/src/WebMain.cpp';
+module.exports = {saveSource, markers, message, fixture, skins, plan, picker};

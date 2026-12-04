@@ -77,19 +77,16 @@ void testDocumentImageScreen()
 {
   Fixture<doc::ImageDefinition> f(doc::Image("map", "Route"));
   doc::ImageNode *node = static_cast<doc::ImageNode *>(f.node());
-  AttributedTextNode *text = leaf(node);
+  Node *file = node->childrenHead();
+  LOKA_VERIFY(file && file->propsTypeId() == FileImageViewProps::staticTypeId() && node->childrenCount() == 1);
+  Node *image = file->asNestable()->childrenHead();
+  LOKA_VERIFY(image && image->asImageViewNode() && file->asNestable()->childrenCount() == 1);
   const char *labels[] = {"Route", "Detour", ""};
   for (size_t i = 0; i < 3; ++i)
   {
     if (i)
       LOKA_VERIFY(doc::Image("map", labels[i]).applyPropsToNode(node));
-    LOKA_VERIFY(node->childrenHead() == text && !text->nextInComposition);
-    LOKA_VERIFY(text->props.blockStyle_.wrap_ == TEXT_WRAP_WORD);
-    const AttributedString content = value(text);
-    LOKA_VERIFY(content.segmentCount() == 1);
-    bool italic = false;
-    LOKA_VERIFY(content.segment(0).style.queryItalic(italic) && italic);
-    LOKA_VERIFY(content.segment(0).text.equals(String(labels[i])));
+    LOKA_VERIFY(node->childrenHead() == file && file->asNestable()->childrenHead() == image);
     LOKA_VERIFY(node->props.alt.equals(String(labels[i])));
   }
 

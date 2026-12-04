@@ -1445,7 +1445,7 @@ void testWin32IntrinsicImageNaturalWidthAnswer()
     ImageViewNode image(props);
     short width = 123;
     LOKA_VERIFY(controller.queryNaturalWidth(&image, width));
-    // ResolveImageLayoutWidth is private to its translation unit; use its public conversion.
+    // Natural width uses the same intrinsic pixel conversion as ImageView layout.
     LOKA_VERIFY(width == scales[i].intrinsicPixelsToLu(640));
     const int overflowPixels = static_cast<int>(SHRT_MAX) * 4;
     LOKA_VERIFY(scales[i].intrinsicPixelsToLu(overflowPixels) > SHRT_MAX);
@@ -2468,6 +2468,68 @@ namespace
     LOKA_VERIFY(childRectInParent(following, root).top == scale.projectEdge(inset + height + 4));
   }
 } // namespace
+
+namespace
+{
+  void verifyImageColumnGeometry(const loka::app::ImageViewProps &props, int offeredHeight, int width, int height)
+  {
+    using namespace loka::app;
+    const loka::win32::Win32DisplayScale scale(96, RailMetrics());
+    HWND root = attributedHost();
+    {
+      Win32ScenePlatformController controller(root, scale);
+      StackNode column(StackProps(STACK_AXIS_COLUMN).gap(0));
+      ImageViewNode *image = new ImageViewNode(props);
+      TextNode *following = new TextNode(TextProps("Following"));
+      column.addChild(image);
+      column.addChild(following);
+      controller.onChange(&column, scene::NODE_DIRTY_NONE, false);
+      const int inset = Win32SceneLayout::kRootInset;
+      controller.relayout(200 + 2 * inset, offeredHeight + 2 * inset);
+      LOKA_VERIFY(image->getContext() && following->getContext());
+      const RECT actual = childRectInParent(static_cast<Win32RetirableContext *>(image->getContext())->hwnd(), root);
+      const RECT expected = scale.projectFrame(loka::core::Frame(inset, inset, width, height)).r;
+      LOKA_VERIFY(EqualRect(&actual, &expected));
+      const RECT sibling = childRectInParent(static_cast<Win32TextContext *>(following->getContext())->hwnd(), root);
+      LOKA_VERIFY(sibling.top == scale.projectEdge(inset + height));
+      controller.onChange(0, scene::NODE_DIRTY_NONE, false);
+    }
+    LOKA_VERIFY(DestroyWindow(root));
+  }
+} // namespace
+
+void testWin32ImageViewEmptyIntrinsicColumnGeometry()
+{
+  using namespace loka::app;
+  typedef loka::core::resource::Image Image;
+  loka::core::MutableState<Image> empty(Image::Empty());
+  ImageViewProps props;
+  props.attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
+  verifyImageColumnGeometry(props, 90, 0, 0);
+  props.image(&empty);
+  verifyImageColumnGeometry(props, 90, 0, 0);
+  verifyImageColumnGeometry(props, 0, 0, 0);
+  verifyImageColumnGeometry(props.size(72, 31), 90, 72, 31);
+  verifyImageColumnGeometry(props.size(72, 0), 90, 72, 90);
+  verifyImageColumnGeometry(props.size(0, 31), 90, 200, 31);
+}
+
+void testWin32ImageViewAutoAndValidIntrinsicColumnGeometry()
+{
+  using namespace loka::app;
+  typedef loka::core::resource::Image Image;
+  loka::core::MutableState<Image> image(Image::Empty());
+  ImageViewProps props;
+  props.image(&image);
+  verifyImageColumnGeometry(props, 90, 200, 90);
+  verifyImageColumnGeometry(props, 0, 200, 160);
+  HBITMAP bitmap = CreateBitmap(40, 20, 1, 1, NULL);
+  LOKA_VERIFY(bitmap);
+  image.set(Image::FromNative(bitmap, 40, 20, 0, 0));
+  props.attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
+  verifyImageColumnGeometry(props, 90, 40, 20);
+  LOKA_VERIFY(DeleteObject(bitmap));
+}
 
 void testWin32LiveImageColumnAspectRelayout()
 {

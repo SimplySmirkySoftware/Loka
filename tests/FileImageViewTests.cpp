@@ -1,3 +1,5 @@
+#include "app/doc/Render.hpp"
+#include "support/PropsReconciliation.hpp"
 #include "app/nodes/ImageView.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
 #include "app/nodes/nestable/Show.hpp"
@@ -634,4 +636,96 @@ void testFileImageViewLayout()
 {
   layoutPair(true);
   layoutPair(false);
+}
+
+namespace
+{
+  typedef PropsReconciliationSupport::Props<ColumnDefinition> PageProps;
+
+  void checkImageSize(ImageViewNode *leaf, int width, int height)
+  {
+    LOKA_VERIFY(leaf->props.width_ == width && leaf->props.height_ == height);
+    LOKA_VERIFY(leaf->props.hasAttr_ && leaf->props.attr_.hasSizePolicyValue_
+                && leaf->props.attr_.sizePolicyValue_ == IMAGE_VIEW_SIZE_INTRINSIC && !leaf->props.attr_.hasFitValue_);
+  }
+} // namespace
+
+void testDocumentImageFileProjection()
+{
+  Files files;
+  Decoder decoder;
+  Reads reads;
+  ColumnDefinition page;
+  page << doc::Image("Pictures/A", "Map", doc::ImageSize(20, 15));
+  WindowProps props;
+  props.scene(new Scene(Boundary<PageProps::NodeType>(PageProps(&page))));
+  NullWindow window(&decoder, props);
+  WindowAdmissionTestApp app(window);
+  app.flush();
+  Node *column = PropsReconciliationSupport::root(*window.scene())->childrenHead();
+  Node *block = column->asNestable()->childrenHead();
+  Node *file = block->asNestable()->childrenHead();
+  ImageViewNode *leaf = file->asNestable()->childrenHead()->asImageViewNode();
+  LOKA_VERIFY(leaf && leaf->props.image_->get().width() == 'A');
+  checkImageSize(leaf, 20, 15);
+  LOKA_VERIFY(doc::Image("Pictures/A", "Map").applyPropsToNode(block));
+  LOKA_VERIFY(block->asNestable()->childrenHead() == file && file->asNestable()->childrenHead() == leaf);
+  checkImageSize(leaf, 0, 0);
+
+  // Authored width and height, followed by the projected pair.
+  const unsigned sizes[][4] = {
+      {1, 32767, 1, 32767}, {32767, 1, 32767, 1}, {0, 10, 0, 0}, {10, 0, 0, 0}, {32768, 10, 0, 0}, {10, 32768, 0, 0}};
+  for (size_t i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i)
+  {
+    LOKA_VERIFY(doc::Image("Pictures/A", "Map", doc::ImageSize(sizes[i][0], sizes[i][1])).applyPropsToNode(block));
+    LOKA_VERIFY(block->asNestable()->childrenHead() == file && file->asNestable()->childrenHead() == leaf);
+    checkImageSize(leaf, sizes[i][2], sizes[i][3]);
+  }
+  LOKA_VERIFY(reads.opens == 1 && decoder.decodes == 1);
+  reads.refuse = true;
+  LOKA_VERIFY(doc::Image("Pictures/B", "Detour").applyPropsToNode(block));
+  LOKA_VERIFY(reads.opens > 1 && decoder.decodes == 1 && leaf->props.image_->get().width() == 'A');
+  std::string html;
+  LOKA_VERIFY(doc::WriteHtml(column, html) && html == "<p><img src=\"Pictures/B\" alt=\"Detour\"></p>\n");
+}
+
+void testDocumentImageMissingFile()
+{
+  Files files;
+  Decoder decoder;
+  Reads reads;
+  ColumnDefinition page;
+  page.gap(4) << doc::Image("Pictures/missing", "Map") << doc::Paragraph("After");
+  WindowProps props;
+  props.scene(new Scene(Boundary<PageProps::NodeType>(PageProps(&page))));
+  NullScenePlatformController controller;
+  NullWindow window(&decoder, props, &controller);
+  WindowAdmissionTestApp app(window);
+  app.flush();
+  Node *column = PropsReconciliationSupport::root(*window.scene())->childrenHead();
+  Node *block = column->asNestable()->childrenHead();
+  Node *file = block->asNestable()->childrenHead();
+  ImageViewNode *leaf = file->asNestable()->childrenHead()->asImageViewNode();
+  LOKA_VERIFY(leaf && !leaf->props.image_->get().isValid() && reads.opens > 0 && decoder.decodes == 0);
+  LayoutState offer;
+  offer.y = 10;
+  offer.width = 200;
+  offer.height = 100;
+  offer.lineHeight = 14;
+  const int bottom = controller.projectLayoutForTesting(column, offer);
+  // Null refuses the empty image. The paragraph starts one gap below the original offer.
+  offer.y += 4;
+  LOKA_VERIFY(bottom > offer.y && bottom == controller.projectLayoutForTesting(block->nextInComposition, offer));
+}
+
+void testDocumentImageHeadless()
+{
+  Reads reads;
+  ColumnDefinition page;
+  page << doc::Image("Pictures/A", "Map");
+  std::string markdown, html;
+  LOKA_VERIFY(doc::RenderMarkdown(Boundary<PageProps::NodeType>(PageProps(&page)), markdown));
+  LOKA_VERIFY(markdown == "![Map](<Pictures/A>)\n" && reads.opens == 0);
+  LOKA_VERIFY(doc::RenderHtml(Boundary<PageProps::NodeType>(PageProps(&page)), html));
+  LOKA_VERIFY(html == "<p><img src=\"Pictures/A\" alt=\"Map\"></p>\n" && reads.opens == 0);
 }
