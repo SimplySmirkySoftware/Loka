@@ -59,6 +59,162 @@ namespace
     LOKA_VERIFY(TextReplacement::FromUtf8(blob, placement, value) == TEXT_DOCUMENT_OK);
     return value;
   }
+  void printRect(const char *name, const Rect &r)
+  {
+    std::fprintf(transcript, " %s=(%d,%d,%d,%d)", name, r.left, r.top, r.right, r.bottom);
+  }
+
+  class BirthPaintWitness;
+  BirthPaintWitness *activeWitness;
+
+  /** Observes the caller's pixels at native return and again at operation completion. */
+  class BirthPaintWitness
+  {
+  public:
+    BirthPaintWitness(WindowPtr window, const char *label)
+        : window_(window),
+          label_(label),
+          nativeInk_(-1)
+    {
+      ShowWindow(window);
+      SelectWindow(window);
+      SetPort(window);
+      GetGWorld(&this->port_, &this->device_);
+      Point topLeft = {window->portRect.top, window->portRect.left};
+      Point bottomRight = {window->portRect.bottom, window->portRect.right};
+      LocalToGlobal(&topLeft);
+      LocalToGlobal(&bottomRight);
+      Rect globalBounds = {topLeft.v, topLeft.h, bottomRight.v, bottomRight.h};
+      this->screen_ = GetMaxDevice(&globalBounds);
+      this->state("entry");
+      SetRect(&this->strip_, 0, 0, 380, 61);
+      SectRect(&this->strip_, &window->portRect, &this->strip_);
+      ClipRect(&window->portRect);
+      BackColor(whiteColor);
+      ForeColor(blackColor);
+      EraseRect(&window->portRect);
+      ValidRect(&window->portRect);
+      MoveTo(2, 20);
+      DrawText("WWWW", 0, 4);
+      const unsigned long glyph = this->ink();
+      EraseRect(&this->strip_);
+      const unsigned long cleared = this->ink();
+      std::fprintf(transcript, "INFO birth control %s glyph=%lu cleared=%lu\r", label, glyph, cleared);
+      record("birth control sees glyphs", glyph > 0);
+      record("birth control sees white after erase", cleared == 0);
+      this->calibrated_ = glyph > 0 && cleared == 0;
+      this->state("caller");
+      activeWitness = this;
+    }
+
+    void state(const char *stage) const
+    {
+      CGrafPtr port;
+      GDHandle device;
+      GetGWorld(&port, &device);
+      Point origin = {0, 0};
+      LocalToGlobal(&origin);
+      RGBColor fg, bg;
+      GetForeColor(&fg);
+      GetBackColor(&bg);
+      WindowPeek w = reinterpret_cast<WindowPeek>(this->window_);
+      std::fprintf(transcript,
+                   "INFO birth state %s %s port=%p device=%p window=%p callerDevice=%p windowDevice=%p"
+                   " visible=%d front=%d kind=%d colorPort=%d originGlobal=(%d,%d)",
+                   this->label_,
+                   stage,
+                   (void *)port,
+                   (void *)device,
+                   (void *)this->window_,
+                   (void *)this->device_,
+                   (void *)this->screen_,
+                   w->visible,
+                   FrontWindow() == this->window_,
+                   w->windowKind,
+                   (port->portVersion & 0xc000) == 0xc000,
+                   origin.h,
+                   origin.v);
+      printRect("portRect", port->portRect);
+      printRect("visRgn", (*port->visRgn)->rgnBBox);
+      printRect("clipRgn", (*port->clipRgn)->rgnBBox);
+      printRect("windowUpdateRgn", (*w->updateRgn)->rgnBBox);
+      std::fprintf(transcript,
+                   " font=%d size=%d face=%u mode=%d fg=%04x/%04x/%04x bg=%04x/%04x/%04x\r",
+                   port->txFont,
+                   port->txSize,
+                   static_cast<unsigned>(port->txFace),
+                   port->txMode,
+                   fg.red,
+                   fg.green,
+                   fg.blue,
+                   bg.red,
+                   bg.green,
+                   bg.blue);
+    }
+
+    void nativeEntry() const
+    {
+      this->state("TXNNewObject");
+      GrafPtr port;
+      GetPort(&port);
+      if (port == this->window_)
+      {
+        const unsigned long before = this->ink();
+        std::fprintf(transcript, "INFO birth caller ink before import %s=%lu\r", this->label_, before);
+        record("caller still white at native entry", before == 0);
+      }
+    }
+
+    void nativeReturn()
+    {
+      CGrafPtr port;
+      GDHandle device;
+      GetGWorld(&port, &device);
+      SetGWorld(this->port_, this->device_);
+      this->nativeInk_ = this->ink();
+      SetGWorld(port, device);
+      std::fprintf(transcript, "INFO birth native ink %s=%ld\r", this->label_, this->nativeInk_);
+    }
+
+    unsigned long check(const char *restoreLabel, const char *paintLabel)
+    {
+      activeWitness = 0;
+      CGrafPtr port;
+      GDHandle device;
+      GetGWorld(&port, &device);
+      record(restoreLabel, port == this->port_ && device == this->device_);
+      SetGWorld(this->port_, this->device_);
+      const unsigned long painted = this->ink();
+      std::fprintf(transcript, "INFO birth completion ink %s=%lu\r", this->label_, painted);
+      record(paintLabel, this->calibrated_ && this->nativeInk_ == 0 && painted == 0);
+      return painted;
+    }
+
+  private:
+    unsigned long ink() const
+    {
+      unsigned long painted = 0;
+      for (short y = this->strip_.top; y < this->strip_.bottom; ++y)
+        for (short x = this->strip_.left; x < this->strip_.right; ++x)
+        {
+          RGBColor pixel;
+          GetCPixel(x, y, &pixel);
+          if (pixel.red != 0xffff || pixel.green != 0xffff || pixel.blue != 0xffff)
+            ++painted;
+        }
+      return painted;
+    }
+
+    WindowPtr window_;
+    const char *label_;
+    CGrafPtr port_;
+    GDHandle device_;
+    GDHandle screen_;
+    Rect strip_;
+    bool calibrated_;
+    long nativeInk_;
+  };
+
   bool checkOldMark;
   class Controller : public ToolboxScenePlatformController
   {
@@ -394,7 +550,7 @@ namespace
         return;
     }
   }
-  void exercise(ToolboxWindow &native, ToolboxPlatformContext &platform)
+  void exercise(ToolboxWindow &native, ToolboxPlatformContext &platform, WindowPtr caller, unsigned long initialInk)
   {
     Controller controller(&native);
     WindowProps props;
@@ -409,11 +565,11 @@ namespace
     if (!old || !document)
       return;
     checkOpening(controller, native, 0, 0, "", 0);
-    const char body[] = "a\r\n\xe6\x97\xa5\xf0\x9f\x98\x80";
+    const char body[] = "W\r\n\xe6\x97\xa5\xf0\x9f\x98\x80";
     const TextReplacement value = replacement(body, sizeof(body) - 1);
     loka::app::testing::checkTextStoreConformance(controller, app, *document, *old, value, 5, 5);
-    const UInt16 expected[] = {'a', 13, 0x65e5, 0xd83d, 0xde00};
-    checkOpening(controller, native, expected, 5, "a\n\xe6\x97\xa5\xf0\x9f\x98\x80", 5);
+    const UInt16 expected[] = {'W', 13, 0x65e5, 0xd83d, 0xde00};
+    checkOpening(controller, native, expected, 5, "W\n\xe6\x97\xa5\xf0\x9f\x98\x80", 5);
     TextStoreRow &row = *controller.fresh;
     record("one retired row awaits admission", controller.hasRetiredTextStores() && app.hasPendingWindowAdmission());
     unsigned deleted = deletedObjects;
@@ -463,7 +619,13 @@ namespace
                && reading.anchor() == 6 && !reading.changed());
     const TextReplacement placed = replacement(body, sizeof(body) - 1, TextPlacement::AtUtf8Offset(3));
     const bool posted = document->replace(placed) == POST_ACCEPTED;
+    BirthPaintWitness witness(caller, "replacement");
     app.reconcileAtCompletion();
+    const unsigned long replacementInk =
+        witness.check("replacement birth restores port and device", "replacement birth leaves caller pixels white");
+    std::fprintf(transcript, "INFO birth ink initial=%lu replacement=%lu\r", initialInk, replacementInk);
+    HideWindow(caller);
+    SetPort(native.window());
     const bool replaced = posted && document->replaceReply()->get().kind() == Reply<TextReplacement>::CLAMPED
                           && controller.fresh && controller.fresh != &row;
     record("replacement landed with clamped placement on independent row", replaced);
@@ -472,7 +634,7 @@ namespace
     record("placement offset 3 yields caret and anchor 2",
            controller.birthReading.caret() == 2 && controller.birthReading.anchor() == 2);
     object = TextStoreAccess::object(*controller.fresh);
-    checkOpening(controller, native, expected, 5, "a\n\xe6\x97\xa5\xf0\x9f\x98\x80", 2);
+    checkOpening(controller, native, expected, 5, "W\n\xe6\x97\xa5\xf0\x9f\x98\x80", 2);
     UInt16 malformed = 0xd800;
     LOKA_VERIFY(TXNSetData(object, kTXNUnicodeTextData, &malformed, sizeof malformed, 0, kTXNEndOffset) == noErr);
     chunk(controller, *controller.fresh, 0, end, 4, TEXT_CHUNK_REFUSED_MALFORMED, 0, "");
@@ -567,6 +729,22 @@ namespace
     if (object)
       TXNDeleteObject(object);
   }
+  unsigned long initialBirthPaint(ToolboxWindow &window, WindowPtr caller, const char *label)
+  {
+    Controller controller(&window);
+    const char body[] = "gamma";
+    const TextReplacement value = replacement(body, sizeof body - 1);
+    TextStoreSource source(value);
+    TextStoreReading reading;
+    TextStoreRow *row = 0;
+    BirthPaintWitness witness(caller, label);
+    const TextStoreBirth result = controller.createTextStore(source, 0, row, reading);
+    const unsigned long painted =
+        witness.check("initial birth restores port and device", "initial birth leaves caller pixels white");
+    record("nonempty initial birth succeeded", result == TEXT_STORE_BORN && row);
+    return painted;
+  }
+
   void refusals(ToolboxWindow &window)
   {
     Controller controller(&window);
@@ -603,6 +781,49 @@ namespace
       controller.destroy();
   }
 } // namespace
+void loka::toolbox::testing::beforeBirthImport(const FSSpec *spec,
+                                               WindowRef window,
+                                               const Rect &rect,
+                                               TXNFrameOptions options,
+                                               TXNFrameType type,
+                                               TXNFileType fileType,
+                                               TXNPermanentTextEncodingType encoding,
+                                               TXNObjectRefcon ref)
+{
+  if (!activeWitness)
+    return;
+  std::fprintf(transcript,
+               "INFO birth import spec=%p window=%p flags=%lx type=%lu file=%08lx encoding=%lu ref=%p failure=%d",
+               (const void *)spec,
+               (void *)window,
+               (unsigned long)options,
+               (unsigned long)type,
+               (unsigned long)fileType,
+               (unsigned long)encoding,
+               ref,
+               int(failure));
+  printRect("frame", rect);
+  std::fputs("\r", transcript);
+  activeWitness->nativeEntry();
+}
+
+void loka::toolbox::testing::afterBirthImport()
+{
+  if (activeWitness)
+    activeWitness->nativeReturn();
+}
+
+void loka::toolbox::testing::observeBirthWrite(const void *bytes, long count)
+{
+  if (!activeWitness)
+    return;
+  std::fprintf(transcript, "INFO birth FSWrite bytes=%ld hex=", count);
+  const unsigned char *p = static_cast<const unsigned char *>(bytes);
+  for (long i = 0; i < count && i < 32; ++i)
+    std::fprintf(transcript, "%02x", p[i]);
+  std::fputs("\r", transcript);
+}
+
 int main()
 {
   InitGraf(&qd.thePort);
@@ -631,7 +852,20 @@ int main()
   if (window.window())
   {
     SetPort(window.window());
-    exercise(window, platform);
+    initialBirthPaint(window, window.window(), "rail-initial");
+    Rect bounds = {60, 60, 240, 440};
+    const unsigned char title[] = "\011Birth ink";
+    WindowPtr caller = NewCWindow(0, &bounds, title, true, documentProc, (WindowPtr)-1L, false, 0);
+    record("color caller opened", caller != 0);
+    if (caller)
+    {
+      const unsigned long initialInk = initialBirthPaint(window, caller, "initial");
+      HideWindow(caller);
+      SetPort(window.window());
+      exercise(window, platform, caller, initialInk);
+      SetPort(window.window());
+      DisposeWindow(caller);
+    }
     observeMlteNul();
     refusals(window);
     exitOrder(window, true);
