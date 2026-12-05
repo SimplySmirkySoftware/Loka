@@ -28,6 +28,7 @@
 #include "lrpc/HostFile.hpp"
 #include "lrpc/LrpkStager.hpp"
 #include "lrpc/PackManifest.hpp"
+#include "lrpc/PictureCatalogHeader.hpp"
 #include "lrpc/ResourceHeader.hpp"
 #include "lrpc/Utf8Path.hpp"
 
@@ -575,22 +576,12 @@ namespace
     return true;
   }
 
-  int FailManifest(const NativePath &path,
-                   std::size_t line,
-                   loka::lrpc::ManifestResult result)
+  int FailLine(const NativePath &path, std::size_t line, const NativeChar *message)
   {
 #if defined(_WIN32)
-    std::fwprintf(stderr,
-                  L"lrpc: %ls:%lu: %ls\n",
-                  path.c_str(),
-                  static_cast<unsigned long>(line),
-                  ManifestMessage(result));
+    std::fwprintf(stderr, L"lrpc: %ls:%lu: %ls\n", path.c_str(), static_cast<unsigned long>(line), message);
 #else
-    std::fprintf(stderr,
-                 "lrpc: %s:%lu: %s\n",
-                 path.c_str(),
-                 static_cast<unsigned long>(line),
-                 ManifestMessage(result));
+    std::fprintf(stderr, "lrpc: %s:%lu: %s\n", path.c_str(), static_cast<unsigned long>(line), message);
 #endif
     return 1;
   }
@@ -603,20 +594,7 @@ namespace
     {
       return FailAt(RequirementMessage(result), path);
     }
-#if defined(_WIN32)
-    std::fwprintf(stderr,
-                  L"lrpc: %ls:%lu: %ls\n",
-                  path.c_str(),
-                  static_cast<unsigned long>(line),
-                  RequirementMessage(result));
-#else
-    std::fprintf(stderr,
-                 "lrpc: %s:%lu: %s\n",
-                 path.c_str(),
-                 static_cast<unsigned long>(line),
-                 RequirementMessage(result));
-#endif
-    return 1;
+    return FailLine(path, line, RequirementMessage(result));
   }
 
   int FailRequirements(
@@ -779,10 +757,53 @@ namespace
 #endif
   }
 
+  struct PackOutput
+  {
+    NativePath path;
+    const NativeChar *role;
+    const NativeChar *stageError;
+    const void *bytes;
+    std::size_t size;
+
+    NativePath temporary() const
+    {
+      return path + LRPC_NATIVE_TEXT(".tmp");
+    }
+
+    void listPaths(std::vector<NativePath> &paths, std::vector<NativePath> &names) const
+    {
+      if (!path.empty())
+      {
+        const NativePath label = LRPC_NATIVE_TEXT("the ") + NativePath(role);
+        paths.push_back(path);
+        names.push_back(label + LRPC_NATIVE_TEXT(" (") + path + LRPC_NATIVE_TEXT(")"));
+        paths.push_back(temporary());
+        names.push_back(label + LRPC_NATIVE_TEXT(" staging file (") + temporary() + LRPC_NATIVE_TEXT(")"));
+      }
+    }
+
+    bool discard() const
+    {
+      return path.empty() || RemoveOutputOrConfirmAbsent(path);
+    }
+  };
+
+  void RemoveStagingFiles(const PackOutput *const *begin, const PackOutput *const *end)
+  {
+    for (; begin != end; ++begin)
+    {
+      if (!(*begin)->path.empty())
+      {
+        RemoveFile((*begin)->temporary());
+      }
+    }
+  }
+
   int Usage()
   {
     std::fprintf(stderr,
-                 "usage: lrpc pack <manifest> -o <package> [--header <R.hpp>] [--stamp <file>] [--require <file> --require-pages <N>]\n"
+                 "usage: lrpc pack <manifest> -o <package> [--header <R.hpp>] [--pictures <Pictures.hpp>] [--stamp "
+                 "<file>] [--require <file> --require-pages <N>]\n"
                  "       lrpc stage <package> -o <staged-package> [--corrupt-bag <N>]\n"
                  "\n"
                  "  Packs canonical, package-ready asset records into an LRPK\n"
@@ -791,6 +812,8 @@ namespace
                  "\n"
                  "  --header writes the typed C++98 resource symbols and the\n"
                  "  id-space stamp from the same manifest as the package.\n"
+                 "  --pictures writes the name-ordered UTF-8 picture catalog.\n"
+                 "  Each image must occupy its own bag.\n"
                  "  --stamp writes the derived id-space stamp as one decimal\n"
                  "  line, for the application build to check its header against.\n"
                  "  --require checks the manifest against the app's structural\n"
@@ -947,6 +970,7 @@ int main(int argc, char **argv)
 
   NativePath manifestPath;
   NativePath outputPath;
+  NativePath picturePath;
   NativePath headerPath;
   NativePath stampPath;
   NativePath requirementPath;
@@ -978,6 +1002,14 @@ int main(int argc, char **argv)
         return Usage();
       }
       headerPath = argv[i];
+    }
+    else if (arg == LRPC_NATIVE_TEXT("--pictures"))
+    {
+      if (++i >= argc || !picturePath.empty() || !argv[i][0])
+      {
+        return Usage();
+      }
+      picturePath = argv[i];
     }
     else if (arg == LRPC_NATIVE_TEXT("--require"))
     {
@@ -1018,15 +1050,17 @@ int main(int argc, char **argv)
   }
 
   loka::lrpc::PackManifest manifest;
+  std::vector<std::size_t> assetLines;
   std::size_t errorLine = 0;
-  const loka::lrpc::ManifestResult parsed = loka::lrpc::ParseManifest(
-      manifestBytes.empty() ? "" : reinterpret_cast<const char *>(&manifestBytes[0]),
-      manifestBytes.size(),
-      manifest,
-      errorLine);
+  const loka::lrpc::ManifestResult parsed =
+      loka::lrpc::ParseManifest(manifestBytes.empty() ? "" : reinterpret_cast<const char *>(&manifestBytes[0]),
+                                manifestBytes.size(),
+                                manifest,
+                                errorLine,
+                                picturePath.empty() ? 0 : &assetLines);
   if (parsed != loka::lrpc::MANIFEST_OK)
   {
-    return FailManifest(manifestPath, errorLine, parsed);
+    return FailLine(manifestPath, errorLine, ManifestMessage(parsed));
   }
 
   const U32 stamp = loka::lrpc::DeriveIdSpaceStamp(manifest);
@@ -1038,6 +1072,23 @@ int main(int argc, char **argv)
     if (generated != loka::lrpc::RESOURCE_HEADER_OK)
     {
       return FailAt(ResourceHeaderMessage(generated), manifestPath);
+    }
+  }
+
+  std::string catalog;
+  if (!picturePath.empty())
+  {
+    std::size_t errorAsset = 0;
+    const char *error = loka::lrpc::GeneratePictureCatalogHeader(manifest, catalog, errorAsset);
+    if (error)
+    {
+      const unsigned long line = static_cast<unsigned long>(assetLines[errorAsset]);
+#if defined(_WIN32)
+      std::fwprintf(stderr, L"lrpc: %ls:%lu: %hs\n", manifestPath.c_str(), line, error);
+#else
+      std::fprintf(stderr, "lrpc: %s:%lu: %s\n", manifestPath.c_str(), line, error);
+#endif
+      return 1;
     }
   }
 
@@ -1102,6 +1153,27 @@ int main(int argc, char **argv)
   // one place. So the sets are built once and crossed once, and adding an
   // output later means adding it to a list that is already checked against
   // everything.
+  char line[32];
+  const int printed = std::sprintf(line, "%lu\n", static_cast<unsigned long>(stamp));
+  PackOutput pack = {
+      outputPath, LRPC_NATIVE_TEXT("package"), LRPC_NATIVE_TEXT("cannot create package staging file"), 0, 0};
+  const PackOutput header = {headerPath,
+                             LRPC_NATIVE_TEXT("resource header"),
+                             LRPC_NATIVE_TEXT("cannot write resource header"),
+                             resourceHeader.data(),
+                             resourceHeader.size()};
+  const PackOutput pictures = {picturePath,
+                               LRPC_NATIVE_TEXT("picture catalog"),
+                               LRPC_NATIVE_TEXT("cannot write picture catalog"),
+                               catalog.data(),
+                               catalog.size()};
+  const PackOutput stampFile = {stampPath,
+                                LRPC_NATIVE_TEXT("stamp"),
+                                LRPC_NATIVE_TEXT("cannot write stamp"),
+                                line,
+                                static_cast<std::size_t>(printed)};
+  const PackOutput *const artifacts[] = {&pack, &header, &pictures, &stampFile};
+  const std::size_t count = sizeof(artifacts) / sizeof(artifacts[0]);
   const NativePath base = DirectoryOf(manifestPath);
   std::vector<NativePath> assetPaths(manifest.assets.size());
   for (std::size_t i = 0; i < manifest.assets.size(); ++i)
@@ -1133,29 +1205,9 @@ int main(int argc, char **argv)
     // Named by role as well as by path: two outputs that collide often share
     // a spelling, and "Z.tmp and Z.tmp name the same file" tells the author
     // nothing about which two things met there.
-    outputPaths.push_back(outputPath);
-    outputNames.push_back(LRPC_NATIVE_TEXT("the package (") + outputPath +
-                          LRPC_NATIVE_TEXT(")"));
-    outputPaths.push_back(outputPath + LRPC_NATIVE_TEXT(".tmp"));
-    outputNames.push_back(LRPC_NATIVE_TEXT("the package staging file (") +
-                          outputPath + LRPC_NATIVE_TEXT(".tmp)"));
-    if (!stampPath.empty())
+    for (std::size_t i = 0; i < count; ++i)
     {
-      outputPaths.push_back(stampPath);
-      outputNames.push_back(LRPC_NATIVE_TEXT("the stamp (") + stampPath +
-                            LRPC_NATIVE_TEXT(")"));
-      outputPaths.push_back(stampPath + LRPC_NATIVE_TEXT(".tmp"));
-      outputNames.push_back(LRPC_NATIVE_TEXT("the stamp staging file (") +
-                            stampPath + LRPC_NATIVE_TEXT(".tmp)"));
-    }
-    if (!headerPath.empty())
-    {
-      outputPaths.push_back(headerPath);
-      outputNames.push_back(LRPC_NATIVE_TEXT("the resource header (") +
-                            headerPath + LRPC_NATIVE_TEXT(")"));
-      outputPaths.push_back(headerPath + LRPC_NATIVE_TEXT(".tmp"));
-      outputNames.push_back(LRPC_NATIVE_TEXT("the resource header staging file (") +
-                            headerPath + LRPC_NATIVE_TEXT(".tmp)"));
+      artifacts[i]->listPaths(outputPaths, outputNames);
     }
     for (std::size_t i = 0; i < outputPaths.size(); ++i)
     {
@@ -1229,74 +1281,37 @@ int main(int argc, char **argv)
   // generated stamp exists to make impossible. AGENTS.md's failure-atomicity
   // policy states the general form: never destroy the old value before its
   // replacement exists.
-  const NativePath temporary = outputPath + LRPC_NATIVE_TEXT(".tmp");
-  const NativePath stampTemporary =
-      stampPath.empty() ? NativePath() : stampPath + LRPC_NATIVE_TEXT(".tmp");
-  const NativePath headerTemporary =
-      headerPath.empty() ? NativePath() : headerPath + LRPC_NATIVE_TEXT(".tmp");
+  pack.bytes = package.empty() ? 0 : &package[0];
+  pack.size = package.size();
+  if (!stampPath.empty() && printed <= 0)
+  {
+    return FailAt(stampFile.stageError, stampFile.temporary());
+  }
+  for (std::size_t i = 0; i < count; ++i)
+  {
+    const PackOutput &artifact = *artifacts[i];
+    if (!artifact.path.empty()
+        && !WriteNewFile(artifact.temporary(), static_cast<const unsigned char *>(artifact.bytes), artifact.size))
+    {
+      RemoveStagingFiles(artifacts, artifacts + i);
+      return FailAt(artifact.stageError, artifact.temporary());
+    }
+  }
+  for (std::size_t i = 0; i < count; ++i)
+  {
+    const PackOutput &output = *artifacts[i];
+    if (output.path.empty() || CommitByRename(output.temporary(), output.path))
+    {
+      continue;
+    }
+    RemoveStagingFiles(artifacts + i, artifacts + count);
+    if (&output == &pack)
+    {
+      return FailAt(LRPC_NATIVE_TEXT("cannot commit package"), outputPath);
+    }
 
-  if (!WriteNewFile(temporary, package.empty() ? 0 : &package[0], package.size()))
-  {
-    return FailAt(LRPC_NATIVE_TEXT("cannot create package staging file"), temporary);
-  }
-  if (!headerPath.empty() &&
-      !WriteNewFile(headerTemporary,
-                    resourceHeader.empty()
-                        ? 0
-                        : reinterpret_cast<const unsigned char *>(resourceHeader.c_str()),
-                    resourceHeader.size()))
-  {
-    RemoveFile(temporary);
-    return FailAt(LRPC_NATIVE_TEXT("cannot write resource header"), headerTemporary);
-  }
-  if (!stampPath.empty())
-  {
-    char line[32];
-    const int printed = std::sprintf(line, "%lu\n", static_cast<unsigned long>(stamp));
-    if (printed <= 0 ||
-        !WriteNewFile(stampTemporary, reinterpret_cast<const unsigned char *>(line),
-                      static_cast<std::size_t>(printed)))
-    {
-      RemoveFile(temporary);
-      if (!headerTemporary.empty())
-      {
-        RemoveFile(headerTemporary);
-      }
-      return FailAt(LRPC_NATIVE_TEXT("cannot write stamp"), stampTemporary);
-    }
-  }
-
-  if (!CommitByRename(temporary, outputPath))
-  {
-    RemoveFile(temporary);
-    if (!stampTemporary.empty())
-    {
-      RemoveFile(stampTemporary);
-    }
-    if (!headerTemporary.empty())
-    {
-      RemoveFile(headerTemporary);
-    }
-    return FailAt(LRPC_NATIVE_TEXT("cannot commit package"), outputPath);
-  }
-  if (!headerTemporary.empty() && !CommitByRename(headerTemporary, headerPath))
-  {
-    RemoveFile(headerTemporary);
-    if (!stampTemporary.empty())
-    {
-      RemoveFile(stampTemporary);
-    }
-    const bool headerAbsent = RemoveOutputOrConfirmAbsent(headerPath);
-    const bool stampAbsent =
-        stampPath.empty() || RemoveOutputOrConfirmAbsent(stampPath);
-    const int failure = FailHeaderCommit(headerPath, outputPath, headerAbsent);
-    ReportCompanionStampState(stampPath, stampAbsent);
-    return failure;
-  }
-  if (!stampTemporary.empty() && !CommitByRename(stampTemporary, stampPath))
-  {
     // Staging removed every failure that can be seen in advance, so reaching
-    // here means the final rename failed on its own. Multiple files cannot be
+    // here means a final rename failed on its own. Multiple files cannot be
     // renamed atomically, so the remaining choice is which inconsistent state
     // to leave behind -- and a stale stamp beside a new package is the worse
     // one, because it agrees with a package that no longer exists and the
@@ -1304,9 +1319,34 @@ int main(int argc, char **argv)
     // which the consuming build cannot mistake for an answer. The package
     // still carries its own stamp in HEAD, so nothing is lost that cannot be
     // read back out of the artifact itself.
-    RemoveFile(stampTemporary);
-    const bool stampAbsent = RemoveOutputOrConfirmAbsent(stampPath);
-    return FailStampCommit(stampPath, outputPath, stampAbsent);
+    const bool stampAbsent = stampFile.discard();
+    if (&output == &stampFile)
+    {
+      return FailStampCommit(stampPath, outputPath, stampAbsent);
+    }
+
+    // Both headers describe the new package. Losing either replacement
+    // invalidates the requested pair, even if the first rename succeeded.
+    const bool headerAbsent = header.discard();
+    const bool picturesAbsent = pictures.discard();
+    if (&output == &header)
+    {
+      FailHeaderCommit(headerPath, outputPath, headerAbsent);
+    }
+    else
+    {
+      FailAt(LRPC_NATIVE_TEXT("cannot commit picture catalog"), picturePath);
+      if (!headerAbsent)
+      {
+        FailAt(LRPC_NATIVE_TEXT("cannot remove companion resource header"), headerPath);
+      }
+    }
+    if (!picturesAbsent)
+    {
+      FailAt(LRPC_NATIVE_TEXT("cannot remove picture catalog"), picturePath);
+    }
+    ReportCompanionStampState(stampPath, stampAbsent);
+    return 1;
   }
 
   PrintSuccess(outputPath,

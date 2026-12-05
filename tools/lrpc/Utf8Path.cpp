@@ -79,20 +79,36 @@ namespace loka
 #endif
         wide.push_back(static_cast<wchar_t>(codepoint));
       }
+      bool DecodeUtf8(const std::string &utf8, std::wstring *wide)
+      {
+        std::size_t index = 0;
+        while (index < utf8.size())
+        {
+          unsigned long codepoint = 0;
+          if (!DecodeCodepoint(utf8, index, codepoint))
+          {
+            return false;
+          }
+          if (wide)
+          {
+            AppendCodepoint(*wide, codepoint);
+          }
+        }
+        return true;
+      }
     } // namespace
+
+    bool IsValidUtf8(const std::string &utf8)
+    {
+      return DecodeUtf8(utf8, 0);
+    }
 
     bool Utf8PathToWide(const std::string &utf8, std::wstring &out)
     {
       std::wstring converted;
-      std::size_t index = 0;
-      while (index < utf8.size())
+      if (!DecodeUtf8(utf8, &converted))
       {
-        unsigned long codepoint = 0;
-        if (!DecodeCodepoint(utf8, index, codepoint))
-        {
-          return false;
-        }
-        AppendCodepoint(converted, codepoint);
+        return false;
       }
       out.swap(converted);
       return true;
