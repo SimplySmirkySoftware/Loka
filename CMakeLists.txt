@@ -1440,6 +1440,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     add_test(NAME toolbarMeasurementWiring
       COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/toolbox/host/CheckToolbarMeasurement.py)
     add_test(NAME scriptWebFileAssets COMMAND bash ${PROJECT_SOURCE_DIR}/tests/scripts/WebFileAssetsTest.sh)
+    set_tests_properties(scriptWebFileAssets PROPERTIES SKIP_REGULAR_EXPRESSION "\\[skip\\]")
     add_test(NAME scriptWebAppCatalog
       COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/scripts/WebAppCatalogTest.py)
     add_test(NAME scriptWebAppCatalogIntegration

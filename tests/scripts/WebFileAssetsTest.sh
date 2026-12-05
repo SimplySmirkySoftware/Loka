@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if ! command -v emcmake >/dev/null; then
+  if [ -n "${LOKA_REQUIRE_EMSDK:-}" ]; then echo 'Web file assets: emcmake is required but missing' >&2; exit 1; fi
   echo '[skip] Web file assets require emcmake'
   exit 0
 fi
