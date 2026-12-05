@@ -1393,6 +1393,9 @@ is openable. An application-relative handle carries its requested kind and
 resolved path even when the file is missing. The ordinary byte reader observes
 the miss. Located files and writable sidecars remain unavailable. Document
 saves refuse packaged destinations before opening a stream.
+The [Tutorial Picture preview](../example/Tutorial/previews/Picture.cpp) loads
+`previews/assets/Dummy/face.png` with `ImageView().file("Dummy/face.png")` and
+shows its natural size, contain fit, and cover fit.
 
 Asset file and folder names may contain ASCII letters, digits, space, period,
 underscore, hyphen and `@`. Use regular files and directories. A preview's
