@@ -140,9 +140,11 @@ int main()
   LOKA_VERIFY([files fileExistsAtPath:[resources stringByAppendingPathComponent:@"probe-b.png"]]);
   LOKA_VERIFY(![files fileExistsAtPath:[resources stringByAppendingPathComponent:@"Pictures/probe-a.png"]]);
   [NSApplication sharedApplication];
-  if (![NSScreen mainScreen] || loka::testing::MacConsoleScreenIsLocked())
+  // The pin reads the views' installed images, frames and the retirement
+  // ledger; none of that needs an unlocked console, only a screen to mount on.
+  if (![NSScreen mainScreen])
   {
-    std::puts("[skip] picture-pack: no unlocked WindowServer screen");
+    std::puts("[skip] picture-pack: no WindowServer screen");
     [pool drain];
     return 77;
   }
