@@ -12,6 +12,7 @@ import {runSkinCells} from './skin-cells.mjs';
 import {runCardCells} from './card-cells.mjs';
 import {runDocumentCells} from './document-cells.mjs';
 import {runAttributedCells} from './attributed-cells.mjs';
+import {runFileAssetCells} from './file-asset-cells.mjs';
 import {runImageCells} from './image-cells.mjs';
 import {runRectSurfaceCells} from './rect-surface-cells.mjs';
 import {runPopupCells} from './popup-cells.mjs';
@@ -119,6 +120,13 @@ const server=createServer(async(req,res)=>{
         <script nonce="X">LokaHelloWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{
           window.fixture=m;window.web=m.web;window.ready=true;
         }).catch(error=>{window.loadError=String(error)});</script>`;
+    } else if(file === 'file-assets.html') {
+      const name = mode === 'preview' ? 'LokaFilePreview_FileAssets' : 'LokaFileAssets';
+      data = `<!doctype html><body><script src="${name}.js"></script><script>
+        ${name}().then(m=>{window.fixture=m;window.web=m.web;window.ready=true})
+          .catch(error=>window.loadError=String(error));</script>`;
+    } else if(/^(LokaFileAssets|LokaFilePreview_FileAssets)\.(js|wasm)$/.test(file)) {
+      data = await readFile(join(build,'../tests/web/FileAssets',file));
     } else if(file === 'mine.html') {
       data=`<!doctype html><body><script src="LokaMineWeb.js"></script><script>
         LokaMineWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{window.fixture=m;window.web=m.web;window.ready=true});
@@ -349,6 +357,7 @@ try {
   await runGridCells(client, navigate);
   await runRectSurfaceCells(client, navigate);
   await runImageCells(client, navigate);
+  await runFileAssetCells(client, navigate);
   await runAttributedCells(client, navigate);
   await runDocumentCells(client, navigate);
   await runCardCells(client, navigate);

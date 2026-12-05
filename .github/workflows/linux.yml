@@ -250,6 +250,11 @@ jobs:
       - name: Run node fixture
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: ctest --preset testing-web --output-on-failure
+      - name: Run Web asset inventory test
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          LOKA_REQUIRE_EMSDK=1 bash tests/scripts/WebFileAssetsTest.sh
       - name: Run JS adapter tests
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: |
