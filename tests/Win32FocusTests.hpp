@@ -8,5 +8,6 @@ void testWin32FocusWriteAdmission();
 void testWin32FocusWriteReentry();
 void testWin32FocusInitialRequest();
 void testWin32FocusCompletionTailClock();
+void testWin32MeasurementRetryClose();
 void testWin32MeasurementRetryPump();
 #endif
