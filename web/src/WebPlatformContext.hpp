@@ -28,11 +28,9 @@ public:
   {
     return false;
   }
+  /** Cost: one bounded header walk, ticket and encoded browser copy per admitted subrange. */
   virtual bool
-  createImageFromBlob(const loka::core::resource::Blob &, std::size_t, std::size_t, loka::core::resource::Image &)
-  {
-    return false;
-  }
+  createImageFromBlob(const loka::core::resource::Blob &, std::size_t, std::size_t, loka::core::resource::Image &);
 
 private:
   friend struct loka::web::testing::Access;

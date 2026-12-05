@@ -106,7 +106,7 @@ namespace
     {
       state.height = wallHeights[i];
       const webtest::Resource before = webtest::resources[cells[0]];
-      LOKA_VERIFY(loka::web::testing::Access::cellViewportVisit(*context, state));
+      LOKA_VERIFY(loka::web::testing::Access::viewportVisit(*context, state));
       LOKA_VERIFY(webtest::resources[cells[0]].height == before.height && webtest::resources[cells[0]].y == before.y);
     }
     {

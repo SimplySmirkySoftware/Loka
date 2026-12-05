@@ -5,11 +5,16 @@
 
 inline void testToolboxTextStoreVersion10()
 {
-  LOKA_VERIFY(!TextensionAdmitsTextStore(0x01008000UL));
+  LOKA_VERIFY(!TextensionAdmitsTextStore(0x01008000UL, false));
+  LOKA_VERIFY(!TextensionAdmitsTextStore(0x01008000UL, true));
 }
 inline void testToolboxTextStoreVersion13()
 {
-  LOKA_VERIFY(TextensionAdmitsTextStore(0x01308000UL));
+  LOKA_VERIFY(TextensionAdmitsTextStore(0x01308000UL, false));
+  LOKA_VERIFY(TextensionAdmitsTextStore(0x01208000UL, false));
+  LOKA_VERIFY(!TextensionAdmitsTextStore(0x01300000UL, true));
+  LOKA_VERIFY(!TextensionAdmitsTextStore(0x01307fffUL, true));
+  LOKA_VERIFY(TextensionAdmitsTextStore(0x01308000UL, true));
 }
 inline void testToolboxTextStoreChangeMark()
 {

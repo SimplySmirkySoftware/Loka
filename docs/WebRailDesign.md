@@ -68,7 +68,7 @@ PR 1 initially projected one-line Text through INaturalSizeSource with fixed met
 
 Buttons are native `<button type="button">` elements. Mouse, Space and Enter use the same click export. Browser focus is read at completion; no keyboard or focus-event export is added. Layout containers other than ScrollView have no DOM elements.
 
-EditText, TextEditor, ImageView and ScrollBar are explicit refused handlers. Each Card projects four clipped strips around its content. Each strip owns one transparent rounded body whose border uses the skin's button border colour and whose shadow follows the Card extent. A reached ScrollView visit settles once after projection, including refusal; a deferred visit leaves its request pending. Menus use the default no-op, dialogs the existing Window refusal seam. Title is unsupported: document.title is not a per-Window projection. IME, general pointer input and hot reload remain outside this increment. Skin spacing and inline paint are specified below.
+EditText, TextEditor and ScrollBar are explicit refused handlers. Each Card projects four clipped strips around its content. Each strip owns one transparent rounded body whose border uses the skin's button border colour and whose shadow follows the Card extent. A reached ScrollView visit settles once after projection, including refusal; a deferred visit leaves its request pending. Menus use the default no-op, dialogs the existing Window refusal seam. Title is unsupported: document.title is not a per-Window projection. IME, general pointer input and hot reload remain outside this increment. Skin spacing and inline paint are specified below.
 
 ## Host contract
 
@@ -426,7 +426,7 @@ SHARED rows divide remaining width without natural width consultations. NATURAL
 and Toolbar's NATURAL_LABELS_SHARE use the traversal as their natural source;
 unknown widths remain flexible. Refused kinds still occupy attached seats and
 gaps without DOM. EditText estimates zero; PopupMenu uses the Button estimate; Cell/CardBand use H;
-ImageView and the RectSurface placeholder use explicit heights or H. An aligned all-refused row
+ImageView and RectSurface estimate their explicit height or H. ImageView resolves its final height from the offer and current picture during placement. An aligned all-refused row
 reserves its largest estimate, falling back to H if that maximum is nonpositive;
 an unaligned all-refused row returns its starting y.
 
@@ -1383,6 +1383,42 @@ The select retains native appearance, arrow and opened list. Geometry is Button'
 padding and border; paint uses the existing skin's button entry, with left-aligned
 text. No popup skin vocabulary is added. Browser behavior when items change while
 the native dropdown is open is unspecified.
+
+## ImageView
+
+An ImageView reads its current image State during projected layout and render.
+One CSS pixel represents one layout unit. A positive declared dimension wins
+on its axis. With undeclared width, INTRINSIC uses the stored pixel width of a
+valid picture. Other cases use the offered width. With undeclared height,
+FILL_PARENT first takes a positive offered height. Otherwise use the truncated
+aspect height at positive resolved width, then source height, then positive
+offered height, then the desktop fallback of 160. Empty INTRINSIC with neither
+dimension declared collapses to zero on both axes. Only valid INTRINSIC with
+undeclared width answers the natural width query. Placement checks the dimensions
+and both far edges before narrowing. Failed projection hides the element.
+
+The default fit and STRETCH fill the box. NONE anchors the stored pixels at the
+top left. CONTAIN and COVER center the picture. A passive img has empty alt
+text, disables dragging and uses stored-pixel orientation. Lifecycle display,
+geometry visibility and decoded pixel opacity have independent writers.
+The context retains one applied Image across parking. It installs a replacement
+source before releasing the previous Image. Clear and terminal retirement
+disconnect the current assignment's listeners and remove its source first.
+
+The synchronous blob door admits a complete first PNG IHDR, GIF87a/89a logical
+screen descriptor, or 8-bit JPEG SOF0/SOF2 with one or three components.
+Both dimensions must be in 1–32767 and their product at most 16,777,216.
+Successful admission replaces the picture immediately. A corrupt body can
+therefore occupy the new intrinsic or declared box and paint nothing. Animated
+GIF or APNG playback is incidental. Web file reads remain refused.
+
+Cost per decode is one bounded header walk, one native-resource reservation
+and one browser snapshot of the encoded subrange. The source Blob or containing
+bag can coexist with the browser copy and decoded pixels. The URL table belongs
+to the module. Last-copy loss queues its ticket and an eligible PlatformContext
+drain revokes the URL once, including final drain at shutdown. Layout and
+render each touch only the visited leaf and its element. Module previews allow
+blob URLs in img-src.
 
 ## RectSurface placeholder
 
