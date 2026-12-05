@@ -100,6 +100,14 @@
       "preLaunchTask": "Build: macOS LazyList"
     },
     {
+      "name": "Run (macOS VariableList)",
+      "type": "lldb-dap",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/macos/Debug/example/LazyList/LokaVariableListMacOS",
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Build: macOS VariableList"
+    },
+    {
       "name": "Run (macOS Tutorial)",
       "type": "lldb-dap",
       "request": "launch",
@@ -186,6 +194,15 @@
       "cwd": "${workspaceFolder}",
       "stopAtEntry": false,
       "preLaunchTask": "Build: Win32 LazyList"
+    },
+    {
+      "name": "Run (Windows VariableList)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/win32/Debug/example/LazyList/LokaVariableListWin32.exe",
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "preLaunchTask": "Build: Win32 VariableList"
     },
     {
       "name": "Run (Windows Tutorial)",

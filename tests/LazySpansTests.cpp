@@ -235,8 +235,8 @@ void testLazySpansRefusals()
   ++wrong.width;
   LOKA_VERIFY(t.update(a, wrong, 0, 2).action == LazySpans::REBUILD);
   LOKA_VERIFY(t.update(a, b, 0, 3).action == LazySpans::APPLIED);
-  LOKA_VERIFY(t.update(a, b, 0, 3).action == LazySpans::DUPLICATE);
-  LOKA_VERIFY(t.begin(b, 3, 0).action == LazySpans::DUPLICATE);
+  LOKA_VERIFY(t.update(a, b, 0, 3).action == LazySpans::REPEATED);
+  LOKA_VERIFY(t.begin(b, 3, 0).action == LazySpans::REPEATED);
   ++b.content;
   LOKA_VERIFY(t.begin(b, 3, 0).action == LazySpans::BUILDING);
   LOKA_VERIFY(t.append(2) && !t.base(b, 1, out) && !t.completedStamp());
@@ -315,7 +315,7 @@ void testLazySpansAllocation()
         LOKA_VERIFY(table.begin(empty, 8, 17).action == LazySpans::REFUSED && lokaAllocRawAttempts() == 2);
       }
       LazySpans::Result growth = table.begin(empty, 8, 18);
-      LOKA_VERIFY(growth.action == LazySpans::DUPLICATE && table.status() == LazySpans::READY);
+      LOKA_VERIFY(growth.action == LazySpans::REPEATED && table.status() == LazySpans::READY);
       LOKA_VERIFY(growth.extentChanged == (failGrowth != 0) && growth.prefixChanged == growth.extentChanged);
       LOKA_VERIFY(table.insert(empty, first, 0, 3).action == LazySpans::APPLIED);
       check(table, first, threes);
@@ -332,7 +332,7 @@ void testLazySpansAllocation()
     build(table, rows, threes, 3);
     LOKA_VERIFY(table.begin(rows, 8, 17).action == LazySpans::REFUSED);
     LOKA_VERIFY(!table.completedStamp() && table.failedStamp() && *table.failedStamp() == rows);
-    LOKA_VERIFY(table.begin(rows, 8, 18).action == LazySpans::DUPLICATE);
+    LOKA_VERIFY(table.begin(rows, 8, 18).action == LazySpans::REPEATED);
     check(table, rows, threes);
   }
   LOKA_VERIFY(lokaAllocRawLive() == 0);

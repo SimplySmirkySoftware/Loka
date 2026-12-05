@@ -1,0 +1,1314 @@
+#include "LazyVariableListTests.hpp"
+#include "app/layout/CanvasLayout.hpp"
+#include "app/nodes/Text.hpp"
+#include "app/nodes/nestable/LazyList.hpp"
+#include "app/nodes/nestable/Match.hpp"
+#include "app/nodes/nestable/Show.hpp"
+#include "platform/null/NullScenePlatformController.hpp"
+#include "testing/scene/SceneTestFlow.hpp"
+#include "support/LokaAllocFailure.hpp"
+#include "support/TestVerify.hpp"
+
+namespace loka
+{
+  namespace testing
+  {
+    void failLazyItemValueClone(int ordinal);
+  } // namespace testing
+} // namespace loka
+
+namespace
+{
+  using namespace loka::app;
+  using namespace loka::app::scene;
+  using namespace loka::core;
+  using loka::dsl::testing::SceneTestAccess;
+  int calls, residentCalls, binds;
+  bool includeText, refuseNextApply;
+  void (*beforeAssign)() = 0;
+  void (*afterAssign)() = 0;
+  void (*onBind)() = 0;
+  void (*onConstruct)() = 0;
+  void (*onAttach)() = 0;
+  void (*onDetach)() = 0;
+  class RowNode;
+  struct RowProps : NodePropsBase<RowProps>
+  {
+    typedef RowProps TypeTag;
+    typedef RowNode NodeType;
+    explicit RowProps(int h = 3)
+        : height(h),
+          resident(false)
+    {
+    }
+    RowProps(const RowProps &other)
+        : NodePropsBase<RowProps>(other),
+          height(other.height),
+          resident(false)
+    {
+    }
+    RowProps &operator=(const RowProps &other)
+    {
+      this->height = other.height;
+      return *this;
+    }
+    int pixels(int width) const
+    {
+      if (height == -2)
+        return width == 10 ? 3 : 0;
+      return height == -3 ? 3 : (height == -1 ? width : height);
+    }
+    bool operator<(const PropsBase &other) const
+    {
+      return other.propsTypeId() == this->propsTypeId() && height < static_cast<const RowProps &>(other).height;
+    }
+    bool operator!=(const RowProps &other) const
+    {
+      return height != other.height;
+    }
+    int lazyHeight(const LazyItemOffer &offer) const
+    {
+      if (resident)
+        ++residentCalls;
+      else
+        ++calls;
+      return pixels(offer.width);
+    }
+    int height;
+    bool resident;
+  };
+  class RowNode : public ComponentNodeWithProps<RowProps>
+  {
+  public:
+    explicit RowNode(const RowProps &p)
+        : ComponentNodeWithProps<RowProps>(p)
+    {
+      this->props.resident = true;
+      if (onConstruct)
+        onConstruct();
+    }
+    virtual void attachNode(NodeComposition &)
+    {
+      if (onAttach)
+        onAttach();
+    }
+    virtual void detachNode(NodeComposition &c)
+    {
+      if (onDetach)
+        onDetach();
+      ComponentNodeWithProps<RowProps>::detachNode(c);
+    }
+    virtual void composeChildren(NodeComposition &c)
+    {
+      if (includeText)
+        c.declare(Text("row"));
+    }
+    virtual void declareBindings(BindingToken &)
+    {
+      ++binds;
+      if (onBind)
+        onBind();
+    }
+  };
+} // namespace
+namespace loka
+{
+  namespace app
+  {
+    namespace scene
+    {
+      template <> struct NodePropsApplier< ::RowNode, ::RowProps>
+      {
+        static bool apply(::RowNode *row, const ::RowProps &p)
+        {
+          if (refuseNextApply)
+          {
+            refuseNextApply = false;
+            return false;
+          }
+          if (beforeAssign)
+            beforeAssign();
+          row->props = p;
+          if (afterAssign)
+            afterAssign();
+          return true;
+        }
+      };
+      template <> struct NodePropsCompatibility< ::RowNode, ::RowProps>
+      {
+        static bool accepts(const ::RowNode *, const ::RowProps &p)
+        {
+          return p.height != -3;
+        }
+      };
+    } // namespace scene
+  } // namespace app
+} // namespace loka
+namespace
+{
+  typedef ObservableList<RowProps> List;
+  typedef reservation::SeatNodes<reservation::Nodes<RowNode, 1, reservation::Nodes<TextNode, 1> > > Nodes;
+  typedef LazyListDefinition<RowProps> Definition;
+  typedef LazyListNode<RowProps> Owner;
+  typedef LazyListProps<RowProps> Props;
+  class ObservedOwner : public Owner
+  {
+  public:
+    explicit ObservedOwner(const LazyListProps<RowProps> &p)
+        : Owner(p),
+          layoutOnlyRequests(0)
+    {
+    }
+    virtual bool flushViewDirtyImmediately(NodeDirtyFlags flags) const
+    {
+      if (flags == NODE_DIRTY_LAYOUT)
+        ++this->layoutOnlyRequests;
+      return Owner::flushViewDirtyImmediately(flags);
+    }
+    mutable unsigned layoutOnlyRequests;
+  };
+  struct Model
+  {
+    List *source, *other;
+    State<Frame> *viewport;
+    State<bool> *swap;
+    bool fixed, park;
+    Definition definition(List &list, unsigned maximum = 16) const
+    {
+      return LazyList(list, Nodes(), maximum).viewport(*viewport).margin(0);
+    }
+  };
+  Model *model;
+  class Root : public BoundaryNodeFor<Root>
+  {
+  public:
+    explicit Root(const BoundaryPropsFor<Root> &p)
+        : BoundaryNodeFor<Root>(p)
+    {
+      this->state(this->shown, true);
+    }
+    NodeState<bool> shown;
+    virtual void composeNode(NodeComposition &c)
+    {
+      if (model->fixed)
+        c.declare(LazyColumn(*model->source, Nodes(), 16).cells(10, 3).viewport(*model->viewport));
+      else if (model->park)
+        c.declare(Show(*this->shown.state())
+                  << BoundaryDefinition<Props, ObservedOwner>(model->definition(*model->source).props));
+      else if (model->swap)
+        c.declare(Fragment() << Match(*model->swap)
+                                    .arm(false, model->definition(*model->source))
+                                    .otherwise(model->definition(*model->other)));
+      else
+        c.declare(BoundaryDefinition<Props, ObservedOwner>(model->definition(*model->source).props));
+    }
+  };
+  class Projection : public NullScenePlatformController
+  {
+  public:
+    Projection()
+        : textVisit(0)
+    {
+    }
+    void (*textVisit)(const LayoutState &);
+    virtual bool prepareProjectedLayout(Node *node, LayoutState &state)
+    {
+      if (textVisit && node->asTextNode())
+        textVisit(state);
+      return NullScenePlatformController::prepareProjectedLayout(node, state);
+    }
+  };
+  struct Fixture
+  {
+    Fixture(unsigned short capacity = 12,
+            bool swap = false,
+            bool fixed = false,
+            int width = 10,
+            unsigned short count = 5,
+            bool replaySource = false,
+            bool park = false,
+            int initialHeight = 3)
+        : view(Frame(0, 2, width, 5)),
+          switchSource(false),
+          scene((Boundary<Root>()))
+    {
+      calls = residentCalls = binds = 0;
+      config.source = &list;
+      config.other = &other;
+      config.viewport = &view;
+      config.swap = swap ? &switchSource : 0;
+      config.fixed = fixed;
+      config.park = park;
+      model = &config;
+      tracker.addState(&view);
+      tracker.addState(&switchSource);
+      LOKA_VERIFY(list.attach(&tracker, capacity) == ATTACH_OK);
+      LOKA_VERIFY(other.attach(&tracker, 20) == ATTACH_OK);
+      for (unsigned short i = 0; i < count; ++i)
+      {
+        LOKA_VERIFY(list.insert(i, RowProps(initialHeight)) == EDIT_OK);
+        LOKA_VERIFY(other.insert(i, RowProps(replaySource && i ? (i == 2 ? 2 : 3) : 4)) == EDIT_OK);
+      }
+      scene.mount(&platform);
+      SceneTestAccess::updateAttached(scene, true);
+      drain();
+    }
+    ~Fixture()
+    {
+      SceneTestAccess::unmount(scene);
+      drain();
+    }
+    void drain()
+    {
+      scene.flushInvalidation();
+      scene.flushInvalidation();
+      platform.drainNativeRetirements();
+    }
+    void scroll(const Frame &frame)
+    {
+      {
+        StateTrackerGuard guard(&tracker);
+        view.set(frame);
+      }
+      drain();
+    }
+    Node *node()
+    {
+      Node *n = SceneTestAccess::rootBoundary(scene)->childrenHead();
+      while (n && n->propsTypeId() != Props::staticTypeId()
+             && n->propsTypeId() != LazyViewProps<RowProps>::staticTypeId())
+        n = n->asNestable() ? n->asNestable()->childrenHead() : 0;
+      LOKA_VERIFY(n != 0);
+      return n;
+    }
+    CanvasNode *canvas()
+    {
+      Node *generation = node()->asBoundary()->childrenHead();
+      if (!generation)
+        return 0;
+      Node *fragment = generation->asNestable()->childrenHead();
+      return fragment->asNestable()->childrenHead()->asCanvasNode();
+    }
+    void window(unsigned first, unsigned count)
+    {
+      CanvasNode *c = canvas();
+      LOKA_VERIFY(c && c->placement().firstIndex == first && c->childrenCount() == count);
+    }
+    void rebind(List &source)
+    {
+      LOKA_VERIFY(config.definition(source).applyPropsToNode(node()));
+      drain();
+    }
+    Model config;
+    PushStateTracker tracker;
+    List list, other;
+    MutableState<Frame> view;
+    MutableState<bool> switchSource;
+    Projection platform;
+    Scene scene;
+  };
+  /** Independent source scan and resident snapshot. A child may change either after capture. */
+  int sourceHeight(const List &source, int width, unsigned end)
+  {
+    int total = 0;
+    for (unsigned i = 0; i < end; ++i)
+      total += source.at(static_cast<unsigned short>(i)).value.pixels(width);
+    return total;
+  }
+  void checkDemand(Fixture &f, unsigned margin)
+  {
+    const Frame view = f.view.get();
+    const int h = std::max(0, view.height);
+    const int far = view.y > INT_MAX - h ? INT_MAX : view.y + h;
+    unsigned first = f.list.size(), end = 0;
+    int top = 0;
+    for (unsigned short i = 0; i < f.list.size(); ++i)
+    {
+      const int bottom = top + f.list.at(i).value.pixels(view.width);
+      if (view.width > 0 && view.height > 0 && view.x > -view.width && view.x < view.width && bottom > view.y
+          && top < far)
+      {
+        if (!end)
+          first = i;
+        end = unsigned(i) + 1;
+      }
+      top = bottom;
+    }
+    LOKA_VERIFY(f.canvas()->placement().extent.frame.height == top);
+    if (!end)
+      f.window(0, 0);
+    else
+    {
+      first = first > margin ? first - margin : 0;
+      end += std::min<unsigned>(margin, f.list.size() - end);
+      f.window(first, end - first);
+    }
+  }
+  class Visits : public IPlatformLayoutTraversal
+  {
+  public:
+    explicit Visits(CanvasNode &canvas, int base, int width)
+        : count(0),
+          visited(0),
+          afterFirst(0),
+          origin(0)
+    {
+      for (Node *n = canvas.childrenHead(); n; n = n->nextInComposition)
+      {
+        LOKA_VERIFY(count < 32);
+        rows[count] = n;
+        const int height = static_cast<RowNode *>(n)->props.pixels(width);
+        frames[count++] = Frame(0, base, width, height);
+        base += height;
+      }
+    }
+    int run(CanvasNode &canvas, short y = 0)
+    {
+      LayoutState state;
+      state.y = y;
+      origin = y;
+      visited = 0;
+      layout::CanvasPlatformLayoutHandler handler;
+      return handler.layoutNode(&canvas, state, this);
+    }
+    virtual int layoutChild(Node *child, const LayoutState &s)
+    {
+      LOKA_VERIFY(visited < count && rows[visited] == child);
+      const Frame &expected = frames[visited++];
+      LOKA_VERIFY(s.x == expected.x && s.y == origin + expected.y);
+      LOKA_VERIFY(s.width == expected.width && s.height == expected.height);
+      if (visited == 1 && afterFirst)
+        afterFirst();
+      return s.y + 100; // A component's natural bottom does not position its sibling.
+    }
+    virtual void setLayoutResultY(short) {}
+    virtual short layoutResultY() const
+    {
+      return 0;
+    }
+    unsigned count, visited;
+    void (*afterFirst)();
+
+  private:
+    Node *rows[32];
+    Frame frames[32];
+    int origin;
+  };
+  class CountVisits : public Visits
+  {
+  public:
+    explicit CountVisits(CanvasNode &canvas)
+        : Visits(canvas, 0, 11)
+    {
+    }
+    virtual int layoutChild(Node *, const LayoutState &s)
+    {
+      ++visited;
+      return s.y;
+    }
+  };
+  Fixture *during;
+  Fixture *independent;
+  Visits *nested;
+  void setView(Fixture &f, const Frame &frame)
+  {
+    StateTrackerGuard guard(&f.tracker);
+    f.view.set(frame);
+  }
+  void verifyPass(Fixture &f, int base, const List &source)
+  {
+    CanvasNode &canvas = *f.canvas();
+    const int width = f.view.get().width;
+    Visits visits(canvas, base, width);
+    const int expected = sourceHeight(source, width, source.size());
+    LOKA_VERIFY(visits.run(canvas, 2) == expected + 2 && visits.visited == visits.count);
+    LOKA_VERIFY(canvas.layoutStatus() == CANVAS_LAYOUT_READY);
+  }
+  void widenOnRevision(void *data)
+  {
+    Fixture &f = *static_cast<Fixture *>(data);
+    StateTrackerGuard guard(&f.tracker);
+    f.view.set(Frame(0, 2, f.view.get().width + 1, 5));
+  }
+} // namespace
+
+void testLazyListPublicationAndLayoutRequests()
+{
+  Fixture f;
+  f.window(0, 3);
+  const ObservedOwner &owner = *static_cast<ObservedOwner *>(f.node());
+  const int bound = binds;
+  unsigned wake = owner.layoutOnlyRequests;
+  calls = 0;
+  LOKA_VERIFY(f.list.update(f.list.at(4).id, RowProps(4)) == EDIT_OK);
+  LOKA_VERIFY(owner.layoutOnlyRequests == wake + 1);
+  LOKA_VERIFY(calls == 1 && binds == bound && f.canvas()->placement().extent.frame.height == 16);
+  f.drain();
+  f.window(0, 3);
+  wake = owner.layoutOnlyRequests;
+  LOKA_VERIFY(f.list.update(f.list.at(4).id, RowProps(4)) == EDIT_OK);
+  f.drain();
+  LOKA_VERIFY(owner.layoutOnlyRequests == wake && binds == bound);
+
+  State<ListRevision> &revision = const_cast<State<ListRevision> &>(f.list.revision());
+  revision.bind(&widenOnRevision, &f, false, true, 1);
+  calls = 0;
+  LOKA_VERIFY(f.list.update(f.list.at(4).id, RowProps(5)) == EDIT_OK);
+  f.drain();
+  f.window(0, 3);
+  LOKA_VERIFY(f.view.get().width == 11 && calls == 5);
+  LOKA_VERIFY(binds == bound);
+
+  revision.bind(&widenOnRevision, &f, false, true, 1);
+  const ListOp<RowProps> edits[] = {ListOp<RowProps>(UPDATE, f.list.at(2).id, 0, RowProps(4)),
+                                    ListOp<RowProps>(UPDATE, f.list.at(4).id, 0, RowProps(6))};
+  ArrayListOpCursor<RowProps> batch(edits, 2);
+  calls = 0;
+  LOKA_VERIFY(f.list.apply(batch) == EDIT_OK);
+  f.drain();
+  f.window(0, 3);
+  LOKA_VERIFY(calls == 5 && binds == bound + 3);
+}
+
+void testLazyListOwnerEntryCosts()
+{
+  Fixture f;
+  LOKA_VERIFY(calls == 5);
+  f.window(0, 3);
+  const ObservedOwner &owner = *static_cast<ObservedOwner *>(f.node());
+  unsigned wake = owner.layoutOnlyRequests;
+  int bound = binds;
+  LOKA_VERIFY(f.list.update(f.list.at(2).id, RowProps(4)) == EDIT_OK);
+  LOKA_VERIFY(calls == 6 && owner.layoutOnlyRequests == wake + 1 && binds == bound + 1);
+  f.drain();
+  calls = 0;
+  LOKA_VERIFY(f.list.insert(0, RowProps(5)) == EDIT_OK);
+  LOKA_VERIFY(calls == 1);
+  f.drain();
+  LOKA_VERIFY(f.list.remove(f.list.at(5).id) == EDIT_OK);
+  LOKA_VERIFY(calls == 1);
+  f.drain();
+  LOKA_VERIFY(f.list.move(f.list.at(0).id, 2) == EDIT_OK);
+  LOKA_VERIFY(calls == 6);
+  f.drain();
+  calls = 0;
+  f.scroll(Frame(0, 3, 10, 5));
+  LOKA_VERIFY(calls == 0);
+  f.scroll(Frame(0, 3, 11, 5));
+  LOKA_VERIFY(calls == 5);
+  calls = 0;
+  bound = binds;
+  f.rebind(f.list);
+  LOKA_VERIFY(calls == 0 && binds == bound + static_cast<int>(f.canvas()->childrenCount()));
+  wake = owner.layoutOnlyRequests;
+  LOKA_VERIFY(f.list.update(f.list.at(4).id, RowProps(3)) == EDIT_OK);
+  LOKA_VERIFY(calls == 1 && owner.layoutOnlyRequests == wake);
+  // Sample the second source twice, leaving two publications between owner entries.
+  Props isolated(f.other, Nodes(), 16);
+  lazy_view_detail::ListGeometry<RowProps> geometry(isolated);
+  lazy_view_detail::EntryChanges cold, gap;
+  geometry.select(f.view.get(), cold);
+  LOKA_VERIFY(f.other.update(f.other.at(1).id, RowProps(8)) == EDIT_OK);
+  LOKA_VERIFY(f.other.update(f.other.at(4).id, RowProps(7)) == EDIT_OK);
+  calls = 0;
+  geometry.select(f.view.get(), gap);
+  LOKA_VERIFY(calls == 5 && gap.delivery(true, LIST_UPDATE) == lazy_view_detail::DELIVER_WINDOW
+              && geometry.extent().frame.height == 27);
+  calls = 0;
+  const ListOp<RowProps> edits[] = {ListOp<RowProps>(UPDATE, f.list.at(2).id, 0, RowProps(6)),
+                                    ListOp<RowProps>(UPDATE, f.list.at(4).id, 0, RowProps(6))};
+  ArrayListOpCursor<RowProps> batch(edits, 2);
+  bound = binds;
+  LOKA_VERIFY(f.list.apply(batch) == EDIT_OK && calls == 5);
+  LOKA_VERIFY(binds == bound + static_cast<int>(f.canvas()->childrenCount()));
+  LOKA_VERIFY(f.list.reset() == EDIT_OK);
+  f.drain();
+  f.window(0, 0);
+  calls = 0;
+  LOKA_VERIFY(f.list.insert(0, RowProps(8)) == EDIT_OK && calls == 1);
+  f.drain();
+  f.window(0, 1);
+}
+
+void testLazyListAllocRetryPerDistinctInput()
+{
+  using namespace loka::core::testing;
+  failLokaAllocRaw("LazySpans", "Prefix", 1);
+  {
+    Fixture f;
+    LOKA_VERIFY(lokaAllocMatchingAttempts() == 1 && calls == 0);
+    f.rebind(f.list);
+    LOKA_VERIFY(f.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+    LOKA_VERIFY(lokaAllocMatchingAttempts() == 1);
+    f.scroll(Frame(0, 200, 10, 5));
+    LOKA_VERIFY(lokaAllocMatchingAttempts() == 2 && calls == 5);
+    f.window(0, 0);
+    LOKA_VERIFY(f.canvas()->placement().extent.frame.height == 15);
+  }
+  LOKA_VERIFY(lokaAllocRawLive() == 0);
+  allowLokaAllocRaw();
+  failLokaAllocRaw("LazySpans", "Prefix", 2);
+  {
+    Fixture f;
+    f.rebind(f.other);
+    f.rebind(f.other);
+    LOKA_VERIFY(lokaAllocMatchingAttempts() == 2 && calls == 5);
+    Definition changed = f.config.definition(f.other);
+    LOKA_VERIFY(changed.margin(1).applyPropsToNode(f.node()));
+    f.drain();
+    LOKA_VERIFY(lokaAllocMatchingAttempts() == 3 && calls == 10);
+    LOKA_VERIFY(f.other.update(f.other.at(0).id, RowProps(0)) == EDIT_OK);
+    f.drain();
+    calls = 0;
+    f.scroll(Frame(0, 1, 10, 5));
+    LOKA_VERIFY(calls == 0 && f.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+  }
+  LOKA_VERIFY(lokaAllocRawLive() == 0);
+  allowLokaAllocRaw();
+  // Equal-valued view bindings, source identity and revisions are independent admissions.
+  for (int reason = 0; reason < 3; ++reason)
+  {
+    failLokaAllocRaw("LazySpans", "Prefix", 1);
+    {
+      MutableState<Frame> equalView(Frame(0, 2, 10, 5));
+      Fixture f;
+      if (reason == 0)
+      {
+        Definition changed = f.config.definition(f.list);
+        LOKA_VERIFY(changed.viewport(equalView).applyPropsToNode(f.node()));
+      }
+      else if (reason == 1)
+        f.rebind(f.other);
+      else
+        LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(4)) == EDIT_OK);
+      f.drain();
+      LOKA_VERIFY(lokaAllocMatchingAttempts() == 2 && calls == 5);
+    }
+    LOKA_VERIFY(lokaAllocRawLive() == 0);
+    allowLokaAllocRaw();
+  }
+}
+
+void testLazyListAdmissionCapacityAndTeardown()
+{
+  using namespace loka::core::testing;
+  failLokaAllocRaw("LazySpans", "Prefix", 0);
+  {
+    Fixture f(LOKA_LAZYFLEX_MAX_ITEMS + 1, true);
+    Node *cold = f.node();
+    LOKA_VERIFY(!f.canvas() && calls == 0 && lokaAllocMatchingAttempts() == 0);
+    LOKA_VERIFY(!f.config.definition(f.other).applyPropsToNode(cold));
+    {
+      StateTrackerGuard guard(&f.tracker);
+      f.switchSource.set(true);
+    }
+    f.drain();
+    Node *admitted = f.node();
+    LOKA_VERIFY(admitted != cold && f.canvas() && calls == 5);
+    f.rebind(f.list);
+    LOKA_VERIFY(f.node() == admitted && calls == 5 && lokaAllocMatchingAttempts() == 1);
+    LOKA_VERIFY(f.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+    f.rebind(f.other);
+    LOKA_VERIFY(calls == 10 && f.canvas()->placement().extent.frame.height == 20);
+  }
+  LOKA_VERIFY(lokaAllocRawLive() == 0);
+  allowLokaAllocRaw();
+  for (int failure = 0; failure < 3; ++failure)
+  {
+    failLokaAllocRaw("LazyView", "ItemIndex", 0);
+    {
+      Fixture f;
+      Node *old = f.node()->asBoundary()->childrenHead();
+      if (failure == 2)
+        failLokaAllocRaw("Node", "ObservedUse", 1);
+      else if (failure == 1)
+        loka::testing::failLazyItemValueClone(2);
+      else
+        failLokaAllocRaw("LazyView", "ItemIndex", 1);
+      {
+        StateTrackerGuard guard(&f.tracker);
+        f.view.set(Frame(0, 7, 10, 5));
+      }
+      f.scene.flushInvalidation();
+      LOKA_VERIFY(f.node()->asBoundary()->childrenHead() == old);
+      LOKA_VERIFY(f.canvas()->placement().extent.frame.height == 15 && calls == 5);
+      f.drain();
+      f.window(2, 2);
+      LOKA_VERIFY(f.node()->asBoundary()->childrenHead() != old && calls == 5);
+    }
+    LOKA_VERIFY(lokaAllocRawLive() == 0);
+    allowLokaAllocRaw();
+  }
+  Fixture empty(0, false, false, 0, 0);
+  LOKA_VERIFY(empty.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+  empty.scroll(Frame(0, 0, 8, 10));
+  LOKA_VERIFY(empty.canvas()->placement().extent.status == layout::LAZY_EXTENT_READY);
+  LOKA_VERIFY(empty.canvas()->placement().extent.frame == Frame(0, 0, 0, 0));
+  {
+    Fixture second(12, false, false, 12);
+    second.rebind(empty.other);
+    empty.rebind(empty.other);
+    LOKA_VERIFY(empty.other.insert(0, RowProps(-1)) == EDIT_OK);
+    empty.drain();
+    second.drain();
+    LOKA_VERIFY(second.canvas()->placement().extent.frame.height == 12);
+    LOKA_VERIFY(empty.canvas()->placement().extent.frame.height == 8);
+  }
+  calls = 0;
+  LOKA_VERIFY(empty.other.update(empty.other.at(0).id, RowProps(9)) == EDIT_OK);
+  LOKA_VERIFY(calls == 1);
+}
+
+void testLazyListSelectionRangeAndOffers()
+{
+  Fixture f;
+  f.window(0, 3);
+  LOKA_VERIFY(f.list.update(f.list.at(1).id, RowProps(-1)) == EDIT_OK);
+  f.drain();
+  f.scroll(Frame(0, 4, 10, 5));
+  checkDemand(f, 0);
+  f.window(1, 1);
+  verifyPass(f, sourceHeight(f.list, 10, 1), f.list);
+  LOKA_VERIFY(f.canvas()->placement().extent.frame == Frame(0, 0, 10, 22));
+  f.scroll(Frame(0, 4, 12, 5));
+  LOKA_VERIFY(f.canvas()->placement().extent.frame == Frame(0, 0, 12, 24));
+  LOKA_VERIFY(f.config.definition(f.list).margin(USHRT_MAX).applyPropsToNode(f.node()));
+  f.drain();
+  f.window(0, 5);
+  const Frame misses[] = {
+      Frame(0, 24, 12, 5), Frame(12, 0, 12, 5), Frame(INT_MIN, 0, 12, 5), Frame(0, INT_MAX, 12, 5), Frame(0, 0, 12, 0)};
+  for (unsigned i = 0; i < sizeof(misses) / sizeof(misses[0]); ++i)
+  {
+    f.scroll(misses[i]);
+    checkDemand(f, USHRT_MAX);
+    f.window(0, 0);
+  }
+  calls = 0;
+  f.scroll(Frame(0, 0, SHRT_MAX + 1, 5));
+  LOKA_VERIFY(calls == 0 && f.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+
+  MutableState<Frame> offer(Frame(0, 4, 12, 5));
+  Props p(f.list, Nodes(), 16);
+  p.viewport = &offer;
+  lazy_view_detail::ListGeometry<RowProps> capture(p);
+  lazy_view_detail::EntryChanges changes;
+  const layout::LazyWindow range = {1, 1};
+  const LazyViewKey key(range, f.list.revision().get().structure);
+  capture.select(offer.get(), changes);
+  int base = -1;
+  LOKA_VERIFY(capture.seed(key, f.list.revision().get().content, base) && base == 3);
+  calls = 0;
+  offer.set(Frame(0, 4, 13, 5));
+  LOKA_VERIFY(!capture.seed(key, f.list.revision().get().content, base) && calls == 0);
+}
+
+void testLazyListExtentPreflightCostsZeroRows()
+{
+  Fixture f;
+  LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(SHRT_MAX)) == EDIT_OK);
+  calls = 0;
+  for (int i = 0; i < 3; ++i)
+  {
+    Frame extent;
+    LOKA_VERIFY(layout::CanvasPlatformLayoutHandler::contentExtent(*f.canvas(), extent) == CANVAS_LAYOUT_READY);
+    LOKA_VERIFY(extent.height == SHRT_MAX + 12 && f.canvas()->placement().extent.frame == extent);
+  }
+  LOKA_VERIFY(calls == 0);
+  f.drain();
+  f.window(0, 1);
+  const int before = residentCalls;
+  LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(SHRT_MAX)) == EDIT_OK);
+  Frame extent;
+  LOKA_VERIFY(layout::CanvasPlatformLayoutHandler::contentExtent(*f.canvas(), extent) == CANVAS_LAYOUT_READY);
+  LOKA_VERIFY(residentCalls == before);
+  verifyPass(f, 0, f.list);
+  verifyPass(f, 0, f.list);
+  LOKA_VERIFY(residentCalls == before + 1);
+}
+
+void testLazyListRecipeAndFixedGridControls()
+{
+  using namespace loka::core::testing;
+  struct IndexRow
+  {
+    Node *node;
+    unsigned short next;
+  };
+  failLokaAllocRaw("LazyView", "ItemIndex", 0);
+  {
+    Fixture fixed(12, false, true);
+    LOKA_VERIFY(lastMatchingAllocationBytes() == fixed.canvas()->childrenCount() * sizeof(IndexRow));
+  }
+  allowLokaAllocRaw();
+  failLokaAllocRaw("LazyView", "ItemIndex", 0);
+  {
+    Fixture variable;
+    const size_t k = variable.canvas()->childrenCount();
+    const size_t align = scene::detail::AlignOf<int>::value;
+    const size_t offset = (k * sizeof(IndexRow) + align - 1) / align * align;
+    LOKA_VERIFY(lokaAllocMatchingAttempts() == 1 && lastMatchingAllocationBytes() == offset + (k + 1) * sizeof(int));
+  }
+  allowLokaAllocRaw();
+  failLokaAllocRaw("LazySpans", "Prefix", 0);
+  {
+    Fixture f(12, false, true);
+    LOKA_VERIFY(calls == 0 && lokaAllocMatchingAttempts() == 0);
+    Definition variable = f.config.definition(f.list);
+    LOKA_VERIFY(!variable.isCompatibleWithNode(f.node()));
+    f.scroll(Frame(0, 6, 10, 5));
+    LOKA_VERIFY(calls == 0 && lokaAllocMatchingAttempts() == 0);
+  }
+  allowLokaAllocRaw();
+  Fixture f;
+  Definition variable = f.config.definition(f.list);
+  OwnedDef<NodeDefinitionBase> clone(variable.clone());
+  LOKA_VERIFY(clone.isSet() && clone->isCompatibleWithNode(f.node()));
+  LOKA_VERIFY(!f.config.definition(f.list, 3).isCompatibleWithNode(f.node()));
+  typedef reservation::SeatNodes<reservation::Nodes<RowNode, 2> > OtherNodes;
+  LOKA_VERIFY(!Definition(Props(f.list, OtherNodes(), 16)).isCompatibleWithNode(f.node()));
+  LOKA_VERIFY(!LazyColumn(f.list, Nodes(), 16).isCompatibleWithNode(f.node()));
+}
+
+namespace
+{
+  bool flushInsideVisit;
+  void editAndQuery()
+  {
+    Fixture &f = *during;
+    const int before = residentCalls;
+    LOKA_VERIFY(f.list.update(f.list.at(1).id, RowProps(5)) == EDIT_OK);
+    LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(4)) == EDIT_OK);
+    for (int i = 0; i < 3; ++i)
+    {
+      Frame extent;
+      LOKA_VERIFY(layout::CanvasPlatformLayoutHandler::contentExtent(*f.canvas(), extent) == CANVAS_LAYOUT_READY);
+      LOKA_VERIFY(extent.height == 18);
+    }
+    LOKA_VERIFY(residentCalls == before);
+    if (flushInsideVisit)
+    {
+      f.scene.flushInvalidation();
+      LOKA_VERIFY(residentCalls == before);
+    }
+  }
+  void quietReentry()
+  {
+    verifyPass(*independent, 0, independent->list);
+    LOKA_VERIFY(!independent->scene.hasPendingInvalidation());
+    LOKA_VERIFY(nested->run(*during->canvas()) == 15);
+    LOKA_VERIFY(nested->run(*during->canvas(), SHRT_MAX - 7) == SHRT_MAX - 7);
+    LOKA_VERIFY(during->canvas()->layoutStatus() == CANVAS_LAYOUT_SHORT_RANGE_REFUSED);
+  }
+  void reenter()
+  {
+    Fixture &f = *during;
+    LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(4)) == EDIT_OK);
+    setView(f, Frame(0, 8, 11, 6));
+    const int before = residentCalls;
+    LOKA_VERIFY(nested->run(*f.canvas()) == 15);
+    LOKA_VERIFY(residentCalls == before && nested->visited == nested->count);
+  }
+} // namespace
+namespace
+{
+  unsigned textCount;
+  Frame textOffers[6];
+  void editFromText(const LayoutState &state)
+  {
+    if (textCount < 6)
+      textOffers[textCount] = Frame(state.x, state.y, state.width, state.height);
+    if (++textCount != 1)
+      return;
+    Fixture &f = *during;
+    LOKA_VERIFY(f.scene.isRunInProgress());
+    LOKA_VERIFY(f.list.update(f.list.at(10).id, RowProps(4)) == EDIT_OK);
+    const int before = residentCalls;
+    Frame extent;
+    LOKA_VERIFY(layout::CanvasPlatformLayoutHandler::contentExtent(*f.canvas(), extent) == CANVAS_LAYOUT_READY);
+    LOKA_VERIFY(extent.height == 61 && !f.scene.flushInvalidation() && residentCalls == before);
+  }
+} // namespace
+void testLazyListExtentReadDuringResidentPass()
+{
+  for (int flush = 0; flush < 2; ++flush)
+  {
+    flushInsideVisit = flush != 0;
+    Fixture f;
+    f.scroll(Frame(0, 0, 10, 32));
+    during = &f;
+    Visits original(*f.canvas(), 0, 10);
+    original.afterFirst = editAndQuery;
+    LOKA_VERIFY(original.run(*f.canvas()) == 15 && original.visited == 5);
+    const int before = residentCalls;
+    verifyPass(f, 0, f.list);
+    LOKA_VERIFY(residentCalls == before + 5);
+    f.drain();
+    LOKA_VERIFY(!f.scene.hasPendingInvalidation());
+  }
+  includeText = true;
+  Fixture f(24, false, false, 10, 20);
+  f.scroll(Frame(0, 27, 10, 9));
+  f.window(9, 3);
+  during = &f;
+  textCount = 0;
+  f.platform.textVisit = editFromText;
+  f.node()->asBoundary()->markViewDirty(NODE_DIRTY_LAYOUT);
+  f.drain();
+  f.platform.textVisit = 0;
+  includeText = false;
+  LOKA_VERIFY(textCount >= 6);
+  LOKA_VERIFY(textOffers[1] == Frame(0, 30, 10, 3) && textOffers[2] == Frame(0, 33, 10, 3));
+  LOKA_VERIFY(textOffers[4] == Frame(0, 30, 10, 4) && textOffers[5] == Frame(0, 34, 10, 3));
+  LOKA_VERIFY(!f.scene.hasPendingInvalidation());
+}
+namespace
+{
+  void shrinkAndReenterShortRail()
+  {
+    Fixture &f = *during;
+    CanvasNode &canvas = *f.canvas();
+    LOKA_VERIFY(f.list.update(f.list.at(19).id, RowProps(1)) == EDIT_OK);
+    Frame extent;
+    LOKA_VERIFY(layout::CanvasPlatformLayoutHandler::contentExtent(canvas, extent) == CANVAS_LAYOUT_READY);
+    LOKA_VERIFY(extent.height == 28501);
+    LayoutState state;
+    CountVisits inner(canvas);
+    state.y = 4000;
+    const short refused = layout::CanvasPlatformLayoutHandler::layoutShort(canvas, state, inner);
+    LOKA_VERIFY(inner.visited == 0 && refused == 0 && state.y == 4000);
+    LOKA_VERIFY(canvas.layoutStatus() == CANVAS_LAYOUT_SHORT_RANGE_REFUSED);
+    state.y = SHRT_MAX - 30000;
+    const short width = layout::CanvasPlatformLayoutHandler::layoutShort(canvas, state, inner);
+    LOKA_VERIFY(inner.visited == 1 && width == 10 && state.y == SHRT_MAX);
+  }
+
+  void verifyShortPass(CanvasNode &canvas, short width, short bottom)
+  {
+    Visits visits(canvas, 0, width);
+    LayoutState state;
+    const short returned = layout::CanvasPlatformLayoutHandler::layoutShort(canvas, state, visits);
+    LOKA_VERIFY(returned == width && state.y == bottom && visits.visited == 5);
+    LOKA_VERIFY(canvas.layoutStatus() == CANVAS_LAYOUT_READY);
+  }
+
+  void resizeAndReenterShortRail()
+  {
+    setView(*during, Frame(0, 0, 7, 100));
+    verifyShortPass(*during->canvas(), 10, 50);
+  }
+
+  void projectBeforeAssignment()
+  {
+    beforeAssign = 0;
+    LOKA_VERIFY(static_cast<RowNode *>(during->canvas()->childrenHead())->props.height == 3);
+    verifyPass(*during, 0, during->list);
+  }
+
+  void projectInsideApplier()
+  {
+    afterAssign = 0;
+    LOKA_VERIFY(static_cast<RowNode *>(during->canvas()->childrenHead())->props.height == 4);
+    verifyPass(*during, 0, during->list);
+  }
+
+  void projectOuterInsideApplier()
+  {
+    afterAssign = 0;
+    LOKA_VERIFY(nested->run(*during->canvas()) == 16 && nested->visited == 5);
+  }
+  void applyDuringOuter()
+  {
+    afterAssign = projectOuterInsideApplier;
+    LOKA_VERIFY(during->list.update(during->list.at(1).id, RowProps(5)) == EDIT_OK);
+    LOKA_VERIFY(!afterAssign);
+  }
+
+  class FixedStatusVisits : public Visits
+  {
+  public:
+    explicit FixedStatusVisits(CanvasNode &canvas)
+        : Visits(canvas, 0, 10),
+          canvas_(canvas)
+    {
+    }
+    virtual int layoutChild(Node *child, const LayoutState &state)
+    {
+      LOKA_VERIFY(canvas_.layoutStatus() == CANVAS_LAYOUT_READY);
+      return Visits::layoutChild(child, state);
+    }
+
+  private:
+    CanvasNode &canvas_;
+  };
+
+  void checkFixedStatus(CanvasNode &canvas, int height)
+  {
+    FixedStatusVisits traversal(canvas);
+    LOKA_VERIFY(traversal.run(canvas, SHRT_MAX) == SHRT_MAX);
+    LOKA_VERIFY(canvas.layoutStatus() == CANVAS_LAYOUT_SHORT_RANGE_REFUSED);
+    LOKA_VERIFY(traversal.run(canvas) == height && traversal.visited == traversal.count);
+    LOKA_VERIFY(canvas.layoutStatus() == CANVAS_LAYOUT_READY);
+  }
+} // namespace
+
+void testLazyListShortRailNestedBottom()
+{
+  Fixture f(24, false, false, 10, 20, false, false, 1500);
+  during = &f;
+  f.window(0, 1);
+  Visits outer(*f.canvas(), 0, 10);
+  outer.afterFirst = shrinkAndReenterShortRail;
+  LOKA_VERIFY(outer.run(*f.canvas()) == 30000 && outer.visited == 1);
+
+  Fixture sized(12, false, false, 10, 5, false, false, -1);
+  during = &sized;
+  sized.scroll(Frame(0, 0, 10, 100));
+  Visits wide(*sized.canvas(), 0, 10);
+  wide.afterFirst = resizeAndReenterShortRail;
+  LOKA_VERIFY(wide.run(*sized.canvas()) == 50 && wide.visited == 5);
+  verifyShortPass(*sized.canvas(), 7, 35);
+}
+
+void testLazyListCustomApplierProjectsInstalledHeight()
+{
+  Fixture f;
+  during = &f;
+  f.scroll(Frame(0, 0, 10, 32));
+  verifyPass(f, 0, f.list);
+  beforeAssign = projectBeforeAssignment;
+  afterAssign = projectInsideApplier;
+  LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(4)) == EDIT_OK);
+  LOKA_VERIFY(!beforeAssign && !afterAssign);
+  const int afterApply = residentCalls;
+  verifyPass(f, 0, f.list);
+  LOKA_VERIFY(residentCalls == afterApply + 5);
+
+  Visits outer(*f.canvas(), 0, 10), inner(*f.canvas(), 0, 10);
+  nested = &inner;
+  outer.afterFirst = applyDuringOuter;
+  LOKA_VERIFY(outer.run(*f.canvas()) == 16 && outer.visited == 5);
+  verifyPass(f, 0, f.list);
+#ifdef NDEBUG
+  const ObservedOwner &owner = *static_cast<ObservedOwner *>(f.node());
+  const unsigned wake = owner.layoutOnlyRequests;
+  refuseNextApply = true;
+  LOKA_VERIFY(f.list.update(f.list.at(2).id, RowProps(-2)) == EDIT_OK);
+  LOKA_VERIFY(!refuseNextApply && owner.layoutOnlyRequests == wake);
+  const int before = residentCalls;
+  verifyPass(f, 0, f.list);
+  verifyPass(f, 0, f.list);
+  LOKA_VERIFY(residentCalls == before + 5);
+#else
+  std::fprintf(stderr, "[skip] custom Props refusal asserts in Debug\n");
+#endif
+}
+
+void testLazyFixedCanvasStatusDuringChild()
+{
+  Fixture f(12, false, true);
+  checkFixedStatus(*f.canvas(), 15);
+
+  MutableState<Frame> view(Frame(0, 0, 10, 6));
+  CanvasNode standalone(CanvasProps(10, 3, &view));
+  standalone.addChild(new RowNode(RowProps()));
+  standalone.addChild(new RowNode(RowProps()));
+  checkFixedStatus(standalone, 6);
+}
+
+void testLazyListNestedLayoutBorrowsOuterFrames()
+{
+  Fixture f;
+  f.scroll(Frame(0, 8, 10, 6));
+  f.window(2, 3);
+  during = &f;
+  Visits original(*f.canvas(), 6, 10), inner(*f.canvas(), 6, 10);
+  nested = &inner;
+  Fixture other;
+  independent = &other;
+  original.afterFirst = quietReentry;
+  LOKA_VERIFY(!f.scene.hasPendingInvalidation());
+  LOKA_VERIFY(original.run(*f.canvas()) == 15 && f.scene.hasPendingInvalidation());
+  LOKA_VERIFY(f.canvas()->layoutStatus() == CANVAS_LAYOUT_READY);
+  f.drain();
+  original.afterFirst = reenter;
+  LOKA_VERIFY(original.run(*f.canvas()) == 15 && original.visited == 3);
+  Visits early(*f.canvas(), 7, 11);
+  LOKA_VERIFY(early.run(*f.canvas(), SHRT_MAX - 8) == SHRT_MAX - 8);
+  LOKA_VERIFY(early.visited == 1 && f.canvas()->layoutStatus() == CANVAS_LAYOUT_SHORT_RANGE_REFUSED);
+  verifyPass(f, 7, f.list);
+  f.drain();
+  LOKA_VERIFY(!f.scene.hasPendingInvalidation());
+}
+namespace
+{
+  void moveBaseWhileInstalling()
+  {
+    onAttach = 0;
+    LOKA_VERIFY(during->list.update(during->list.at(0).id, RowProps(4)) == EDIT_OK);
+  }
+} // namespace
+void testLazyListBaseMovesWithoutLocalMeasurement()
+{
+  Fixture f;
+  f.scroll(Frame(0, 8, 10, 6));
+  const ObservedOwner &owner = *static_cast<ObservedOwner *>(f.node());
+  const int before = residentCalls, bound = binds;
+  const unsigned wake = owner.layoutOnlyRequests;
+  LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(4)) == EDIT_OK);
+  verifyPass(f, 7, f.list);
+  LOKA_VERIFY(residentCalls == before && binds == bound && owner.layoutOnlyRequests == wake + 1);
+  // Keep the total fixed while the prefix above the window grows.
+  const ListOp<RowProps> edits[] = {ListOp<RowProps>(UPDATE, f.list.at(0).id, 0, RowProps(5)),
+                                    ListOp<RowProps>(UPDATE, f.list.at(4).id, 0, RowProps(2))};
+  ArrayListOpCursor<RowProps> batch(edits, 2);
+  LOKA_VERIFY(f.list.apply(batch) == EDIT_OK);
+  verifyPass(f, 8, f.list);
+  setView(f, Frame(0, 0, 10, 3));
+  loka::testing::failLazyItemValueClone(1);
+  f.scene.flushInvalidation();
+  f.window(2, 3);
+  const int clean = residentCalls;
+  LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(6)) == EDIT_OK);
+  verifyPass(f, 9, f.list);
+  LOKA_VERIFY(residentCalls == clean);
+  f.drain();
+
+  Fixture installing;
+  during = &installing;
+  onAttach = moveBaseWhileInstalling;
+  installing.scroll(Frame(0, 8, 10, 6));
+  LOKA_VERIFY(!onAttach);
+  verifyPass(installing, 7, installing.list);
+}
+namespace
+{
+  void shrinkDuringAttach()
+  {
+    onAttach = 0;
+    List &source = during->list;
+    while (source.size() > 12)
+      LOKA_VERIFY(source.remove(source.at(source.size() - 1).id) == EDIT_OK);
+    loka::testing::failLazyItemValueClone(1);
+  }
+} // namespace
+void testLazyListBaseSeedSurvivesFirstRefusal()
+{
+  Fixture f(24, false, false, 10, 20, false, false, 20);
+  during = &f;
+  onAttach = shrinkDuringAttach;
+  setView(f, Frame(0, 180, 10, 200));
+  f.scene.flushInvalidation();
+  LOKA_VERIFY(!onAttach && f.list.size() == 12);
+  f.window(9, 10);
+  LOKA_VERIFY(f.canvas()->placement().extent.frame.height == 240);
+  verifyPass(f, 180, f.list);
+  f.drain();
+  f.window(9, 3);
+
+  // A new structure can leave the old first index in bounds but move its prefix.
+  LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(21)) == EDIT_OK);
+  f.scroll(Frame(0, 181, 10, 40));
+  f.window(9, 2);
+  CanvasNode *installed = f.canvas();
+  LOKA_VERIFY(f.list.remove(f.list.at(0).id) == EDIT_OK);
+  loka::testing::failLazyItemValueClone(1);
+  f.scene.flushInvalidation();
+  LOKA_VERIFY(f.canvas() == installed);
+  verifyPass(f, 181, f.list);
+  f.drain();
+#ifdef NDEBUG
+  Fixture over(24, false, false, 10, 20);
+  over.scroll(Frame(0, 8, 10, 6));
+  installed = over.canvas();
+  over.scroll(Frame(0, 0, 10, 100));
+  LOKA_VERIFY(over.canvas() == installed);
+  verifyPass(over, 6, over.list);
+#endif
+}
+namespace
+{
+  void checkDuringReplay()
+  {
+    onBind = 0;
+    verifyPass(*during, 6, during->other);
+  }
+  void resizeOnAttach()
+  {
+    onAttach = 0;
+    setView(*during, Frame(0, 8, 12, 6));
+  }
+  void editOnReplacement()
+  {
+    onDetach = onConstruct = 0;
+    LOKA_VERIFY(model->source->update(model->source->at(3).id, RowProps(3)) == EDIT_OK);
+  }
+} // namespace
+namespace
+{
+  void cancelSourceReplay()
+  {
+    onBind = 0;
+    Fixture &f = *during;
+    LOKA_VERIFY(f.config.definition(f.list).applyPropsToNode(f.node()));
+    LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(4)) == EDIT_OK);
+    verifyPass(f, 6, f.list);
+  }
+} // namespace
+void testLazyListAdoptsSourceAfterReplay()
+{
+  Fixture f(12, false, false, 10, 5, true);
+  f.scroll(Frame(0, 8, 10, 6));
+  during = &f;
+  onBind = checkDuringReplay;
+  f.rebind(f.other);
+  LOKA_VERIFY(!onBind);
+  verifyPass(f, 7, f.other);
+  LOKA_VERIFY(f.other.update(f.other.at(0).id, RowProps(5)) == EDIT_OK);
+  verifyPass(f, 8, f.other);
+
+  Fixture canceled(12, false, false, 10, 5, true);
+  canceled.scroll(Frame(0, 8, 10, 6));
+  during = &canceled;
+  onBind = cancelSourceReplay;
+  LOKA_VERIFY(canceled.config.definition(canceled.other).applyPropsToNode(canceled.node()));
+  LOKA_VERIFY(!onBind);
+  verifyPass(canceled, 6, canceled.list);
+  canceled.drain();
+  verifyPass(canceled, 7, canceled.list);
+#ifdef NDEBUG
+  Fixture skipped(12, false, false, 10, 5, true);
+  LOKA_VERIFY(skipped.list.update(skipped.list.at(4).id, RowProps(5)) == EDIT_OK);
+  LOKA_VERIFY(skipped.other.update(skipped.other.at(4).id, RowProps(-3)) == EDIT_OK);
+  skipped.scroll(Frame(0, 8, 10, 6));
+  skipped.rebind(skipped.other);
+  Node *tail = skipped.canvas()->childrenHead()->nextInComposition->nextInComposition;
+  LOKA_VERIFY(static_cast<RowNode *>(tail)->props.height == 5);
+  verifyPass(skipped, 7, skipped.other);
+#endif
+}
+void testLazyListResizeDuringInstallAndReattach()
+{
+  Fixture f(12, false, false, 10, 5, false, true);
+  during = &f;
+  onAttach = resizeOnAttach;
+  f.scroll(Frame(0, 8, 10, 6));
+  LOKA_VERIFY(!onAttach && f.view.get().width == 12);
+  verifyPass(f, 6, f.list);
+  const int before = binds;
+  f.scroll(Frame(0, 8, 13, 6));
+  LOKA_VERIFY(binds == before);
+  verifyPass(f, 6, f.list);
+  Root *root = static_cast<Root *>(SceneTestAccess::rootBoundary(f.scene));
+  for (int i = 0; i < 2; ++i)
+  {
+    CanvasNode *old = f.canvas();
+    root->shown.set(false);
+    f.drain();
+    const int parked = residentCalls;
+    if (i)
+    {
+      setView(f, Frame(0, 8, 14, 6));
+      LOKA_VERIFY(f.list.update(f.list.at(4).id, RowProps(4)) == EDIT_OK);
+    }
+    root->shown.set(true);
+    f.drain();
+    LOKA_VERIFY(f.canvas() == old && residentCalls > parked);
+    verifyPass(f, 6, f.list);
+  }
+}
+void testLazyListComposeTailOwnsItsWake()
+{
+  Fixture control;
+  const unsigned coldWakes = static_cast<ObservedOwner *>(control.node())->layoutOnlyRequests;
+  onConstruct = editOnReplacement;
+  Fixture cold;
+  LOKA_VERIFY(!onConstruct && static_cast<ObservedOwner *>(cold.node())->layoutOnlyRequests == coldWakes + 1);
+  verifyPass(cold, 0, cold.list);
+  for (int detach = 0; detach != 2; ++detach)
+  {
+    Fixture f;
+    const ObservedOwner &owner = *static_cast<ObservedOwner *>(f.node());
+    const unsigned before = owner.layoutOnlyRequests;
+    if (detach)
+      onDetach = editOnReplacement;
+    else
+      onConstruct = editOnReplacement;
+    f.scroll(Frame(0, 8, 10, 6));
+    LOKA_VERIFY(!onConstruct && !onDetach && owner.layoutOnlyRequests == before + 1);
+    verifyPass(f, 6, f.list);
+    f.drain();
+    LOKA_VERIFY(owner.layoutOnlyRequests == before + 1 && !f.scene.hasPendingInvalidation());
+  }
+}
+void testLazyListCaptureAndCancelReplay()
+{
+  Fixture f;
+  f.scroll(Frame(0, 8, 10, 6));
+  CanvasNode *old = f.canvas();
+  setView(f, Frame(0, 0, 10, 3));
+  LOKA_VERIFY(f.list.update(f.list.at(2).id, RowProps(4)) == EDIT_OK);
+  LOKA_VERIFY(f.list.update(f.list.at(3).id, RowProps(4)) == EDIT_OK);
+  const int before = binds;
+  setView(f, Frame(0, 8, 10, 7));
+  LOKA_VERIFY(f.canvas() == old && binds == before + 3);
+  verifyPass(f, 6, f.list);
+}
+void testLazyListInvalidResidentPreservesReadyBottom()
+{
+#ifdef NDEBUG
+  Fixture f;
+  LOKA_VERIFY(f.list.update(f.list.at(2).id, RowProps(-2)) == EDIT_OK);
+  const ObservedOwner &owner = *static_cast<ObservedOwner *>(f.node());
+  const unsigned wake = owner.layoutOnlyRequests;
+  LOKA_VERIFY(f.list.update(f.list.at(2).id, RowProps(-3)) == EDIT_OK);
+  LOKA_VERIFY(owner.layoutOnlyRequests == wake);
+  setView(f, Frame(0, 2, 11, 5));
+  LOKA_VERIFY(f.canvas()->placement().extent.status == layout::LAZY_EXTENT_READY);
+  CountVisits invalid(*f.canvas());
+  const int before = residentCalls;
+  LOKA_VERIFY(invalid.run(*f.canvas(), 2) == 17 && invalid.visited == 0);
+  LOKA_VERIFY(f.canvas()->layoutStatus() == CANVAS_LAYOUT_INVALID_INPUT);
+  LOKA_VERIFY(invalid.run(*f.canvas(), 2) == 17 && residentCalls == before + 3);
+  LOKA_VERIFY(f.list.update(f.list.at(2).id, RowProps(6)) == EDIT_OK);
+  verifyPass(f, 0, f.list);
+#else
+  std::fprintf(stderr, "[skip] incompatible retained Props assert in Debug\n");
+#endif
+}
+namespace
+{
+  int skipBindings;
+  unsigned short nestedIndex;
+  void editOwedRow()
+  {
+    if (skipBindings-- > 0)
+      return;
+    onBind = 0;
+    Fixture &f = *during;
+    LOKA_VERIFY(f.other.update(f.other.at(nestedIndex).id, RowProps(4)) == EDIT_OK);
+    setView(f, Frame(0, 8, 11, 7));
+    verifyPass(f, 6, f.other);
+  }
+} // namespace
+void testLazyListSavedTailMeasuresActualResidents()
+{
+  const unsigned short targets[] = {2, 2, 4, 4, 0};
+  const int triggers[] = {0, 2, 2, 0, 0};
+  for (unsigned i = 0; i < sizeof(targets) / sizeof(targets[0]); ++i)
+  {
+    Fixture f(12, false, false, 10, 5, true);
+    f.scroll(Frame(0, 8, 10, 7));
+    CanvasNode *installed = f.canvas();
+    during = &f;
+    skipBindings = triggers[i];
+    nestedIndex = targets[i];
+    onBind = editOwedRow;
+    LOKA_VERIFY(f.config.definition(f.other).applyPropsToNode(f.node()));
+    LOKA_VERIFY(!onBind && f.canvas() == installed);
+    verifyPass(f, i < 3 ? 6 : 7, f.other);
+    f.drain();
+    LOKA_VERIFY(f.canvas() == installed);
+    verifyPass(f, 7, f.other);
+    LOKA_VERIFY(!f.scene.hasPendingInvalidation());
+  }
+}

@@ -3,6 +3,8 @@
 
 #include "app/nodes/nestable/RowColumn.hpp"
 #include "core/Frame.hpp"
+#include "app/layout/LazySlice.hpp"
+#include "app/scene/Scene.hpp"
 #include "app/layout/LazyLayout.hpp"
 
 namespace loka
@@ -14,6 +16,10 @@ namespace loka
     {
     };
     class CanvasNode;
+    namespace layout
+    {
+      class CanvasPlatformLayoutHandler;
+    }
 
     /** Fixed cells in declaration order. Only viewport is live and borrowed;
         its owner must outlive this node. COLUMN wraps columns, ROW wraps rows. */
@@ -75,13 +81,94 @@ namespace loka
       enum Traversal
       {
         CLIP_CELLS,
-        PLACE_RESIDENTS
+        PLACE_RESIDENTS,
+        PLACE_VARIABLE_RESIDENTS
       };
       layout::LazyLayout policy;
       loka::core::Frame viewport;
       layout::LazyExtent extent;
       unsigned firstIndex;
       Traversal traversal;
+    };
+
+    /** Synchronous loan of one generation's completed ends and placement scalars.
+        Only the outer guard closes the slot and discharges nested layout work. */
+    class ResidentPass
+    {
+      friend class layout::CanvasPlatformLayoutHandler;
+      ResidentPass()
+          : slice_(0),
+            base_(0),
+            width_(0),
+            height_(0),
+            status_(CANVAS_LAYOUT_INVALID_INPUT),
+            slot_(0),
+            scene_(0),
+            owed_(false)
+      {
+      }
+      ~ResidentPass()
+      {
+        if (this->slot_)
+        {
+          *this->slot_ = 0;
+          if (this->owed_ && this->scene_)
+            this->scene_->requestLayoutAfterRun();
+        }
+      }
+      CanvasLayoutStatus status() const
+      {
+        return this->status_;
+      }
+      int extentWidth() const
+      {
+        return this->width_;
+      }
+      int extentHeight() const
+      {
+        return this->height_;
+      }
+      bool frame(unsigned local, core::Frame &out) const
+      {
+        return this->slice_ && this->slice_->frame(local, this->base_, this->width_, out);
+      }
+
+    public:
+      const ResidentPass &borrow()
+      {
+        this->owed_ = true;
+        return *this;
+      }
+      void open(ResidentPass *&slot,
+                scene::Scene *scene,
+                const layout::LazySlice &slice,
+                int base,
+                const CanvasPlacement &placement,
+                unsigned count)
+      {
+        this->slice_ = &slice;
+        this->base_ = base;
+        this->width_ = placement.viewport.width;
+        this->height_ = placement.extent.frame.height;
+        int terminal = 0;
+        if (slice.offset(count, terminal))
+          this->status_ = base > INT_MAX - terminal ? CANVAS_LAYOUT_INT_RANGE_REFUSED : CANVAS_LAYOUT_READY;
+        this->scene_ = scene;
+        this->slot_ = &slot;
+        slot = this;
+      }
+
+    private:
+      ResidentPass(const ResidentPass &);
+      ResidentPass &operator=(const ResidentPass &);
+      static void *operator new(size_t);
+      static void *operator new[](size_t);
+      const layout::LazySlice *slice_;
+      int base_, width_, height_;
+      CanvasLayoutStatus status_;
+      ResidentPass **slot_;
+      scene::Scene *scene_;
+      bool owed_;
     };
 
     class CanvasNode : public scene::NestableNode
@@ -123,11 +210,20 @@ namespace loka
           result.extent.status = layout::LAZY_EXTENT_INVALID_INPUT;
         return result;
       }
+
+    private:
+      friend class layout::CanvasPlatformLayoutHandler;
+      virtual const ResidentPass &prepareResidents(const CanvasPlacement &, ResidentPass &pass)
+      {
+        return pass;
+      }
+
+    public:
       CanvasLayoutStatus layoutStatus() const
       {
         return this->layoutStatus_;
       }
-      /** Projection records a completed attempt, replacing any previous refusal. */
+      /** Fixed layout publishes admission before traversal. Variable layout publishes its final outcome. */
       void recordLayoutStatus(CanvasLayoutStatus status)
       {
         this->layoutStatus_ = status;

@@ -1218,3 +1218,27 @@ loka_compile_pin(image-view-image-double-attr
 loka_compile_pin(image-view-double-file
   REFUSES pins/refuses_image_view_double_file.cpp
   ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(lazylist-missing
+  REFUSES pins/refuses_lazylist_missing.cpp
+  ACCEPTS pins/accepts_lazylist_missing_fixed.cpp)
+
+loka_compile_pin(lazylist-signature
+  REFUSES pins/refuses_lazylist_signature.cpp
+  ACCEPTS pins/accepts_lazylist_signature_fixed.cpp)
+
+loka_compile_pin(lazylist-wrap
+  REFUSES pins/refuses_lazylist_wrap.cpp
+  ACCEPTS pins/accepts_lazylist_wrap.cpp)
+
+loka_compile_pin(lazylist-cells
+  REFUSES pins/refuses_lazylist_cells.cpp
+  ACCEPTS pins/accepts_lazylist_cells.cpp)
+
+loka_compile_pin(lazylist-component
+  REFUSES pins/refuses_lazylist_component.cpp
+  ACCEPTS pins/accepts_lazylist_wrap.cpp)
+
+loka_compile_pin(lazylist-handler-owned-pass
+  REFUSES pins/refuses_lazylist_saved_pass.cpp
+  ACCEPTS pins/accepts_lazylist_missing_fixed.cpp)

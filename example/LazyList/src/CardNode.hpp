@@ -6,6 +6,9 @@
 #include "app/nodes/Text.hpp"
 #include "app/nodes/controls/Button.hpp"
 #include "core/String.hpp"
+#ifdef LAZYLIST_VARIABLE_ROWS
+#include "app/nodes/nestable/LazyList.hpp"
+#endif
 
 namespace lazylist
 {
@@ -34,6 +37,12 @@ namespace lazylist
         return this->renameCount < other.renameCount;
       return this->label.compare(other.label) < 0;
     }
+#ifdef LAZYLIST_VARIABLE_ROWS
+    int lazyHeight(const loka::app::LazyItemOffer &) const
+    {
+      return 32 + 8 * ((this->number % 3 + this->renameCount % 3) % 3);
+    }
+#endif
     bool operator!=(const CardProps &other) const
     {
       return this->number != other.number || this->renameCount != other.renameCount || !this->label.equals(other.label);

@@ -14,6 +14,7 @@ namespace loka
     {
       /** Pointer-free placement policy snapshot, copied by value with props.
           itemCount bounds selection; extent(count) is pure and never changes it.
+          Variable lists use their owner table and generation slice separately.
           FixedGrid selects whole main-axis rows with half-open viewport edges.
           Canvas retains its separate conservative far-edge traversal. Extent and
           placement accept size_t to preserve Canvas counts on wider hosts. */

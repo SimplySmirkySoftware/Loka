@@ -507,3 +507,40 @@ header are removed; `LazyColumn` and `LazyRow` are fixed-grid helpers for
 `LazyView`. See [LazyView.hpp](../common/app/nodes/nestable/LazyView.hpp),
 [LazyLayout.hpp](../common/app/layout/LazyLayout.hpp), and the LazyView/LazyLayout
 contract tests for exact surfaces and evidence.
+
+### Vertical variable-height lists
+
+`LazyList` shares LazyView's key, reservation, bounded value capture and
+saved-tail delivery. Each owner maintains one prefix table of capacity+1 ints.
+Cold mount, width/source changes and missed publications cost up to N height
+queries. Immediate UPDATE and INSERT sample one source row and repair the
+suffix. REMOVE samples none. Scrolling a completed table needs two binary
+searches and no height queries.
+
+Each generation allocates K index rows and K+1 aligned integer ends in one
+block (zero bytes for an empty window). Replacement can hold both blocks
+until retirement. Capture seeds the absolute origin from the same checked
+table as the captured values. Each completed matching-source/structure table
+rechecks the installed base, including pending replacement. Source rebinding
+retains the old base until full replay settles. Delivery marks local ends stale
+before calling the item's Props applier. Without an active loan, each admitted
+preparation during delivery measures the currently installed Props and leaves
+the ends stale. Such a layout sees the old height before assignment and the
+new height afterward. The first independent layout after delivery measures
+again. A refusal earns no item wake. The owning entry combines accepted work,
+width, extent/status and base changes into one layout request.
+The compose tail services carried debt and checks the installed base after
+replacement.
+
+Canvas preflight reads the current owner extent in O(1). Only an admitted
+nonempty pass prepares local ends. A new width, attempted Props application or
+reattach costs up to K measurements of actual resident Props. Equal clean
+offers reuse the completed result, including local refusal. During traversal the generation
+lends its ends and snapshots its base, width and extent. Nested admission of
+the same Canvas borrows the outer pass by reference and queues one later layout
+on release, including when delivery is in progress. After current-extent
+admission, the rail checks the borrowed bottom before visiting a child. A
+successful variable traversal reports width and bottom from that same loan.
+No child can alter its siblings' offers within that pass. Local invalid height
+skips every child while retaining the current source's full bottom. ScrollView
+owns translation and range. Native timing and runtime evidence are rig-specific.

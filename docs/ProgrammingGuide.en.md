@@ -1212,6 +1212,38 @@ and writing the fact state yourself makes the app a second writer of a rail
 result channel (a recorded debt in SimpleViewer, not a pattern). The rails'
 ranges, bars and commit rules are in [ScrollViewDesign.md](ScrollViewDesign.md).
 
+### Vertical rows of different heights
+
+Include `app/nodes/nestable/LazyList.hpp`. Give the component Props an exact
+`int lazyHeight(const loka::app::LazyItemOffer &offer) const` member. Compute a
+height in 1..SHRT_MAX from the offered width and the fields copied and compared
+by the Props. The measurement runs synchronously and must be deterministic and
+side-effect free. It can run for an item that has never had a component.
+
+```cpp
+c.declare(ScrollView(this->viewport_)
+          << LazyList(cards, reservation::SeatNodes<CardNodes>(), maximum)
+                 .margin(1).viewport(*this->viewport_.state()));
+```
+
+The seat recipe covers one complete component. Size its positive maximum for the
+largest window you intend to display. For viewport height H ≥ 1, minimum row
+height h, margin m and N items, the window contains at most
+`min(N, 1 + ceil((H - 1) / h) + 2*m)` items. A five-pixel viewport can intersect
+three three-pixel rows. Margin defaults to one row per side and applies only to
+a nonempty intersection. A demand beyond the maximum asserts in
+assertion-enabled builds. In Release the seat refuses that demand and preserves
+any installed generation. Reserved list capacity has a separate admission
+limit.
+
+Scroll position stays in content coordinates. There is no scroll anchoring:
+growing an earlier row shifts the rows below it. The native range follows the
+current source extent. During refused replacement the installed generation can
+still show its old components and base. Refused retained Props assert in
+assertion-enabled builds. In Release the component keeps its old Props and
+height. If it cannot supply a valid height at the new width, layout skips that
+generation's children and preserves the full bottom.
+
 ### `LazyView()` / `LazyColumn()` / `LazyRow()`
 
 A typed per-item node recipe and positive maximum window are required, including
