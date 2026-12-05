@@ -3,7 +3,6 @@
 #include "app/MenuComposition.hpp"
 #include "app/PlatformContext.hpp"
 #include "app/core/AppComposition.hpp"
-#include "app/doc/PicturePack.hpp"
 #include "core/util/StateTrackerGuard.hpp"
 #include "app/scene/Scene.hpp"
 #include <algorithm>
@@ -75,16 +74,14 @@ void App::run()
   {
     AppComposition composition(config_->getPlatformContext());
     config_->compose(composition);
-    this->picturePack_ = composition.takePicturePack();
-    if (this->picturePack_)
-      this->picturePack_->open(composition.context());
     // Bootstrap owns the only composition; clone refusal leaves no default.
     loka::app::MenuBarDefinition bar;
     loka::app::MenuComposition menuComposition(&bar);
     config_->composeDefaultMenu(menuComposition);
     menuComposition.finish();
     this->defaultMenuBar_.reset(bar.empty() ? 0 : bar.clone());
-    group_ = new AppComponentGroup(composition.build(this->picturePack_));
+    group_ = new AppComponentGroup(composition.build());
+    this->picturePack_ = composition.picturePack();
     this->windowSeat_ = composition.takeWindowSeat();
     this->urlReceiveSeat_ = composition.takeURLReceiveSeat();
     this->urlOpener_ = composition.takeURLOpener();

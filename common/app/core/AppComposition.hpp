@@ -2,7 +2,6 @@
 #define LOKA_APP_COMPOSITION_HPP
 
 #include <vector>
-#include "app/doc/Pictures.hpp"
 #include "app/url/OpenURLs.hpp"
 #include "app/url/URLReceiveSeat.hpp"
 #include <cassert>
@@ -10,6 +9,17 @@
 #include "app/core/WindowDefinition.hpp"
 #include "app/core/WindowSeat.hpp"
 #include "dsl/composition/CompositionList.hpp"
+
+namespace loka
+{
+  namespace app
+  {
+    namespace doc
+    {
+      class Pictures;
+    }
+  } // namespace app
+} // namespace loka
 
 class AppComposition
 {
@@ -39,9 +49,12 @@ public:
   loka::app::URLReceiveSeatBase *takeURLReceiveSeat();
 
   AppComposition &operator<<(const loka::app::doc::Pictures &pictures);
-  loka::app::doc::PicturePack *takePicturePack();
+  loka::app::doc::PicturePack *picturePack() const
+  {
+    return this->picturePack_;
+  }
 
-  std::vector<AppComponent *> build(loka::app::doc::PicturePack *picturePack = 0);
+  std::vector<AppComponent *> build();
 
   PlatformContext *context() const
   {
@@ -57,8 +70,9 @@ private:
   loka::app::WindowSeat *windowSeat_;
   loka::app::URLReceiveSeatBase *urlReceiveSeat_;
   loka::app::URLOpenerBase *urlOpener_;
-  // operator<< registers the temporary borrow for App::run to take.
+  // build delivers the config borrow to static windows; App keeps it for roster windows.
   loka::app::doc::PicturePack *picturePack_;
+  void (*openPicturePack_)(loka::app::doc::PicturePack &, PlatformContext *);
   AppComposition(const AppComposition &);
   AppComposition &operator=(const AppComposition &);
 };

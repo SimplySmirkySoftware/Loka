@@ -203,7 +203,7 @@ private:
   loka::app::URLReceiveSeatBase *urlReceiveSeat_;
   /** Config-owned borrow; remains valid through App retirement and destruction. */
   loka::app::URLOpenerBase *urlOpener_;
-  // App::run takes the config borrow for the static and roster window factories.
+  // App::run keeps the config borrow after build for roster windows.
   loka::app::doc::PicturePack *picturePack_;
   /** One shared walk over this App's rows per completion with work due. */
   bool anySceneBusy() const;

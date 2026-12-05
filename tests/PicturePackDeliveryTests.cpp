@@ -1,10 +1,19 @@
 #include "PicturePackTests.hpp"
 #include "app/core/AppComposition.hpp"
+#include "app/doc/Pictures.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
 #include "platform/null/NullApp.hpp"
 #include "support/PicturePackFixture.hpp"
 #include "support/WindowAdmissionTestApp.hpp"
-#if defined(__linux__) && !defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__)
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define LOKA_PICTURE_PACK_PIN_ASAN 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__)
+#define LOKA_PICTURE_PACK_PIN_ASAN 1
+#endif
+#if defined(__linux__) && !defined(NDEBUG) && !defined(LOKA_PICTURE_PACK_PIN_ASAN)
 #include <csignal>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -140,6 +149,22 @@ namespace
   }
 } // namespace
 
+void testPicturePackDirectBuild()
+{
+  Fixture file("picture-pack-direct-build.lrp");
+  Decoder context(file.path);
+  PicturePack pack(file.catalog, "pictures.lrp");
+  Observation seen;
+  AppComposition composition(&context);
+  composition << Pictures(pack) << WindowDef(observedWindow(seen));
+  AppComponentGroup windows(composition.build());
+  LOKA_VERIFY(windows.getComponents().size() == 1);
+  LOKA_VERIFY(seen.attaches == 1);
+  LOKA_VERIFY(seen.pack == &pack);
+  LOKA_VERIFY(seen.open);
+  LOKA_VERIFY(context.opens == 1);
+}
+
 void testPicturePackWindowDelivery()
 {
   Fixture file("picture-pack-delivery.lrp");
@@ -192,7 +217,7 @@ void testPicturePackWindowRegistration()
   composition << Pictures(first);
 #ifdef NDEBUG
   composition << Pictures(second);
-#elif defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
+#elif defined(__linux__) && !defined(LOKA_PICTURE_PACK_PIN_ASAN)
   const pid_t child = fork();
   LOKA_VERIFY(child >= 0);
   if (child == 0)
@@ -206,6 +231,5 @@ void testPicturePackWindowRegistration()
 #else
   std::puts("[skip] duplicate registration death pin requires Linux debug without ASan");
 #endif
-  LOKA_VERIFY(composition.takePicturePack() == &first);
-  LOKA_VERIFY(!composition.takePicturePack());
+  LOKA_VERIFY(composition.picturePack() == &first);
 }
