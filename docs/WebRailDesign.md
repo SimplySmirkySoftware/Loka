@@ -1384,6 +1384,38 @@ padding and border; paint uses the existing skin's button entry, with left-align
 text. No popup skin vocabulary is added. Browser behavior when items change while
 the native dropdown is open is unspecified.
 
+## Packaged application files
+
+A Web app embeds files from its source directory's `assets/`. Each preview
+embeds the same files and its own example's `previews/assets/`. Within each
+module, both roots map to `/app/`. One file name or one folder and a file name
+is openable. An application-relative handle carries its requested kind and
+resolved path even when the file is missing. The ordinary byte reader observes
+the miss. Located files and writable sidecars remain unavailable. Document
+saves refuse packaged destinations before opening a stream.
+
+Asset file and folder names may contain ASCII letters, digits, space, period,
+underscore, hyphen and `@`. Use regular files and directories. A preview's
+two trees may share a directory. Each file needs its own destination and a
+file cannot also be a directory. Configure reports the offending path.
+
+Emscripten 7's `tools/file_packager.py` splits a source/destination mapping
+at a single `@` and decodes `@@` as a literal on both sides. Its assembler
+emitter derives labels from the destination, retaining alphanumerics and
+mapping punctuation and separators to underscores. It emits a second label
+with the suffix `_name`. Loka requires both labels to be unique across the
+module (including `file` alongside `file_name`). This rule is independent of
+the SDK's order-dependent numbering of colliding data labels. The ASCII
+alphabet also avoids Unicode assembler identifiers, unescaped quotes in
+assembler strings and CMake list delimiters.
+
+Each build checks inventory membership, including roots initially absent.
+Directory changes also trigger configuration so replacing a file with a same-name
+symlink is caught before relinking. At configure time each target records its mappings in a response file and
+its input files as link dependencies. Empty inventories add no packaging
+option. At startup each module visits its own embedded files and creates the
+MEMFS entries. With memory growth enabled, MEMFS copies the embedded bytes.
+
 ## ImageView
 
 An ImageView reads its current image State during projected layout and render.
@@ -1410,7 +1442,7 @@ screen descriptor, or 8-bit JPEG SOF0/SOF2 with one or three components.
 Both dimensions must be in 1–32767 and their product at most 16,777,216.
 Successful admission replaces the picture immediately. A corrupt body can
 therefore occupy the new intrinsic or declared box and paint nothing. Animated
-GIF or APNG playback is incidental. Web file reads remain refused.
+GIF or APNG playback is incidental.
 
 Cost per decode is one bounded header walk, one native-resource reservation
 and one browser snapshot of the encoded subrange. The source Blob or containing

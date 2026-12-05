@@ -7,6 +7,13 @@
 
 #include <string>
 #include <unistd.h>
+#ifdef __EMSCRIPTEN__
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
+#include <sys/stat.h>
+#include "platform/file/AppLocation.hpp"
+#endif
 
 #include "platform/StringUTF8.hpp"
 
@@ -40,6 +47,34 @@ namespace loka
         return PREPARE_OK;
       }
 
+#ifdef __EMSCRIPTEN__
+      // Check the actual destination, including relative paths and symlinks.
+      // A new file has no realpath yet; resolve its existing parent instead.
+      static bool WritableWebPath(std::string &path)
+      {
+        char resolved[PATH_MAX];
+        struct stat entry;
+        if (lstat(path.c_str(), &entry) == 0)
+        {
+          if (!realpath(path.c_str(), resolved))
+            return false; // Includes dangling symlinks.
+          path = resolved;
+        }
+        else
+        {
+          if (errno != ENOENT)
+            return false;
+          const std::size_t slash = path.rfind('/');
+          const std::string parent = slash == std::string::npos ? "." : path.substr(0, slash + 1);
+          if (!realpath(parent.c_str(), resolved))
+            return false;
+          path = std::string(resolved) + "/" + path.substr(slash == std::string::npos ? 0 : slash + 1);
+        }
+        const std::size_t start = path.find_first_not_of('/');
+        return start != std::string::npos && path.substr(start, path.find('/', start) - start) != WebPackageRoot + 1;
+      }
+#endif
+
       std::FILE *OpenWriteTruncate(const FileHandle &file)
       {
         std::string bytes;
@@ -47,6 +82,10 @@ namespace loka
           return 0;
         if (bytes.empty())
           return 0;
+#ifdef __EMSCRIPTEN__
+        if (!WritableWebPath(bytes))
+          return 0;
+#endif
         return std::fopen(bytes.c_str(), "wb");
       }
 

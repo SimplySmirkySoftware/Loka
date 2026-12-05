@@ -13,6 +13,9 @@ namespace loka
   {
     namespace file
     {
+#ifdef __EMSCRIPTEN__
+      static const char WebPackageRoot[] = "/app";
+#endif
       /** Validates one file name or one folder/file pair and returns the separator offset.
           A single name returns npos. Callers choose the portable or native separator. */
       inline bool SplitApplicationRelative(const std::string &relative, char separator, std::size_t &split)

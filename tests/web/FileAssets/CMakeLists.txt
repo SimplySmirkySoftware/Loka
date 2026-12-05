@@ -1,0 +1,2 @@
+loka_add_web_app(LokaFileAssets LokaFileAssets WebMain.cpp previews/FileAssets.cpp)
+loka_add_web_previews(LokaFilePreview)

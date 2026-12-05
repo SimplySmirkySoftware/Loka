@@ -12,6 +12,8 @@
 #include "support/LokaAllocFailure.hpp"
 #include "support/TestVerify.hpp"
 #include "testing/app/NativeResourceRetirementTestAccess.hpp"
+#include "platform/file/AppLocation.hpp"
+#include "platform/file/FileLocatorAccess.hpp"
 #include <cstring>
 #include <vector>
 
@@ -22,6 +24,45 @@ namespace
   std::vector<unsigned char> encoded;
   unsigned creates, releases;
   int mime;
+  void ApplicationFiles()
+  {
+    using loka::file::File;
+    using namespace loka::platform::file;
+    WebSession session;
+    WebPlatformContext platform(session);
+    FileHandle out;
+    File root = File::Application() << File("pixel.png");
+    root.setKind(File::KIND_FILE);
+#ifdef __EMSCRIPTEN__
+    LOKA_VERIFY(platform.openFile(root, out));
+    LOKA_VERIFY(out.kind == File::KIND_FILE
+                && out.displayPath.compare(loka::core::String::Literal("/app/pixel.png")) == 0);
+    LOKA_VERIFY(ResolveApplicationItem(File::Application() << File("Dir") << File("absent.png"), out));
+    LOKA_VERIFY(out.displayPath.compare(loka::core::String::Literal("/app/Dir/absent.png")) == 0);
+    LOKA_VERIFY(!ResolveApplicationSidecar(root, out));
+    LOKA_VERIFY(out.displayPath.empty() && out.kind == File::KIND_UNKNOWN);
+#else
+    LOKA_VERIFY(!platform.openFile(root, out));
+#endif
+    File located;
+    LOKA_VERIFY(
+        FileLocatorAccess::capture(loka::core::String::Literal("/app/pixel.png"), File::KIND_FILE, "a", 1, located));
+    const File refused[] = {File::FromPath("/app/pixel.png"),
+                            located,
+                            File::Application(),
+                            File::Application() << File("../pixel.png"),
+                            File::Application() << File("a/b/c")};
+    for (size_t i = 0; i < sizeof(refused) / sizeof(*refused); ++i)
+    {
+      out.displayPath = loka::core::String::Literal("old");
+      out.kind = File::KIND_FILE;
+      LOKA_VERIFY(!platform.openFile(refused[i], out));
+#ifdef __EMSCRIPTEN__
+      LOKA_VERIFY(out.displayPath.empty() && out.kind == File::KIND_UNKNOWN);
+#endif
+    }
+  }
+
   /** Cost: test case once per admission, seal one test-owned byte range. */
   Blob Source(const unsigned char *p, size_t n)
   {
@@ -343,6 +384,7 @@ extern "C" void web_set_image(uint32_t, uint32_t picture, int fit)
 }
 void WebImageTests()
 {
+  ApplicationFiles();
   Headers();
   Retirement();
   BottomAlignedRow();
