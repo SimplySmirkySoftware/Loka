@@ -6,6 +6,27 @@
 class ToolboxTextParking
 {
 public:
+  /** Selects the live parking world for a birth and restores the caller's drawing environment. */
+  class PortScope
+  {
+  public:
+    explicit PortScope(const ToolboxTextParking &parking)
+    {
+      GetGWorld(&this->port_, &this->device_);
+      SetGWorld(parking.world(), 0);
+    }
+    ~PortScope()
+    {
+      SetGWorld(this->port_, this->device_);
+    }
+
+  private:
+    PortScope(const PortScope &);
+    PortScope &operator=(const PortScope &);
+    CGrafPtr port_;
+    GDHandle device_;
+  };
+
   ToolboxTextParking()
       : world_(0)
   {

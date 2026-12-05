@@ -624,7 +624,9 @@ Linux suite results do not establish native behavior.
 
 Above Textension 1.0, the Unicode controller parks its MLTE objects on one lazy
 offscreen GWorld. Each birth creates an independent windowless object, sets
-bottom-line input, attaches to the GWorld and places the caret. By Loka
+bottom-line input, attaches to the GWorld and places the caret. Births run with
+the parking GWorld as the current port so a windowless object cannot paint into
+the caller's window. By Loka
 convention, both Toolbox and Win32 refuse U+0000 at
 birth with NOT_REPRESENTABLE. Textension 1.0 and the TextEdit rail report
 UNSUPPORTED. The view doors still refuse attachment. Retiring a row cuts its kernel links.

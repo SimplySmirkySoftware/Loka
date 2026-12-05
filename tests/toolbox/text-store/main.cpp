@@ -59,6 +59,43 @@ namespace
     LOKA_VERIFY(TextReplacement::FromUtf8(blob, placement, value) == TEXT_DOCUMENT_OK);
     return value;
   }
+  /** Samples only the cleared window strip, before the vehicle draws its status. */
+  class BirthPaintWitness
+  {
+  public:
+    explicit BirthPaintWitness(WindowPtr window)
+    {
+      SetPort(window);
+      GetGWorld(&this->port_, &this->device_);
+      SetRect(&this->strip_, 0, 0, window->portRect.right, 32);
+      BackColor(whiteColor);
+      EraseRect(&this->strip_);
+    }
+    void check(const char *restoreLabel, const char *paintLabel) const
+    {
+      CGrafPtr port;
+      GDHandle device;
+      GetGWorld(&port, &device);
+      record(restoreLabel, port == this->port_ && device == this->device_);
+      SetGWorld(this->port_, this->device_);
+      unsigned long painted = 0;
+      for (short y = 0; y < this->strip_.bottom; ++y)
+        for (short x = 0; x < this->strip_.right; ++x)
+        {
+          RGBColor pixel;
+          GetCPixel(x, y, &pixel);
+          if (pixel.red != 0xffff || pixel.green != 0xffff || pixel.blue != 0xffff)
+            ++painted;
+        }
+      record(paintLabel, painted == 0);
+    }
+
+  private:
+    CGrafPtr port_;
+    GDHandle device_;
+    Rect strip_;
+  };
+
   bool checkOldMark;
   class Controller : public ToolboxScenePlatformController
   {
@@ -409,11 +446,11 @@ namespace
     if (!old || !document)
       return;
     checkOpening(controller, native, 0, 0, "", 0);
-    const char body[] = "a\r\n\xe6\x97\xa5\xf0\x9f\x98\x80";
+    const char body[] = "W\r\n\xe6\x97\xa5\xf0\x9f\x98\x80";
     const TextReplacement value = replacement(body, sizeof(body) - 1);
     loka::app::testing::checkTextStoreConformance(controller, app, *document, *old, value, 5, 5);
-    const UInt16 expected[] = {'a', 13, 0x65e5, 0xd83d, 0xde00};
-    checkOpening(controller, native, expected, 5, "a\n\xe6\x97\xa5\xf0\x9f\x98\x80", 5);
+    const UInt16 expected[] = {'W', 13, 0x65e5, 0xd83d, 0xde00};
+    checkOpening(controller, native, expected, 5, "W\n\xe6\x97\xa5\xf0\x9f\x98\x80", 5);
     TextStoreRow &row = *controller.fresh;
     record("one retired row awaits admission", controller.hasRetiredTextStores() && app.hasPendingWindowAdmission());
     unsigned deleted = deletedObjects;
@@ -463,7 +500,9 @@ namespace
                && reading.anchor() == 6 && !reading.changed());
     const TextReplacement placed = replacement(body, sizeof(body) - 1, TextPlacement::AtUtf8Offset(3));
     const bool posted = document->replace(placed) == POST_ACCEPTED;
+    BirthPaintWitness witness(native.window());
     app.reconcileAtCompletion();
+    witness.check("replacement birth restores port and device", "replacement birth leaves caller pixels white");
     const bool replaced = posted && document->replaceReply()->get().kind() == Reply<TextReplacement>::CLAMPED
                           && controller.fresh && controller.fresh != &row;
     record("replacement landed with clamped placement on independent row", replaced);
@@ -472,7 +511,7 @@ namespace
     record("placement offset 3 yields caret and anchor 2",
            controller.birthReading.caret() == 2 && controller.birthReading.anchor() == 2);
     object = TextStoreAccess::object(*controller.fresh);
-    checkOpening(controller, native, expected, 5, "a\n\xe6\x97\xa5\xf0\x9f\x98\x80", 2);
+    checkOpening(controller, native, expected, 5, "W\n\xe6\x97\xa5\xf0\x9f\x98\x80", 2);
     UInt16 malformed = 0xd800;
     LOKA_VERIFY(TXNSetData(object, kTXNUnicodeTextData, &malformed, sizeof malformed, 0, kTXNEndOffset) == noErr);
     chunk(controller, *controller.fresh, 0, end, 4, TEXT_CHUNK_REFUSED_MALFORMED, 0, "");
@@ -567,6 +606,20 @@ namespace
     if (object)
       TXNDeleteObject(object);
   }
+  void initialBirthPaint(ToolboxWindow &window)
+  {
+    Controller controller(&window);
+    const char body[] = "WWWW gamma";
+    const TextReplacement value = replacement(body, sizeof body - 1);
+    TextStoreSource source(value);
+    TextStoreReading reading;
+    TextStoreRow *row = 0;
+    BirthPaintWitness witness(window.window());
+    const TextStoreBirth result = controller.createTextStore(source, 0, row, reading);
+    witness.check("initial birth restores port and device", "initial birth leaves caller pixels white");
+    record("nonempty initial birth succeeded", result == TEXT_STORE_BORN && row);
+  }
+
   void refusals(ToolboxWindow &window)
   {
     Controller controller(&window);
@@ -631,6 +684,7 @@ int main()
   if (window.window())
   {
     SetPort(window.window());
+    initialBirthPaint(window);
     exercise(window, platform);
     observeMlteNul();
     refusals(window);
