@@ -3,6 +3,7 @@
 #include "app/MenuComposition.hpp"
 #include "app/PlatformContext.hpp"
 #include "app/core/AppComposition.hpp"
+#include "app/doc/PicturePack.hpp"
 #include "core/util/StateTrackerGuard.hpp"
 #include "app/scene/Scene.hpp"
 #include <algorithm>
@@ -22,6 +23,7 @@ App::App(AppConfigurable *config)
       windowSeat_(0),
       urlReceiveSeat_(0),
       urlOpener_(0),
+      picturePack_(0),
       pendingWindowClosures_(),
       flushingWindowWork_(false)
 {
@@ -73,13 +75,16 @@ void App::run()
   {
     AppComposition composition(config_->getPlatformContext());
     config_->compose(composition);
+    this->picturePack_ = composition.takePicturePack();
+    if (this->picturePack_)
+      this->picturePack_->open(composition.context());
     // Bootstrap owns the only composition; clone refusal leaves no default.
     loka::app::MenuBarDefinition bar;
     loka::app::MenuComposition menuComposition(&bar);
     config_->composeDefaultMenu(menuComposition);
     menuComposition.finish();
     this->defaultMenuBar_.reset(bar.empty() ? 0 : bar.clone());
-    group_ = new AppComponentGroup(composition.build());
+    group_ = new AppComponentGroup(composition.build(this->picturePack_));
     this->windowSeat_ = composition.takeWindowSeat();
     this->urlReceiveSeat_ = composition.takeURLReceiveSeat();
     this->urlOpener_ = composition.takeURLOpener();
@@ -138,7 +143,7 @@ unsigned short App::admitDocumentWindows(AdoptionPhase phase)
     if (!this->group_->find(id))
     {
       ++attempted;
-      Window *window = seat.createWindow(id, this->config_->getPlatformContext());
+      Window *window = seat.createWindow(id, this->config_->getPlatformContext(), this->picturePack_);
       if (!window)
       {
         roster.windowGone(id);

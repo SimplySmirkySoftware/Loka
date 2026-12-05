@@ -28,9 +28,9 @@ namespace
     {
       return cloneWindowDefinition(*this);
     }
-    virtual Window *create(PlatformContext *context) const
+    virtual Window *create(PlatformContext *context, loka::app::doc::PicturePack *picturePack) const
     {
-      Window *window = WindowDefinition<WindowProps>::create(context);
+      Window *window = WindowDefinition<WindowProps>::create(context, picturePack);
       *this->result_ = window;
       return window;
     }

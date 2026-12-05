@@ -26,6 +26,10 @@ namespace loka
 {
   namespace app
   {
+    namespace doc
+    {
+      class PicturePack;
+    }
     namespace testing
     {
 #ifdef TEST_BUILD
@@ -116,6 +120,10 @@ private:
     bool refused_;
     RootDefinition &operator=(const RootDefinition &);
   };
+  friend class Window;
+  template <class PropsT> friend struct WindowDefinition;
+  // The window factory supplies the config borrow in resolved props for Window construction.
+  loka::app::doc::PicturePack *picturePack_;
   RootDefinition root_;
 
   struct InitialSceneHandoff
@@ -168,6 +176,7 @@ public:
         onIdleUserData(0),
         onKeyPressFn(0),
         onKeyPressUserData(0),
+        picturePack_(0),
         initialSceneHandoff_(0)
   {
   }
@@ -191,6 +200,7 @@ public:
         onIdleUserData(rhs.onIdleUserData),
         onKeyPressFn(rhs.onKeyPressFn),
         onKeyPressUserData(rhs.onKeyPressUserData),
+        picturePack_(rhs.picturePack_),
         root_(rhs.root_),
         initialSceneHandoff_(rhs.initialSceneHandoff_)
   {
@@ -420,7 +430,8 @@ public:
   }
 
   Window(PlatformContext *context, const WindowProps &props = WindowProps())
-      : context_(context),
+      : picturePack_(props.picturePack_),
+        context_(context),
         tracker_(0),
         titleStorage_(),
         editedStorage_(false),
@@ -510,6 +521,12 @@ public:
     }
   }
 
+  /** Config-owned pack for attached nodes, or null when none was registered. */
+  loka::app::doc::PicturePack *picturePack() const
+  {
+    return this->picturePack_;
+  }
+
   PlatformContext *context() const
   {
     return context_;
@@ -535,6 +552,8 @@ protected:
   virtual bool hasLiveScenePlatform() const { return false; }
 
 private:
+  // Fixed by the constructor before Scene seeding and borrowed by this window's attached nodes.
+  loka::app::doc::PicturePack *const picturePack_;
   friend class ::App;
   /** App admission supplies the surrounding StateTracker transaction. */
   void applyDocumentFacts(const loka::app::DocumentFacts &facts)

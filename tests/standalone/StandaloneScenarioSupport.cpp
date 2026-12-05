@@ -66,9 +66,9 @@ namespace loka
     {
     }
 
-    Window *StandaloneWindowDefinition::create(PlatformContext *context) const
+    Window *StandaloneWindowDefinition::create(PlatformContext *context, loka::app::doc::PicturePack *picturePack) const
     {
-      Window *window = WindowDefinition<WindowProps>::create(context);
+      Window *window = WindowDefinition<WindowProps>::create(context, picturePack);
       if (window)
         this->runControl_.windowCreated();
       return window;

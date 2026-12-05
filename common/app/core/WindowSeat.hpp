@@ -20,7 +20,8 @@ namespace loka
       virtual ~WindowSeat() {}
       const scene::KeySnapshot<loka::core::ListRevision> &key() const { return this->key_; }
       DocumentRosterBase &roster() const { return this->roster_; }
-      virtual Window *createWindow(loka::core::ItemId id, PlatformContext *context) const = 0;
+      virtual Window *
+      createWindow(loka::core::ItemId id, PlatformContext *context, doc::PicturePack *picturePack = 0) const = 0;
       /** Copies by value: any edit can shift the entry in EntryBuffer storage.
           Returns false when the id is no longer in the roster. */
       virtual bool copyFacts(loka::core::ItemId id, DocumentFacts &out) const = 0;
@@ -54,7 +55,8 @@ namespace loka
       {
         assert(factory);
       }
-      virtual Window *createWindow(loka::core::ItemId id, PlatformContext *context) const
+      virtual Window *
+      createWindow(loka::core::ItemId id, PlatformContext *context, doc::PicturePack *picturePack = 0) const
       {
         const T *entry = static_cast<DocumentRoster<T, N> &>(this->roster()).find(id);
         if (!entry)
@@ -66,7 +68,7 @@ namespace loka
         if (!entry)
           return 0;
         props.title(entry->title);
-        return WindowDef(props).create(context);
+        return WindowDef(props).create(context, picturePack);
       }
       virtual bool copyFacts(loka::core::ItemId id, DocumentFacts &out) const
       {

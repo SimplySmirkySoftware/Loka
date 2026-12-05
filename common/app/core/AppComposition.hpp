@@ -2,6 +2,7 @@
 #define LOKA_APP_COMPOSITION_HPP
 
 #include <vector>
+#include "app/doc/Pictures.hpp"
 #include "app/url/OpenURLs.hpp"
 #include "app/url/URLReceiveSeat.hpp"
 #include <cassert>
@@ -37,7 +38,10 @@ public:
   /** Once per App run, O(1) ownership transfer; null means absent or allocation refused. */
   loka::app::URLReceiveSeatBase *takeURLReceiveSeat();
 
-  std::vector<AppComponent *> build();
+  AppComposition &operator<<(const loka::app::doc::Pictures &pictures);
+  loka::app::doc::PicturePack *takePicturePack();
+
+  std::vector<AppComponent *> build(loka::app::doc::PicturePack *picturePack = 0);
 
   PlatformContext *context() const
   {
@@ -53,6 +57,8 @@ private:
   loka::app::WindowSeat *windowSeat_;
   loka::app::URLReceiveSeatBase *urlReceiveSeat_;
   loka::app::URLOpenerBase *urlOpener_;
+  // operator<< registers the temporary borrow for App::run to take.
+  loka::app::doc::PicturePack *picturePack_;
   AppComposition(const AppComposition &);
   AppComposition &operator=(const AppComposition &);
 };

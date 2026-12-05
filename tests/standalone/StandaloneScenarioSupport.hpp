@@ -128,7 +128,7 @@ namespace loka
       {
         return cloneWindowDefinition(*this);
       }
-      virtual Window *create(PlatformContext *context) const;
+      virtual Window *create(PlatformContext *context, loka::app::doc::PicturePack *picturePack) const;
 
     private:
       StandaloneRunControl &runControl_;

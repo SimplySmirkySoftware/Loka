@@ -6,7 +6,8 @@ AppComposition::AppComposition(PlatformContext *context)
       context_(context),
       windowSeat_(0),
       urlReceiveSeat_(0),
-      urlOpener_(0)
+      urlOpener_(0),
+      picturePack_(0)
 {
   assert(context_ && "AppComposition: PlatformContext* must not be null");
 }
@@ -59,7 +60,7 @@ loka::app::WindowSeat *AppComposition::takeWindowSeat()
   return seat;
 }
 
-std::vector<AppComponent *> AppComposition::build()
+std::vector<AppComponent *> AppComposition::build(loka::app::doc::PicturePack *picturePack)
 {
   assert(context_ && "AppComposition::build requires PlatformContext");
   std::vector<AppComponent *> result = components_;
@@ -70,7 +71,7 @@ std::vector<AppComponent *> AppComposition::build()
   loka::dsl::CompositionCursor<WindowDefinitionBase> it(windowList_.head(), windowList_.count());
   for (WindowDefinitionBase *def = it.next(); def; def = it.next())
   {
-    class Window *window = def->create(context_);
+    class Window *window = def->create(context_, picturePack);
     if (window)
     {
       result.push_back(window);
@@ -83,6 +84,21 @@ std::vector<AppComponent *> AppComposition::build()
 void AppComposition::setContext(PlatformContext *ctx)
 {
   context_ = ctx;
+}
+
+AppComposition &AppComposition::operator<<(const loka::app::doc::Pictures &pictures)
+{
+  assert(!this->picturePack_ && "one picture pack per composition");
+  if (!this->picturePack_)
+    this->picturePack_ = &pictures.pack();
+  return *this;
+}
+
+loka::app::doc::PicturePack *AppComposition::takePicturePack()
+{
+  loka::app::doc::PicturePack *pack = this->picturePack_;
+  this->picturePack_ = 0;
+  return pack;
 }
 
 AppComposition &AppComposition::operator<<(const loka::app::OpenURLs &urls)
