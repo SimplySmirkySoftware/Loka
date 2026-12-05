@@ -72,12 +72,14 @@ void testPictureCatalogHeaderFacts()
                           "      {\"\\303\\244\\141\\106\\071\", 5, 2UL, 0},\n  };")
               != std::string::npos);
   char expected[96];
-  ::snprintf(expected, sizeof(expected), "Catalog = {%luUL, Rows, 3};", static_cast<unsigned long>(DeriveIdSpaceStamp(mixed)));
+  ::snprintf(
+      expected, sizeof(expected), "Catalog = {%luUL, Rows, 3};", static_cast<unsigned long>(DeriveIdSpaceStamp(mixed)));
   LOKA_VERIFY(header.find(expected) != std::string::npos);
 
   const PackManifest empty = Manifest("bag others\nasset 5 string S f\nasset 6 audio A f\n");
   LOKA_VERIFY(!loka::lrpc::GeneratePictureCatalogHeader(empty, header, assetIndex));
-  ::snprintf(expected, sizeof(expected), "Catalog = {%luUL, 0, 0};", static_cast<unsigned long>(DeriveIdSpaceStamp(empty)));
+  ::snprintf(
+      expected, sizeof(expected), "Catalog = {%luUL, 0, 0};", static_cast<unsigned long>(DeriveIdSpaceStamp(empty)));
   LOKA_VERIFY(header.find(expected) != std::string::npos);
   LOKA_VERIFY(header.find("Rows") == std::string::npos);
 }
