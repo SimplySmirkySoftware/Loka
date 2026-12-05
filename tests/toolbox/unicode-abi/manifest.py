@@ -138,6 +138,7 @@ FUNCTIONS = (
     ("TXNClear", "OSStatus", ("TXNObject",)),
     ("TXNUndo", "void", ("TXNObject",)),
     ("TXNCanUndo", "Boolean", ("TXNObject", "TXNActionKey *")),
+    ("TXNCanRedo", "Boolean", ("TXNObject", "TXNActionKey *")),
     ("TXNIsScrapPastable", "Boolean", ()),
     ("TXNConvertToPublicScrap", "OSStatus", ()),
     ("TXNConvertFromPublicScrap", "OSStatus", ()),
