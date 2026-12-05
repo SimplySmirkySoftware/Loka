@@ -1,4 +1,7 @@
 #ifdef LOKA_FILE_IMAGE_TESTS
+void testDocumentImagePackSelection();
+void testDocumentImagePackRefusals();
+void testDocumentImagePackLifecycle();
 void testDocumentImageFileProjection();
 void testDocumentImageMissingFile();
 void testDocumentImageHeadless();

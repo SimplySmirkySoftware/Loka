@@ -1,4 +1,9 @@
 #include "app/doc/Render.hpp"
+#include "app/doc/Pictures.hpp"
+#include "app/layout/LayoutHeuristics.hpp"
+#include "lrpc/LrpkStager.hpp"
+#include "platform/null/NullApp.hpp"
+#include "support/PicturePackFixture.hpp"
 #include "support/PropsReconciliation.hpp"
 #include "app/nodes/ImageView.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
@@ -642,6 +647,13 @@ namespace
 {
   typedef PropsReconciliationSupport::Props<ColumnDefinition> PageProps;
 
+  ImageViewNode *projectedImage(Node *block)
+  {
+    Node *terminal = layout::singleLiveLeaf(block).leaf();
+    LOKA_VERIFY(terminal && terminal->asImageViewNode());
+    return terminal->asImageViewNode();
+  }
+
   void checkImageSize(ImageViewNode *leaf, int width, int height)
   {
     LOKA_VERIFY(leaf->props.width_ == width && leaf->props.height_ == height);
@@ -664,12 +676,11 @@ void testDocumentImageFileProjection()
   app.flush();
   Node *column = PropsReconciliationSupport::root(*window.scene())->childrenHead();
   Node *block = column->asNestable()->childrenHead();
-  Node *file = block->asNestable()->childrenHead();
-  ImageViewNode *leaf = file->asNestable()->childrenHead()->asImageViewNode();
+  ImageViewNode *leaf = projectedImage(block);
   LOKA_VERIFY(leaf && leaf->props.image_->get().width() == 'A');
   checkImageSize(leaf, 20, 15);
   LOKA_VERIFY(doc::Image("Pictures/A", "Map").applyPropsToNode(block));
-  LOKA_VERIFY(block->asNestable()->childrenHead() == file && file->asNestable()->childrenHead() == leaf);
+  LOKA_VERIFY(projectedImage(block) == leaf);
   checkImageSize(leaf, 0, 0);
 
   // Authored width and height, followed by the projected pair.
@@ -678,7 +689,7 @@ void testDocumentImageFileProjection()
   for (size_t i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i)
   {
     LOKA_VERIFY(doc::Image("Pictures/A", "Map", doc::ImageSize(sizes[i][0], sizes[i][1])).applyPropsToNode(block));
-    LOKA_VERIFY(block->asNestable()->childrenHead() == file && file->asNestable()->childrenHead() == leaf);
+    LOKA_VERIFY(projectedImage(block) == leaf);
     checkImageSize(leaf, sizes[i][2], sizes[i][3]);
   }
   LOKA_VERIFY(reads.opens == 1 && decoder.decodes == 1);
@@ -704,8 +715,7 @@ void testDocumentImageMissingFile()
   app.flush();
   Node *column = PropsReconciliationSupport::root(*window.scene())->childrenHead();
   Node *block = column->asNestable()->childrenHead();
-  Node *file = block->asNestable()->childrenHead();
-  ImageViewNode *leaf = file->asNestable()->childrenHead()->asImageViewNode();
+  ImageViewNode *leaf = projectedImage(block);
   LOKA_VERIFY(leaf && !leaf->props.image_->get().isValid() && reads.opens > 0 && decoder.decodes == 0);
   LayoutState offer;
   offer.y = 10;
@@ -728,4 +738,181 @@ void testDocumentImageHeadless()
   LOKA_VERIFY(markdown == "![Map](<Pictures/A>)\n" && reads.opens == 0);
   LOKA_VERIFY(doc::RenderHtml(Boundary<PageProps::NodeType>(PageProps(&page)), html));
   LOKA_VERIFY(html == "<p><img src=\"Pictures/A\" alt=\"Map\"></p>\n" && reads.opens == 0);
+}
+
+namespace
+{
+  struct ProjectionDecoder : picture_pack_fixture::Decoder
+  {
+    mutable unsigned looseResolutions;
+    explicit ProjectionDecoder(const char *packPath)
+        : picture_pack_fixture::Decoder(packPath),
+          looseResolutions(0)
+    {
+      this->setApplicationDirectory(core::String("bundle"));
+    }
+    virtual bool openFile(const File &file, platform::file::FileHandle &out) const
+    {
+      if (file.relativePath().equals(core::String("pictures.lrp")))
+        return picture_pack_fixture::Decoder::openFile(file, out);
+      ++this->looseResolutions;
+      return NullPlatformContext::openFile(file, out);
+    }
+  };
+
+  struct PictureConfig : AppConfigurable
+  {
+    doc::PicturePack pack;
+    doc::ImageDefinition block;
+    bool registered;
+    unsigned windows;
+    PictureConfig(ProjectionDecoder &decoder,
+                  const doc::PictureCatalog &catalog,
+                  const char *name,
+                  bool registered = true,
+                  unsigned windows = 1)
+        : AppConfigurable(&decoder),
+          pack(catalog, "pictures.lrp"),
+          block(doc::Image(name, "Route")),
+          registered(registered),
+          windows(windows)
+    {
+    }
+    virtual void compose(AppComposition &c)
+    {
+      typedef PropsReconciliationSupport::Props<doc::ImageDefinition> Props;
+      if (this->registered)
+        c << doc::Pictures(this->pack);
+      for (unsigned i = 0; i < this->windows; ++i)
+        c << WindowDef(WindowProps().scene(Boundary<Props::NodeType>(Props(&this->block))));
+    }
+  };
+
+  Node *documentImage(Window &window)
+  {
+    Node *block = PropsReconciliationSupport::root(*window.scene())->childrenHead();
+    LOKA_VERIFY(block && block->propsTypeId() == doc::ImageProps::staticTypeId());
+    return block;
+  }
+
+  struct LooseMap
+  {
+    LooseMap()
+    {
+      writeByte("bundle/map", 'L');
+    }
+    ~LooseMap()
+    {
+      LOKA_VERIFY(std::remove("bundle/map") == 0);
+    }
+  };
+} // namespace
+
+void testDocumentImagePackSelection()
+{
+  Files files;
+  LooseMap loose;
+  picture_pack_fixture::Fixture pack("pictures.lrp");
+  for (unsigned registered = 0; registered <= 1; ++registered)
+  {
+    Reads reads;
+    ProjectionDecoder decoder(pack.path);
+    PictureConfig config(decoder, pack.catalog, "map", registered != 0, 2);
+    NullApp app(&config);
+    app.run();
+    LOKA_VERIFY(app.adoptedWindows().size() == 2);
+    for (unsigned i = 0; i < 2; ++i)
+    {
+      Window &window = *app.adoptedWindows()[i];
+      LOKA_VERIFY(window.picturePack() == (registered ? &config.pack : 0));
+      Node *node = documentImage(window);
+      LOKA_VERIFY(projectedImage(node)->props.image_->get().width() == (registered ? 41 : 'L'));
+      std::string html, markdown;
+      LOKA_VERIFY(doc::WriteHtml(node, html) && html == "<p><img src=\"map\" alt=\"Route\"></p>\n");
+      LOKA_VERIFY(doc::WriteMarkdown(node, markdown) && markdown == "![Route](<map>)\n");
+    }
+    LOKA_VERIFY(decoder.opens == registered && decoder.decodes == 2);
+    // The registered app opens the pack once. The other app opens the loose map once per window.
+    LOKA_VERIFY(reads.opens == (registered ? 1u : 2u));
+    LOKA_VERIFY(decoder.looseResolutions == (registered ? 0u : 2u));
+  }
+}
+
+void testDocumentImagePackRefusals()
+{
+  Files files;
+  LooseMap loose;
+  enum Refusal
+  {
+    MISSING_PACK,
+    STAMP,
+    CRC,
+    MISSING_NAME,
+    DECODE
+  };
+  for (int refusal = MISSING_PACK; refusal <= DECODE; ++refusal)
+  {
+    picture_pack_fixture::Fixture pack("pictures.lrp");
+    ProjectionDecoder decoder(refusal == MISSING_PACK ? "missing.lrp" : pack.path);
+    doc::PictureCatalog catalog = pack.catalog;
+    if (refusal == STAMP)
+      ++catalog.stamp;
+    if (refusal == CRC)
+    {
+      std::vector<unsigned char> corrupt;
+      lrpc::CorruptionSite site;
+      const std::size_t bag = 0;
+      LOKA_VERIFY(lrpc::StagePackageBytes(pack.bytes, &bag, corrupt, site) == lrpc::STAGE_PACKAGE_OK);
+      pack.write(corrupt);
+    }
+    decoder.decode = refusal != DECODE;
+    Reads reads;
+    PictureConfig config(decoder, catalog, refusal == MISSING_NAME ? "single" : "map");
+    NullApp app(&config);
+    app.run();
+    LOKA_VERIFY(app.adoptedWindows().size() == 1 && config.pack.isOpen() == (refusal >= CRC));
+    Node *block = documentImage(*app.adoptedWindows()[0]);
+    LOKA_VERIFY(!projectedImage(block)->props.image_->get().isValid());
+    LOKA_VERIFY(
+        doc::Image(config.block.props.source, config.block.props.alt, doc::ImageSize(31, 17)).applyPropsToNode(block));
+    checkImageSize(projectedImage(block), 31, 17);
+    LOKA_VERIFY(decoder.opens == 1 && reads.opens == 1 && decoder.looseResolutions == 0);
+    LOKA_VERIFY(decoder.decodes == (refusal == DECODE ? 1u : 0u));
+  }
+}
+
+void testDocumentImagePackLifecycle()
+{
+  Files files;
+  LooseMap loose;
+  picture_pack_fixture::Fixture pack("pictures.lrp");
+  ProjectionDecoder decoder(pack.path);
+  PictureConfig config(decoder, pack.catalog, "map");
+  NullApp app(&config);
+  app.run();
+  Window &window = *app.adoptedWindows()[0];
+  Node *block = documentImage(window);
+  core::State<Image> *state = projectedImage(block)->props.image_;
+  LOKA_VERIFY(state->get().width() == 41 && decoder.decodes == 1);
+  LOKA_VERIFY(doc::Image("map", "New label").applyPropsToNode(block));
+  LOKA_VERIFY(doc::Image("map", "New label", doc::ImageSize(7, 8)).applyPropsToNode(block));
+  checkImageSize(projectedImage(block), 7, 8);
+  LOKA_VERIFY(decoder.decodes == 1);
+  LOKA_VERIFY(doc::Image("single", "Missing").applyPropsToNode(block));
+  LOKA_VERIFY(state->get().width() == 41 && decoder.decodes == 1);
+  LOKA_VERIFY(doc::Image("maps", "Second").applyPropsToNode(block));
+  LOKA_VERIFY(state->get().width() == 17 && decoder.decodes == 2);
+  // The direct component detach reaches the hook without first changing its lifecycle fact.
+  ComponentContext context;
+  BoundaryNode *owner = PropsReconciliationSupport::root(*window.scene());
+  context.setBoundary(owner);
+  context.setStateOwner(owner);
+  context.setScene(window.scene());
+  context.setWindow(&window);
+  block->asComposable()->compose(context, COMPOSE_EVENT_DETACH);
+  LOKA_VERIFY(!state->get().isValid());
+  block->asComposable()->compose(context, COMPOSE_EVENT_ATTACH);
+  LOKA_VERIFY(state->get().width() == 17 && decoder.decodes == 3);
+  LifecycleFactTestAccess::MarkSubtreeRetired(block);
+  LOKA_VERIFY(!state->get().isValid() && decoder.looseResolutions == 0);
 }

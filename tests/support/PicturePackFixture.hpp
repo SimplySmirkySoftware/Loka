@@ -14,7 +14,8 @@
 namespace picture_pack_fixture
 {
   using namespace loka;
-  using namespace app::doc;
+  using app::doc::PictureCatalog;
+  using app::doc::PictureRow;
   using namespace core::resource;
   using namespace core::resource::lrpk;
 

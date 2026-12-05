@@ -1,4 +1,7 @@
 #ifdef LOKA_FILE_IMAGE_TESTS
+LOKA_TEST(testDocumentImagePackSelection)
+LOKA_TEST(testDocumentImagePackRefusals)
+LOKA_TEST(testDocumentImagePackLifecycle)
 LOKA_TEST(testDocumentImageFileProjection)
 LOKA_TEST(testDocumentImageMissingFile)
 LOKA_TEST(testDocumentImageHeadless)
