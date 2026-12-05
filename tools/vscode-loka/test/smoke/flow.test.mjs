@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import flow from './flow.cjs';
-import {editorExpression, pickerExpression, pickerMatches, readWebview, webviewMatches, observe, webviewExpression} from './observe.mjs';
+import {editorExpression, pickerExpression, pickerMatches, imagePreviewMatches, readWebview, webviewMatches, observe, webviewExpression} from './observe.mjs';
 import {observeSave, observeFlow, statusExpression} from './run.mjs';
 
 const rows = flow.skins(JSON.parse(await readFile(new URL('../../../style-vocab.json', import.meta.url), 'utf8')));
@@ -421,4 +421,13 @@ test('F4/F7 paint comparisons reject stale root, Button face and radius independ
     }
     assert.equal(paintMatches(null,look),false);
   }
+});
+
+test('T2 image requires decoded dimensions, frame, blob source and visible pixels', () => {
+  const img={tag:'img',blob:true,visible:true,painted:true,width:30,height:20,naturalWidth:3,naturalHeight:2};
+  assert.equal(imagePreviewMatches({rows:[img]}),true);
+  for (const stale of [{tag:'div'},{blob:false},{visible:false},{painted:false},{width:3},{height:2},
+    {naturalWidth:0},{naturalHeight:0}])
+    assert.equal(imagePreviewMatches({rows:[{...img,...stale}]}),false,JSON.stringify(stale));
+  for (const pending of [null,{unreadable:'transition'},{rows:[]}]) assert.equal(imagePreviewMatches(pending),false);
 });

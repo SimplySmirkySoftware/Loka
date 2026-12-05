@@ -12,6 +12,7 @@ import {runSkinCells} from './skin-cells.mjs';
 import {runCardCells} from './card-cells.mjs';
 import {runDocumentCells} from './document-cells.mjs';
 import {runAttributedCells} from './attributed-cells.mjs';
+import {runImageCells} from './image-cells.mjs';
 import {runRectSurfaceCells} from './rect-surface-cells.mjs';
 import {runPopupCells} from './popup-cells.mjs';
 import {runCellCells} from './cell-cells.mjs';
@@ -111,9 +112,9 @@ const server=createServer(async(req,res)=>{
     } else if(file === 'missing-preview.js') {
       await new Promise(resolve => setTimeout(resolve, 100));
       res.writeHead(404); res.end(); return;
-    } else if(file === 'csp-allow.html' || file === 'csp-deny.html') {
-      const wasm=file === 'csp-allow.html' ? " 'wasm-unsafe-eval'" : '';
-      res.setHeader('Content-Security-Policy',`script-src 'nonce-X'${wasm}; connect-src 'self'; default-src 'none'`);
+    } else if(file === 'csp-allow.html' || file === 'csp-deny.html' || file.startsWith('csp-image-')) {
+      const wasm=file !== 'csp-deny.html' ? " 'wasm-unsafe-eval'" : '';
+      res.setHeader('Content-Security-Policy',`script-src 'nonce-X'${wasm}; connect-src 'self'; default-src 'none'${file === 'csp-image-allow.html' ? '; img-src blob:' : ''}`);
       data=`<!doctype html><body><script nonce="X" src="LokaHelloWeb.js"></script>
         <script nonce="X">LokaHelloWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{
           window.fixture=m;window.web=m.web;window.ready=true;
@@ -347,6 +348,7 @@ try {
   await client.evaluate('web.dispose();web.completed.then(()=>true)');
   await runGridCells(client, navigate);
   await runRectSurfaceCells(client, navigate);
+  await runImageCells(client, navigate);
   await runAttributedCells(client, navigate);
   await runDocumentCells(client, navigate);
   await runCardCells(client, navigate);
@@ -451,6 +453,26 @@ try {
       assert.match(await client.evaluate('window.loadError || ""'),/wasm|WebAssembly|CompileError/i);
     }
     console.log('CSP '+(allow ? 'with' : 'without')+" wasm-unsafe-eval: passed (ready="+allow+')');
+  }
+  for (const allow of [true,false]) {
+    await navigate(allow ? 'csp-image-allow.html' : 'csp-image-deny.html');
+    assert.equal(await client.evaluate('!!window.ready'),true,'Wasm admitted on image CSP route');
+    const result=await client.evaluate(`(async()=>{
+      const violations=[];
+      const violation=new Promise(resolve=>document.addEventListener('securitypolicyviolation',e=>{
+        violations.push(e.effectiveDirective); resolve();
+      },{once:true}));
+      const img=new Image();
+      const bytes=Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='),c=>c.charCodeAt(0));
+      const url=URL.createObjectURL(new Blob([bytes],{type:'image/gif'}));
+      try {
+        img.src=url;
+        try { await img.decode(); } catch { await Promise.race([violation,new Promise(r=>setTimeout(r,500))]); }
+        return [img.naturalWidth,violations];
+      } finally { img.removeAttribute('src'); URL.revokeObjectURL(url); }
+    })()`);
+    assert.deepEqual(result,allow ? [1,[]] : [0,['img-src']]);
+    await client.evaluate('web.dispose();web.completed.then(()=>true)');
   }
   client.errors=[];
   await navigate('index.html');

@@ -1,6 +1,7 @@
 #ifndef LOKA_WEB_BOUNDARY_HPP
 #define LOKA_WEB_BOUNDARY_HPP
 #include <stdint.h>
+#include <cstddef>
 namespace loka
 {
   namespace web
@@ -17,6 +18,7 @@ namespace loka
       RECT_SURFACE,
       ATTRIBUTED_TEXT,
       CARD_BAND,
+      IMAGE,
       KIND_COUNT
     };
     enum ScrollCommit
@@ -49,6 +51,12 @@ extern "C"
 {
   /** Cost: bootstrap once after admissions; O(1) module option read, no resource rows. */
   int web_skin();
+  /** Cost: decode admission once per ticket; one browser copy of the exact borrowed bytes. */
+  uint32_t web_image_create(const unsigned char *bytes, std::size_t length, int mime);
+  /** Cost: ticket drain once per picture; one URL lookup and revocation. */
+  void web_image_dispose(uint32_t picture);
+  /** Cost: render or retire once per leaf; update its source assignment and fit only. */
+  void web_set_image(uint32_t token, uint32_t picture, int fit);
   /** Cost: session start once before allocation; probes the private service's fixed Env table. */
   bool web_text_admit(unsigned long fingerprint, unsigned count);
   int web_create(int kind, uint32_t token, uint32_t parent, int *width, int *height);

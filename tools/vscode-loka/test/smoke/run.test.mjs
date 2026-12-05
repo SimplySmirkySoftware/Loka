@@ -129,7 +129,7 @@ function fixture(kind, options = {}) {
     return options.noStatus || options.noStatusAt === steps[kind][index][0] ? 'not ready' : stepStatuses[steps[kind][index][0]];
   }});
   return {calls, acks, owner, run: async () => {
-    try { await handshake(owner, cell(kind), files, connect); } finally { Date.now = originalNow; }
+    try { await handshake(owner, {...cell(kind), moduleId: options.moduleId}, files, connect); } finally { Date.now = originalNow; }
   }};
 }
 test('steps: trust once, ordered acks, fresh UI and next-step deadlines, K1 control', async () => {
@@ -141,10 +141,17 @@ test('steps: trust once, ordered acks, fresh UI and next-step deadlines, K1 cont
   assert.deepEqual(f.calls.filter(c => /^step-/.test(c[0])).map(c => c[2] - c[1]),
     [40000, 15000, 15000, 45000, 45000, 15000]);
 });
-test('steps: Restricted Mode never clicks trust; T2 uses the same mechanism', async () => {
+test('steps: Restricted Mode never clicks trust', async () => {
   const r = fixture('R'); await r.run();
   assert.ok(!r.calls.some(c => c[1] === trustExpression));
-  await fixture('T2').run();
+});
+test('T2 reports the selected module when skipping image preview', async () => {
+  const logs = [], original = console.log;
+  console.log = line => logs.push(line);
+  try { await fixture('T2', {moduleId: 'LokaCounter'}).run(); }
+  finally { console.log = original; }
+  assert.deepEqual(logs.filter(line => line.startsWith('[skip]')),
+    ['[skip] T2 image preview: selected module LokaCounter']);
 });
 for (const [name, options, message] of [
   ['missing step', {missing: true}, /step-0 timed out/],

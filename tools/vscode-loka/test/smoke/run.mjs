@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 
 import flow from './flow.cjs';
 import {runWorkspaceCells} from './workspace.mjs';
-import {editorExpression, pickerExpression, pickerMatches, readWebview, webviewMatches, webviewDiagnostic, observe} from './observe.mjs';
+import {editorExpression, pickerExpression, pickerMatches, imagePreviewMatches, readWebview, webviewMatches, webviewDiagnostic, observe} from './observe.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const repo = resolve(here, '../../../..');
@@ -450,6 +450,13 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
         const version = await observeSave(owner, cell, cdp, name, phase, facts, apps, observationDeadline, beforeSave);
         if (phase === 'entry') beforeSave = version;
       } else if (cell.kind === 'F') apps = await observeFlow(owner, cell, cdp, name, phase, facts, apps, observationDeadline, undefined, errorCheck);
+      if (name === 'T2' && cell.moduleId === 'LokaImageSmoke') {
+        await observe(owner, () => cdp.webview(), imagePreviewMatches,
+          'visible 30 x 20 blob image with a 3 x 2 source', observationDeadline, 'T2 image',
+          body => body?.rows?.filter(row => row.tag === 'img') ?? body);
+      } else if (name === 'T2') {
+        console.log(`[skip] T2 image preview: selected module ${cell.moduleId}`);
+      }
       if (stepStatuses[name]) {
         let last = '';
         try {
@@ -507,6 +514,7 @@ async function moduleEvidence(build) {
       || isAbsolute(app.js) || app.js.split(/[\\/]/).includes('..')) throw new Error('Invalid T2 catalog');
   const wasm = await readFile(join(build, app.js.replace(/\.js$/, '.wasm')));
   console.log(`T2: tree=${build} apps[0]=${JSON.stringify({id: app.id, target: app.target})} wasm.sha256=${createHash('sha256').update(wasm).digest('hex').slice(0, 12)}`);
+  return app.id;
 }
 
 /** Cost: main once; at most four launches, each only after its predecessor succeeds. */
@@ -560,7 +568,7 @@ export async function main(env = process.env) {
     await launchCells(!!env.LOKA_WEB_BUILD, async kind => {
       try {
         owner.abort.signal.throwIfAborted();
-        if (kind === 'T2') await moduleEvidence(env.LOKA_WEB_BUILD);
+        const moduleId = kind === 'T2' ? await moduleEvidence(env.LOKA_WEB_BUILD) : undefined;
         const directory = join(owner.directory, kind);
         const workspace = join(directory, 'ws');
         const buildDirectory = kind === 'T2' ? env.LOKA_WEB_BUILD : join(directory, kind === 'F' ? 'web-build' : 'missing-build');
@@ -580,7 +588,7 @@ export async function main(env = process.env) {
         const childEnv = {...env, ...display, LOKA_SMOKE_CELL: directory, LOKA_SMOKE_KIND: kind};
         delete childEnv.WAYLAND_DISPLAY;
         const started = owner.startCode(executable, args, childEnv);
-        await handshake(owner, {kind, workspace, buildDirectory, started, skins}, {
+        await handshake(owner, {kind, workspace, buildDirectory, started, skins, moduleId}, {
           read: name => optionalRead(join(directory, name)),
           go: n => writeFile(join(directory, `go-${n}`), '', {flag: 'wx'})
         });

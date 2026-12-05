@@ -20,6 +20,34 @@ BINARY = Path("build/retro68/ppc/Release/tests/toolbox/text-store/LokaToolboxTex
 # Old text must identify exactly one edit site. Keep each mutated MacBinary in
 # its own directory so the HFS application name and resource fork stay intact.
 MUTATIONS = {
+    "always-set-data": (STORE, "TXNNewObject(file.spec(),", "TXNNewObject(0,",
+        ("    const OSErr removed", "    if (status == noErr)\n"
+         "      status = TXNSetData(object, kTXNUnicodeTextData, const_cast<UInt16 *>(buffer.units()), "
+         "buffer.bytes(), 0, kTXNEndOffset);\n    const OSErr removed")),
+    "empty-set-data": (STORE, "    const OSErr removed", "    UInt16 empty = 0;\n"
+        "    if (status == noErr && !buffer.size())\n"
+        "      status = TXNSetData(object, kTXNUnicodeTextData, &empty, 0, 0, kTXNEndOffset);\n    const OSErr removed"),
+    "delete-after-attach": (STORE, "openObject(const BirthBuffer &buffer", "openObject(BirthFile &file, const BirthBuffer &buffer",
+        ("    BirthFile file;\n", ""),
+        ("  OSStatus status = openObject(buffer, object);", "  BirthFile file;\n  OSStatus status = openObject(file, buffer, object);"),
+        ("    const OSErr removed = file.remove();", "    const OSErr removed = noErr;"),
+        ("  if (status == noErr)\n    status = TXNSetSelection", "  if (file.remove() != noErr)\n    status = paramErr;\n"
+         "  if (status == noErr)\n    status = TXNSetSelection")),
+    "delete-occupied": (STORE, "        if (err != dupFNErr)",
+        "        if (err == dupFNErr)\n          FSpDelete(&this->spec_);\n        if (err != dupFNErr)"),
+    "ignore-short-write": (STORE, "      if (count != buffer.bytes())\n        return dskFulErr;\n", ""),
+    "ignore-close": (STORE, "      return closed;", "      (void)closed;\n      return noErr;"),
+    "drop-byte-compare": (STORE, "    if (status == noErr && std::memcmp(imported.units(), buffer.units(), buffer.bytes()) != 0)\n"
+        "      return paramErr;\n", ""),
+    "wrong-volume": (STORE, "FSMakeFSSpec(volume,", "FSMakeFSSpec(0,"),
+    "swap-bytes": (STORE, "      this->units_[this->size_++] = static_cast<UInt16>(scalar);",
+        "      this->units_[this->size_++] = static_cast<UInt16>((scalar << 8) | ((scalar >> 8) & 255));"),
+    "reread-source": (STORE, "  OSStatus status = openObject(buffer, object);",
+        "  BirthBuffer second;\n  while (source.next(scalar, separator))\n    second.append(separator ? '\\r' : scalar);\n"
+        "  OSStatus status = openObject(second, object);"),
+    "publish-late-failure": (STORE, "  TXNControlTag tag", "  if (object && status == paramErr)\n"
+        "    status = noErr;\n  TXNControlTag tag"),
+    "pre13-file-birth": (MARK, "version >= 0x01308000UL", "version > 0x01008000UL"),
     "destructor-skips-parking": (CONTROLLER,
         "this->textParking_.destroy();\n#endif\n  drainNativeHandleBuckets();\n  if (clipRgn_)",
         "// omitted parking shutdown\n#endif\n  drainNativeHandleBuckets();\n  if (clipRgn_)"),
@@ -34,14 +62,15 @@ MUTATIONS = {
         "placement.kind() == TextPlacement::END"),
     "parking-refusal-class": (TEXT / "ToolboxTextParking.cpp",
         ": TEXT_STORE_REFUSED_UNSUPPORTED;", ": TEXT_STORE_REFUSED_ALLOCATION;"),
-    "allocation-refusal-class": (STORE, "status == noErr || status == memFullErr ?", "status == noErr ?"),
+    "allocation-refusal-class": (STORE, " || status == memFullErr", ""),
     "capacity-refusal-class": (STORE, "return TEXT_STORE_REFUSED_CAPACITY;", "return TEXT_STORE_REFUSED_ALLOCATION;"),
     "scalar-refusal-class": (STORE, "return TEXT_STORE_REFUSED_NOT_REPRESENTABLE;", "return TEXT_STORE_REFUSED_CAPACITY;"),
 }
 HOST = {
+    "pre13-file-birth": [("testToolboxTextStoreVersion13", "!TextensionAdmitsTextStore(0x01300000UL, true)")],
     "latch-never-clears": [("testToolboxTextStoreChangeMark", "!mark.take()")],
-    "invert-version": [("testToolboxTextStoreVersion10", "!TextensionAdmitsTextStore(0x01008000UL)"),
-                       ("testToolboxTextStoreVersion13", "TextensionAdmitsTextStore(0x01308000UL)")],
+    "invert-version": [("testToolboxTextStoreVersion10", "!TextensionAdmitsTextStore(0x01008000UL, false)"),
+                       ("testToolboxTextStoreVersion13", "TextensionAdmitsTextStore(0x01308000UL, false)")],
 }
 
 
@@ -74,18 +103,21 @@ def main():
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGTERM, terminate)
-    for name, (relative, old, new) in MUTATIONS.items():
+    for name, (relative, old, new, *additional) in MUTATIONS.items():
         if choice not in ("all", name):
             continue
         folder = ROOT / "build/toolbox-text-store-mutations" / name
         folder.mkdir(parents=True, exist_ok=True)
         path = ROOT / relative
         original = path.read_bytes()
-        if original.count(old.encode()) != 1:
-            raise ValueError(f"{name}: anchor mismatch in {relative}")
+        mutated = original
+        for before, after in [(old, new), *additional]:
+            if mutated.count(before.encode()) != 1:
+                raise ValueError(f"{name}: anchor mismatch in {relative}: {before!r}")
+            mutated = mutated.replace(before.encode(), after.encode())
         verify(name, "baseline", folder)
         try:
-            path.write_bytes(original.replace(old.encode(), new.encode()))
+            path.write_bytes(mutated)
             verify(name, "mutant", folder)
         finally:
             path.write_bytes(original)

@@ -2,9 +2,9 @@
 #define LOKA_TOOLBOX_CHANGE_MARK_HPP
 
 /** Textension 1.0 cannot reattach parked objects. */
-inline bool TextensionAdmitsTextStore(unsigned long version)
+inline bool TextensionAdmitsTextStore(unsigned long version, bool nonempty)
 {
-  return version > 0x01008000UL;
+  return nonempty ? version >= 0x01308000UL : version > 0x01008000UL;
 }
 
 /** Records transitions even when undo returns MLTE's count to its baseline. */
