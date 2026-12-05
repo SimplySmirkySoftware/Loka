@@ -322,10 +322,12 @@ namespace loka
     ManifestResult ParseManifest(const char *text,
                                  std::size_t length,
                                  PackManifest &out,
-                                 std::size_t &errorLine)
+                                 std::size_t &errorLine,
+                                 std::vector<std::size_t> *assetLines)
     {
       errorLine = 0;
       PackManifest parsed;
+      std::vector<std::size_t> lines;
 
       // Refused for the whole file rather than per field: the danger is that a
       // NUL survives into a path, and the cheapest place to be sure it cannot
@@ -425,6 +427,10 @@ namespace loka
           asset.name = fields[3];
           asset.source = fields[4];
           parsed.assets.push_back(asset);
+          if (assetLines)
+          {
+            lines.push_back(lineNumber);
+          }
         }
         else
         {
@@ -444,6 +450,10 @@ namespace loka
       }
 
       out = parsed;
+      if (assetLines)
+      {
+        assetLines->swap(lines);
+      }
       return MANIFEST_OK;
     }
 

@@ -3,6 +3,8 @@
 
 void testPackManifestParsesRecordsAndRefusesMalformedLines();
 void testPackManifestStampFollowsTheIdSpaceNotTheListing();
+void testPictureCatalogHeaderFacts();
+void testPictureCatalogHeaderRefusals();
 void testResourceHeaderGeneratesTypedNestedSymbols();
 void testResourceHeaderRefusesAmbiguousCppSurfaces();
 void testResourceHeaderHandlesFiftyThousandSymbols();
