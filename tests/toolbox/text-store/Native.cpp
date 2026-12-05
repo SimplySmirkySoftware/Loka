@@ -168,7 +168,10 @@ namespace
       *count -= failure == SHORT_ODD ? 1 : 2;
       return err;
     }
-    return STORE_RESULT(FSWrite, FSWrite(fork, count, bytes));
+    OSErr err = STORE_RESULT(FSWrite, FSWrite(fork, count, bytes));
+    if (err == noErr)
+      observeBirthWrite(bytes, *count);
+    return err;
   }
   OSErr closeFork(short fork)
   {
@@ -198,8 +201,10 @@ namespace
       record("fork closed before Unicode import", phase == CLOSED && fileType == kTXNUnicodeTextFile);
     if (failure == OBJECT || (failure == FILE_OBJECT && spec))
       return memFullErr;
+    beforeBirthImport(spec, window, *rect, options, type, fileType, encoding, ref);
     OSStatus err = STORE_RESULT(
         TXNNewObject, TXNNewObject(spec, window, rect, options, type, fileType, encoding, object, frame, ref));
+    afterBirthImport();
     if (*object)
       ++createdObjects;
     if (spec)

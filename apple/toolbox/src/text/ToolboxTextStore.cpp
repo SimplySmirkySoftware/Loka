@@ -294,6 +294,7 @@ TextStoreBirth ToolboxTextStore::create(ToolboxTextParking &parking,
     more = source.next(scalar, separator);
   }
   TXNObject object = 0;
+  ToolboxTextParking::PortScope birthPort(parking);
   OSStatus status = openObject(buffer, object);
   TXNControlTag tag = kTXNInlineStateTag;
   TXNControlData data;
