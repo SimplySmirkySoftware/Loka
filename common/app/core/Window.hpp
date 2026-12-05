@@ -4,6 +4,7 @@
 #include "app/layout/LayoutGap.hpp"
 #include "app/layout/RailSpacing.hpp"
 #include "app/core/DialogResultDelivery.hpp"
+#include "app/core/PictureSource.hpp"
 #include "app/core/DocumentFacts.hpp"
 
 #include <cassert>
@@ -26,10 +27,6 @@ namespace loka
 {
   namespace app
   {
-    namespace doc
-    {
-      class PicturePack;
-    }
     namespace testing
     {
 #ifdef TEST_BUILD
@@ -123,7 +120,7 @@ private:
   friend class Window;
   template <class PropsT> friend struct WindowDefinition;
   // The window factory supplies the config borrow in resolved props for Window construction.
-  loka::app::doc::PicturePack *picturePack_;
+  loka::app::doc::PictureSource pictureSource_;
   RootDefinition root_;
 
   struct InitialSceneHandoff
@@ -176,7 +173,7 @@ public:
         onIdleUserData(0),
         onKeyPressFn(0),
         onKeyPressUserData(0),
-        picturePack_(0),
+        pictureSource_(),
         initialSceneHandoff_(0)
   {
   }
@@ -200,7 +197,7 @@ public:
         onIdleUserData(rhs.onIdleUserData),
         onKeyPressFn(rhs.onKeyPressFn),
         onKeyPressUserData(rhs.onKeyPressUserData),
-        picturePack_(rhs.picturePack_),
+        pictureSource_(rhs.pictureSource_),
         root_(rhs.root_),
         initialSceneHandoff_(rhs.initialSceneHandoff_)
   {
@@ -430,7 +427,7 @@ public:
   }
 
   Window(PlatformContext *context, const WindowProps &props = WindowProps())
-      : picturePack_(props.picturePack_),
+      : pictureSource_(props.pictureSource_),
         context_(context),
         tracker_(0),
         titleStorage_(),
@@ -521,10 +518,10 @@ public:
     }
   }
 
-  /** Config-owned pack for attached nodes, or null when none was registered. */
-  loka::app::doc::PicturePack *picturePack() const
+  /** Borrows the picture source selected at window creation. */
+  const loka::app::doc::PictureSource &pictureSource() const
   {
-    return this->picturePack_;
+    return this->pictureSource_;
   }
 
   PlatformContext *context() const
@@ -553,7 +550,7 @@ protected:
 
 private:
   // Fixed by the constructor before Scene seeding and borrowed by this window's attached nodes.
-  loka::app::doc::PicturePack *const picturePack_;
+  const loka::app::doc::PictureSource pictureSource_;
   friend class ::App;
   /** App admission supplies the surrounding StateTracker transaction. */
   void applyDocumentFacts(const loka::app::DocumentFacts &facts)
