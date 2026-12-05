@@ -161,6 +161,7 @@
 #include "ScenarioProfileTests.hpp"
 #include "LrpkFormatTests.hpp"
 #include "LrpkStagerTests.hpp"
+#include "PicturePackTests.hpp"
 #include "PackManifestTests.hpp"
 #include "LrpcPathTests.hpp"
 #include "LrpkGoldenBytesTests.hpp"
