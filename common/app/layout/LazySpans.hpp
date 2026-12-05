@@ -50,12 +50,12 @@ namespace loka
           ALLOC
         };
         /** BUILDING admits append/finish. REBUILD leaves the baseline available
-            for a full begin. DUPLICATE reuses completed prefixes and reports their availability on recovery. */
+            for a full begin. REPEATED reuses completed prefixes and reports their availability on recovery. */
         enum Action
         {
           BUILDING,
           APPLIED,
-          DUPLICATE,
+          REPEATED,
           REBUILD,
           REFUSED
         };
@@ -162,7 +162,7 @@ namespace loka
             bool recovered = this->published_ != READY;
             this->published_ = READY;
             this->phase_ = IDLE;
-            return Result(DUPLICATE, recovered, recovered);
+            return Result(REPEATED, recovered, recovered);
           }
           this->phase_ = FILLING;
           return BUILDING;
@@ -302,7 +302,7 @@ namespace loka
         Result edit(Edit kind, const Stamp &previous, const Stamp &next, unsigned i, int height)
         {
           if (status() == READY && this->completed_ == next)
-            return DUPLICATE;
+            return REPEATED;
           if (status() != READY || !(previous == this->completed_))
             return REBUILD;
           Stamp expected = previous;
