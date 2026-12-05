@@ -49,9 +49,9 @@ public:
   loka::app::URLReceiveSeatBase *takeURLReceiveSeat();
 
   AppComposition &operator<<(const loka::app::doc::Pictures &pictures);
-  loka::app::doc::PicturePack *picturePack() const
+  const loka::app::doc::PictureSource &pictureSource() const
   {
-    return this->picturePack_;
+    return this->pictureSource_;
   }
 
   std::vector<AppComponent *> build();
@@ -71,7 +71,7 @@ private:
   loka::app::URLReceiveSeatBase *urlReceiveSeat_;
   loka::app::URLOpenerBase *urlOpener_;
   // build delivers the config borrow to static windows; App keeps it for roster windows.
-  loka::app::doc::PicturePack *picturePack_;
+  loka::app::doc::PictureSource pictureSource_;
   void (*openPicturePack_)(loka::app::doc::PicturePack &, PlatformContext *);
   AppComposition(const AppComposition &);
   AppComposition &operator=(const AppComposition &);

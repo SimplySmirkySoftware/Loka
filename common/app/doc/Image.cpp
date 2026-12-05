@@ -2,7 +2,6 @@
 
 #include "app/FileImageSource.hpp"
 #include "app/ImageProjection.hpp"
-#include "app/doc/PicturePack.hpp"
 
 namespace loka
 {
@@ -22,8 +21,9 @@ namespace loka
 
       bool ImageNode::readImage(PlatformContext *context, Window &window, core::resource::Image &out) const
       {
-        if (PicturePack *pack = window.picturePack())
-          return pack->load(this->props.source, context, out);
+        const PictureSource &source = window.pictureSource();
+        if (source.pack())
+          return source.load(this->props.source, context, out);
         return LoadFileImage(context, app::detail::PortableImageFile(this->props.source), out);
       }
 
@@ -35,7 +35,7 @@ namespace loka
 
       bool ImageNode::apply(const ImageProps &incoming)
       {
-        const bool changed = !this->props.source.equals(incoming.source);
+        const bool changed = this->props.compareSource(incoming) != 0;
         this->props = incoming;
         Projection::apply(*this, changed);
         return true;

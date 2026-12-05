@@ -824,7 +824,7 @@ void testDocumentImagePackSelection()
     for (unsigned i = 0; i < 2; ++i)
     {
       Window &window = *app.adoptedWindows()[i];
-      LOKA_VERIFY(window.picturePack() == (registered ? &config.pack : 0));
+      LOKA_VERIFY(window.pictureSource().pack() == (registered ? &config.pack : 0));
       Node *node = documentImage(window);
       LOKA_VERIFY(projectedImage(node)->props.image_->get().width() == (registered ? 41 : 'L'));
       std::string html, markdown;
@@ -894,8 +894,10 @@ void testDocumentImagePackLifecycle()
   Node *block = documentImage(window);
   core::State<Image> *state = projectedImage(block)->props.image_;
   LOKA_VERIFY(state->get().width() == 41 && decoder.decodes == 1);
-  LOKA_VERIFY(doc::Image("map", "New label").applyPropsToNode(block));
-  LOKA_VERIFY(doc::Image("map", "New label", doc::ImageSize(7, 8)).applyPropsToNode(block));
+  LOKA_VERIFY(doc::Image(picture_pack_fixture::borrowedName(), core::String("New label")).applyPropsToNode(block));
+  LOKA_VERIFY(decoder.decodes == 1);
+  LOKA_VERIFY(doc::Image(picture_pack_fixture::borrowedName(), core::String("New label"), doc::ImageSize(7, 8))
+                  .applyPropsToNode(block));
   checkImageSize(projectedImage(block), 7, 8);
   LOKA_VERIFY(decoder.decodes == 1);
   LOKA_VERIFY(doc::Image("single", "Missing").applyPropsToNode(block));

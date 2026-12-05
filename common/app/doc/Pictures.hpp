@@ -29,6 +29,11 @@ namespace loka
         {
           pack.open(context);
         }
+        static bool
+        load(PicturePack &pack, const core::String &name, PlatformContext *context, core::resource::Image &out)
+        {
+          return pack.load(name, context, out);
+        }
         PicturePack &pack_;
       };
     } // namespace doc
@@ -37,10 +42,10 @@ namespace loka
 
 inline AppComposition &AppComposition::operator<<(const loka::app::doc::Pictures &pictures)
 {
-  assert(!this->picturePack_ && "one picture pack per composition");
-  if (!this->picturePack_)
+  assert(!this->pictureSource_.pack() && "one picture pack per composition");
+  if (!this->pictureSource_.pack())
   {
-    this->picturePack_ = &pictures.pack();
+    this->pictureSource_ = loka::app::doc::PictureSource(pictures.pack(), loka::app::doc::Pictures::load);
     this->openPicturePack_ = &loka::app::doc::Pictures::open;
   }
   return *this;

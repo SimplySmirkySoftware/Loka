@@ -55,7 +55,7 @@ WindowProps &WindowProps::operator=(const WindowProps &rhs)
     this->refuseContentWrite();
     return *this;
   }
-  this->picturePack_ = rhs.picturePack_;
+  this->pictureSource_ = rhs.pictureSource_;
   this->titleStatePtr = rhs.titleStatePtr;
   this->displayTitleStatePtr = rhs.displayTitleStatePtr;
   this->visibilityStatePtr = rhs.visibilityStatePtr;

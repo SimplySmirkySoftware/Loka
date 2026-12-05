@@ -94,13 +94,17 @@ namespace loka
               size(size)
         {
         }
+        int compareSource(const ImageProps &other) const
+        {
+          return style_internal::CompareLinkTargets(LinkTarget(this->source), LinkTarget(other.source));
+        }
         /** Cost: retained reconciliation compares source, label and dimensions until a difference. */
         bool operator<(const scene::PropsBase &rhs) const
         {
           if (rhs.propsTypeId() != this->propsTypeId())
             return false;
           const ImageProps &other = static_cast<const ImageProps &>(rhs);
-          const int order = style_internal::CompareLinkTargets(LinkTarget(this->source), LinkTarget(other.source));
+          const int order = this->compareSource(other);
           if (order)
             return order < 0;
           const int label = style_internal::CompareLinkTargets(LinkTarget(this->alt), LinkTarget(other.alt));

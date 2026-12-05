@@ -73,7 +73,7 @@ namespace
     {
       Observation &seen = *this->props.observation;
       ++seen.attaches;
-      seen.pack = this->attachedContext()->window()->picturePack();
+      seen.pack = this->attachedContext()->window()->pictureSource().pack();
       seen.open = seen.pack && seen.pack->isOpen();
     }
     virtual void composeNode(NodeComposition &) {}
@@ -231,5 +231,5 @@ void testPicturePackWindowRegistration()
 #else
   std::puts("[skip] duplicate registration death pin requires Linux debug without ASan");
 #endif
-  LOKA_VERIFY(composition.picturePack() == &first);
+  LOKA_VERIFY(composition.pictureSource().pack() == &first);
 }

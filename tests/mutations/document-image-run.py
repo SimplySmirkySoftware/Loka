@@ -9,7 +9,7 @@ DOC = ROOT / "common/app/doc"
 IMAGE = DOC / "Image.hpp"
 SCREEN = DOC / "Image.cpp"
 PROJECTION = DOC.parent / "ImageProjection.hpp"
-PACK_LOAD = "return pack->load(this->props.source, context, out);"
+PACK_LOAD = "return source.load(this->props.source, context, out);"
 TAG = DOC / "detail/HtmlImage.hpp"
 FRAMES = DOC / "detail/ContainerWriter.hpp"
 MUTATIONS = [
@@ -20,17 +20,19 @@ MUTATIONS = [
      "if (node.lifecycleFact() == scene::NODE_FACT_ATTACHED)\n            project(node);",
      "/* skip retained projection */", "FileProjection"),
     ("pack-refusal-reads-file", SCREEN, PACK_LOAD,
-     "{ if (pack->load(this->props.source, context, out)) return true; }", "PackRefusals"),
+     "{ if (source.load(this->props.source, context, out)) return true; }", "PackRefusals"),
     ("good-pack-reads-file", SCREEN, PACK_LOAD,
-     "return pack->isOpen() ? LoadFileImage(context, app::detail::PortableImageFile(this->props.source), out)"
-     " : pack->load(this->props.source, context, out);", "PackSelection"),
-    ("size-rereads-picture", SCREEN, "!this->props.source.equals(incoming.source);",
-     "!this->props.source.equals(incoming.source) || this->props.size < incoming.size"
+     "return source.load(this->props.source, context, out)"
+     " && LoadFileImage(context, app::detail::PortableImageFile(this->props.source), out);", "PackSelection"),
+    ("source-handle-equals", SCREEN, "this->props.compareSource(incoming) != 0;",
+     "!this->props.source.equals(incoming.source);", "PackLifecycle"),
+    ("size-rereads-picture", SCREEN, "this->props.compareSource(incoming) != 0;",
+     "this->props.compareSource(incoming) != 0 || this->props.size < incoming.size"
      " || incoming.size < this->props.size;", "PackLifecycle"),
     ("skip-detach-drop", SCREEN, "Projection::drop(*this);", "/* keep image */", "PackLifecycle"),
     ("skip-fact-drop", SCREEN, "Projection::lifecycleChanged(*this, next);", "(void)next;", "PackLifecycle"),
     ("replace-with-empty-on-refusal", SCREEN, PACK_LOAD,
-     "{ if (!pack->load(this->props.source, context, out)) out = core::resource::Image::Empty(); return true; }",
+     "{ if (!source.load(this->props.source, context, out)) out = core::resource::Image::Empty(); return true; }",
      "PackLifecycle"),
     ("publish-failed-load", PROJECTION, "context && node.readImage(context, *window, next)",
      "context && (node.readImage(context, *window, next), true)", "FileProjection"),

@@ -22,7 +22,9 @@ public:
    * definitions: nullable results are reserved for allocation-style failure
    * such as OOM, while contract misuse should assert elsewhere.
    */
-  virtual Window *create(PlatformContext *context, loka::app::doc::PicturePack *picturePack = 0) const = 0;
+  virtual Window *
+  create(PlatformContext *context,
+         const loka::app::doc::PictureSource &pictureSource = loka::app::doc::PictureSource()) const = 0;
   virtual WindowDefinitionBase *clone() const = 0;
 
   WindowDefinitionBase *nextInComposition;
@@ -49,7 +51,8 @@ template <class PropsT> struct WindowDefinition : public WindowDefinitionBase
   {
     return cloneWindowDefinition(*this);
   }
-  virtual Window *create(PlatformContext *context, loka::app::doc::PicturePack *picturePack = 0) const
+  virtual Window *create(PlatformContext *context,
+                         const loka::app::doc::PictureSource &pictureSource = loka::app::doc::PictureSource()) const
   {
     assert(context && "WindowDefinition::create requires PlatformContext");
     if (this->props.rootDefinitionRefused())
@@ -72,7 +75,7 @@ template <class PropsT> struct WindowDefinition : public WindowDefinitionBase
         return 0;
       }
     }
-    resolved.picturePack_ = picturePack;
+    resolved.pictureSource_ = pictureSource;
     return context->createWindow(resolved);
   }
 
