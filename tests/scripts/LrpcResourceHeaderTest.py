@@ -103,19 +103,33 @@ def check_picture_outputs(root, lrpc, compiler):
             fail("staging failure changed an existing file or stranded a staging file")
         temporary(blocked).unlink()
 
-    for failed in (package, header, catalog, stamp):
+    manifest_a = manifest.read_bytes()
+    manifest_b = manifest_a.replace(b"42 image", b"43 image")
+    manifest.write_bytes(manifest_b)
+    pack()
+    generation_b = {p: p.read_bytes() for p in outputs}
+
+    for failed in outputs:
+        manifest.write_bytes(manifest_a)
         pack()
-        before = snapshot()
+        generation_a = {p: p.read_bytes() for p in outputs}
+        if any(generation_a[p] == generation_b[p] for p in outputs):
+            fail("fixture must distinguish both generations of every output")
+        manifest.write_bytes(manifest_b)
         env = dict(os.environ, LOKA_LRPC_TEST_FAIL_COMMIT_PATH=str(failed))
         pack(expected=1, env=env)
         if any(temporary(p).exists() for p in outputs):
             fail("commit failure stranded staging files")
-        if failed == package and snapshot() != before:
-            fail("package refusal changed a companion")
-        if failed in (header, catalog) and any(p.exists() for p in (header, catalog, stamp)):
-            fail("failed header pair left a companion")
-        if failed == stamp and (stamp.exists() or not catalog.exists() or not header.exists()):
-            fail("stamp refusal mishandled published headers")
+        for p in outputs:
+            if failed == package:
+                expected = generation_a[p]
+            elif p == package or (failed == stamp and p != stamp):
+                expected = generation_b[p]
+            else:
+                expected = None
+            actual = p.read_bytes() if p.exists() else None
+            if actual != expected:
+                fail("{} has unexpected contents after {} rename failure".format(p.name, failed.name))
 
 
 def main():

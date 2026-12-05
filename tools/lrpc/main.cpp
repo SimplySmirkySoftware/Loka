@@ -762,6 +762,8 @@ namespace
     NativePath path;
     const NativeChar *role;
     const NativeChar *stageError;
+    const void *bytes;
+    std::size_t size;
 
     NativePath temporary() const
     {
@@ -786,20 +788,13 @@ namespace
     }
   };
 
-  struct OutputBytes
-  {
-    const PackOutput &output;
-    const void *bytes;
-    std::size_t size;
-  };
-
-  void RemoveStagingFiles(const OutputBytes *begin, const OutputBytes *end)
+  void RemoveStagingFiles(const PackOutput *const *begin, const PackOutput *const *end)
   {
     for (; begin != end; ++begin)
     {
-      if (!begin->output.path.empty())
+      if (!(*begin)->path.empty())
       {
-        RemoveFile(begin->output.temporary());
+        RemoveFile((*begin)->temporary());
       }
     }
   }
@@ -1158,13 +1153,27 @@ int main(int argc, char **argv)
   // one place. So the sets are built once and crossed once, and adding an
   // output later means adding it to a list that is already checked against
   // everything.
-  const PackOutput pack = {
-      outputPath, LRPC_NATIVE_TEXT("package"), LRPC_NATIVE_TEXT("cannot create package staging file")};
-  const PackOutput header = {
-      headerPath, LRPC_NATIVE_TEXT("resource header"), LRPC_NATIVE_TEXT("cannot write resource header")};
-  const PackOutput pictures = {
-      picturePath, LRPC_NATIVE_TEXT("picture catalog"), LRPC_NATIVE_TEXT("cannot write picture catalog")};
-  const PackOutput stampFile = {stampPath, LRPC_NATIVE_TEXT("stamp"), LRPC_NATIVE_TEXT("cannot write stamp")};
+  char line[32];
+  const int printed = std::sprintf(line, "%lu\n", static_cast<unsigned long>(stamp));
+  PackOutput pack = {
+      outputPath, LRPC_NATIVE_TEXT("package"), LRPC_NATIVE_TEXT("cannot create package staging file"), 0, 0};
+  const PackOutput header = {headerPath,
+                             LRPC_NATIVE_TEXT("resource header"),
+                             LRPC_NATIVE_TEXT("cannot write resource header"),
+                             resourceHeader.data(),
+                             resourceHeader.size()};
+  const PackOutput pictures = {picturePath,
+                               LRPC_NATIVE_TEXT("picture catalog"),
+                               LRPC_NATIVE_TEXT("cannot write picture catalog"),
+                               catalog.data(),
+                               catalog.size()};
+  const PackOutput stampFile = {stampPath,
+                                LRPC_NATIVE_TEXT("stamp"),
+                                LRPC_NATIVE_TEXT("cannot write stamp"),
+                                line,
+                                static_cast<std::size_t>(printed)};
+  const PackOutput *const artifacts[] = {&pack, &header, &pictures, &stampFile};
+  const std::size_t count = sizeof(artifacts) / sizeof(artifacts[0]);
   const NativePath base = DirectoryOf(manifestPath);
   std::vector<NativePath> assetPaths(manifest.assets.size());
   for (std::size_t i = 0; i < manifest.assets.size(); ++i)
@@ -1196,10 +1205,10 @@ int main(int argc, char **argv)
     // Named by role as well as by path: two outputs that collide often share
     // a spelling, and "Z.tmp and Z.tmp name the same file" tells the author
     // nothing about which two things met there.
-    pack.listPaths(outputPaths, outputNames);
-    stampFile.listPaths(outputPaths, outputNames);
-    header.listPaths(outputPaths, outputNames);
-    pictures.listPaths(outputPaths, outputNames);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+      artifacts[i]->listPaths(outputPaths, outputNames);
+    }
     for (std::size_t i = 0; i < outputPaths.size(); ++i)
     {
       outputs.push_back(CollisionKey(outputPaths[i]));
@@ -1272,31 +1281,25 @@ int main(int argc, char **argv)
   // generated stamp exists to make impossible. AGENTS.md's failure-atomicity
   // policy states the general form: never destroy the old value before its
   // replacement exists.
-  char line[32];
-  const int printed = std::sprintf(line, "%lu\n", static_cast<unsigned long>(stamp));
+  pack.bytes = package.empty() ? 0 : &package[0];
+  pack.size = package.size();
   if (!stampPath.empty() && printed <= 0)
   {
     return FailAt(stampFile.stageError, stampFile.temporary());
   }
-  const OutputBytes artifacts[] = {{pack, package.empty() ? 0 : &package[0], package.size()},
-                                   {header, resourceHeader.data(), resourceHeader.size()},
-                                   {pictures, catalog.data(), catalog.size()},
-                                   {stampFile, line, static_cast<std::size_t>(printed)}};
-  const std::size_t count = sizeof(artifacts) / sizeof(artifacts[0]);
   for (std::size_t i = 0; i < count; ++i)
   {
-    const OutputBytes &artifact = artifacts[i];
-    if (!artifact.output.path.empty()
-        && !WriteNewFile(
-            artifact.output.temporary(), static_cast<const unsigned char *>(artifact.bytes), artifact.size))
+    const PackOutput &artifact = *artifacts[i];
+    if (!artifact.path.empty()
+        && !WriteNewFile(artifact.temporary(), static_cast<const unsigned char *>(artifact.bytes), artifact.size))
     {
       RemoveStagingFiles(artifacts, artifacts + i);
-      return FailAt(artifact.output.stageError, artifact.output.temporary());
+      return FailAt(artifact.stageError, artifact.temporary());
     }
   }
   for (std::size_t i = 0; i < count; ++i)
   {
-    const PackOutput &output = artifacts[i].output;
+    const PackOutput &output = *artifacts[i];
     if (output.path.empty() || CommitByRename(output.temporary(), output.path))
     {
       continue;
