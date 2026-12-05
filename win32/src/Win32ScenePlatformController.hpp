@@ -237,7 +237,9 @@ public:
   }
   /** Once per refused leaf visit, restore its inputs and arm the root timer. O(1), no rows walked. */
   void refuseMeasurement(loka::app::scene::Node *node, const loka::app::scene::LayoutState &state);
-  /** Consume one matching root WM_TIMER before requesting layout. */
+  /** Check each root WM_TIMER in O(1). Once per accepted timer the window synchronously
+      enqueues the root projection via SceneProjectionTransaction::enqueue, which searches
+      the Scene's pending targets. The later layout visits the root subtree. */
   bool consumeMeasurementRetry(HWND hwnd, UINT_PTR id);
   /** Queue root layout and wake the message loop. */
   void requestRelayout();

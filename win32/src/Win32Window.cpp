@@ -405,7 +405,7 @@ LRESULT CALLBACK Win32Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         self->scenePlatformController_->requestRelayout();
         return 0;
       }
-      break;
+      return DefWindowProcW(hwnd, msg, wParam, lParam);
     case WM_MOUSEWHEEL:
     case kMouseHorizontalWheelMessage:
       if (Win32ScrollViewContext::forwardMouseWheel(hwnd, msg, wParam, lParam))

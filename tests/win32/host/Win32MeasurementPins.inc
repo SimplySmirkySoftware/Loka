@@ -76,10 +76,27 @@ namespace
     LOKA_VERIFY(measurementCalls() == calls);
   }
 
+  class RecordingMeasurementController : public Win32ScenePlatformController
+  {
+  public:
+    explicit RecordingMeasurementController(unsigned &requests)
+        : requests_(requests)
+    {
+    }
+    virtual void requestRelayout()
+    {
+      ++this->requests_;
+    }
+
+  private:
+    unsigned &requests_;
+  };
+
   void pinMeasurement(bool attributed)
   {
     std::printf("context pins: %s\n", attributed ? "AttributedText" : "Text");
-    Win32ScenePlatformController controller;
+    unsigned immediateRequests = 0;
+    RecordingMeasurementController controller(immediateRequests);
     HostWindow root;
     controller.rootHwnd_ = &root;
     MutableState<String> text(String::Literal("sample words for wrapping"));
@@ -228,7 +245,7 @@ namespace
     node.layout(&controller, state);
     LOKA_VERIFY(measurementCalls() > calls);
 
-    const unsigned immediateBeforeRefusal = controller.immediateRequests;
+    const unsigned immediateBeforeRefusal = immediateRequests;
     state.width = 104;
     win32_host::failMeasure = true;
     const int refusedAdvance = node.layout(&controller, state);
@@ -240,10 +257,10 @@ namespace
     LOKA_VERIFY(static_cast<Win32RetirableContext *>(node.getContext())->queryPaintDamage(query).kind
                 == PAINT_ANSWER_REFUSED);
     calls = measurementCalls();
-    LOKA_VERIFY(controller.immediateRequests == immediateBeforeRefusal);
+    LOKA_VERIFY(immediateRequests == immediateBeforeRefusal);
     LOKA_VERIFY(controller.deferredRetries.pending());
     controller.deferredRetries.flush(controller, node, state);
-    LOKA_VERIFY(controller.immediateRequests == immediateBeforeRefusal);
+    LOKA_VERIFY(immediateRequests == immediateBeforeRefusal);
     LOKA_VERIFY(controller.deferredRetries.pending());
     LOKA_VERIFY(state.height == 0);
     win32_host::failMeasure = false;
@@ -275,7 +292,7 @@ namespace
         LOKA_VERIFY(state.height == 0 && IsRectEmpty(&window->rect));
         win32_host::failDC = win32_host::failMetrics = win32_host::failConversion = false;
         calls = measurementCalls();
-        LOKA_VERIFY(controller.immediateRequests == immediateBeforeRefusal);
+        LOKA_VERIFY(immediateRequests == immediateBeforeRefusal);
         LOKA_VERIFY(controller.deferredRetries.pending());
         controller.deferredRetries.flush(controller, node, state);
         LOKA_VERIFY(!controller.deferredRetries.pending());

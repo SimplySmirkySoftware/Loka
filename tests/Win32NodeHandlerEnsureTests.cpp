@@ -1244,7 +1244,7 @@ namespace
   UINT_PTR WINAPI recordMeasurementTimer(HWND hwnd, UINT_PTR id, UINT interval, TIMERPROC callback)
   {
     MeasurementTimerCalls &calls = *measurementTimerCalls;
-    LOKA_VERIFY(hwnd == calls.root && id && interval == 500 && !callback);
+    LOKA_VERIFY(hwnd == calls.root && id == 854 && interval == 500 && !callback);
     if (calls.sets)
       LOKA_VERIFY(id == calls.id);
     calls.id = id;
@@ -1371,6 +1371,7 @@ void testWin32AttributedTextPaintRouting()
     {
       loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
       controller.relayout(320, 240);
+      LOKA_VERIFY((Node::LayoutInputsCheckpoint(*node).inputs() & NODE_DIRTY_PROPS) != 0);
       LOKA_VERIFY(!liveTable.valid() && !scene.hasPendingInvalidation());
       LOKA_VERIFY(!takeMeasurementWake(rootWindow));
       LOKA_VERIFY(!PeekMessageW(&message, rootWindow, WM_SIZE, WM_SIZE, PM_REMOVE));
@@ -1398,8 +1399,60 @@ void testWin32AttributedTextPaintRouting()
 
     controller.refuseMeasurement(node, attributedSeat(320));
     LOKA_VERIFY(calls.sets == 3);
+    const UINT_PTR oldTimer = calls.id;
     loka::dsl::testing::SceneTestAccess::unmount(scene);
-    LOKA_VERIFY(calls.kills == 2 && !controller.consumeMeasurementRetry(rootWindow, calls.id));
+    LOKA_VERIFY(calls.kills == 2 && !controller.consumeMeasurementRetry(rootWindow, oldTimer));
+
+    Scene replacement((Boundary<Tree<AttributedText> >(Props<AttributedText>(&declaration))));
+    replacement.mount(&controller);
+    loka::dsl::testing::SceneTestAccess::updateAttached(replacement, true);
+    settle(replacement);
+    BoundaryNode *replacementRoot = root(replacement);
+    LOKA_VERIFY(replacementRoot && replacementRoot->childrenHead());
+    controller.onChange(replacementRoot, NODE_DIRTY_NONE, false);
+    controller.relayout(320, 240);
+    while (takeMeasurementWake(rootWindow))
+    {
+    }
+    LOKA_VERIFY(!controller.consumeMeasurementRetry(rootWindow, oldTimer));
+    LOKA_VERIFY(!replacement.hasPendingInvalidation() && !takeMeasurementWake(rootWindow));
+
+    AttributedTextNode *replacementLeaf = replacementRoot->childrenHead()->asAttributedTextNode();
+    LOKA_VERIFY(replacementLeaf);
+    replacementLeaf->requeueLayoutInputs(NODE_DIRTY_PROPS);
+    loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
+    controller.relayout(321, 240);
+    LOKA_VERIFY(calls.sets == 4 && calls.kills == 2);
+
+    HWND otherRoot = attributedHost();
+    MeasurementTimerCalls otherCalls = {otherRoot, 0, 0, 0, false};
+    {
+      Win32ScenePlatformController other(otherRoot, controller.displayScale());
+      AttributedTextNode otherLeaf(declaration.props);
+      measurementTimerCalls = &otherCalls;
+      other.refuseMeasurement(&otherLeaf, attributedSeat(320));
+      LOKA_VERIFY(otherCalls.sets == 1);
+
+      // A stale message on a rearmed HWND may consume that root's new timer once.
+      measurementTimerCalls = &calls;
+      LOKA_VERIFY(controller.consumeMeasurementRetry(rootWindow, oldTimer));
+      LOKA_VERIFY(!controller.consumeMeasurementRetry(rootWindow, oldTimer) && calls.kills == 3);
+      controller.requestRelayout();
+      LOKA_VERIFY(replacement.hasPendingInvalidation() && takeMeasurementWake(rootWindow));
+      loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
+      replacement.flushInvalidation();
+      LOKA_VERIFY(calls.sets == 5 && !replacement.hasPendingInvalidation());
+      loka::dsl::testing::SceneTestAccess::unmount(replacement);
+      LOKA_VERIFY(calls.kills == 4);
+
+      measurementTimerCalls = &otherCalls;
+      LOKA_VERIFY(otherCalls.kills == 0 && other.consumeMeasurementRetry(otherRoot, otherCalls.id));
+      other.refuseMeasurement(&otherLeaf, attributedSeat(320));
+      LOKA_VERIFY(otherCalls.sets == 2 && otherCalls.kills == 1);
+    }
+    // The second controller releases its armed timer without a Scene unmount.
+    LOKA_VERIFY(IsWindow(otherRoot) && otherCalls.kills == 2);
+    LOKA_VERIFY(DestroyWindow(otherRoot));
     measurementTimerCalls = 0;
   }
   LOKA_VERIFY(loka::core::testing::lokaAllocRawLive() == 0);

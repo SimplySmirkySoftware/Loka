@@ -4,6 +4,7 @@
 #include "app/nodes/AttributedText.hpp"
 #include "support/LokaAllocFailure.hpp"
 #include "support/PropsReconciliation.hpp"
+#include "support/Win32ImportRefusal.hpp"
 #include "Win32App.hpp"
 #include "Win32Window.hpp"
 #include "Win32ScenePlatformController.hpp"
@@ -648,6 +649,12 @@ namespace
   };
   MeasurementPumpProbe *measurementPump = 0;
 
+  LRESULT WINAPI answerUnrelatedTimer(HWND, UINT msg, WPARAM id, LPARAM payload)
+  {
+    LOKA_VERIFY(msg == WM_TIMER && id == 855 && payload == 0);
+    return 37;
+  }
+
   LRESULT CALLBACK observeMeasurementTimer(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
   {
     MeasurementPumpProbe &probe = *measurementPump;
@@ -697,6 +704,11 @@ void testWin32MeasurementRetryPump()
     static_cast<Win32ScenePlatformController *>(loka::dsl::testing::SceneTestAccess::platformController(scene))
         ->relayout(320, 240);
     LOKA_VERIFY(!probe.hasTextArea() && !scene.hasPendingInvalidation());
+    {
+      Win32ImportRefusal defaultProc(
+          "user32.dll", "DefWindowProcW", reinterpret_cast<ULONG_PTR>(&answerUnrelatedTimer));
+      LOKA_VERIFY(SendMessageW(window.hwnd(), WM_TIMER, 855, 0) == 37);
+    }
     measurementPump = &probe;
     probe.previous = reinterpret_cast<WNDPROC>(
         SetWindowLongPtrW(window.hwnd(), GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&observeMeasurementTimer)));
