@@ -1507,6 +1507,9 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
         ${PROJECT_SOURCE_DIR}/tests/scripts/LrpcStageWriteFailureTest.py
         $<TARGET_FILE:LokaLrpcTestTool>
         ${PROJECT_SOURCE_DIR}/example/ScrapbookUI/ASSETS.LRP)
+    add_test(NAME scriptToolboxPicturePackDrift
+      COMMAND bash ${PROJECT_SOURCE_DIR}/tests/toolbox/picture-pack/check-drift.sh
+        $<TARGET_FILE:LokaLrpcTestTool>)
     add_test(NAME scriptLrpcResourceHeader
       COMMAND python3
         ${PROJECT_SOURCE_DIR}/tests/scripts/LrpcResourceHeaderTest.py

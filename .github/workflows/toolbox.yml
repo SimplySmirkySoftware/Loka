@@ -69,6 +69,7 @@ jobs:
               # MAME rig; build it here so a source change that breaks it fails
               # in CI instead of on the next rig run (#1126).
               cmake --build --preset retro68-68k-release --target LokaPaintDamage68K_APPL
+              cmake --build --preset retro68-68k-release --target LokaPicturePack68K_APPL
 
               # Keep the optional example outside the shipping size inventory.
               # Check only the real consumer here; Linux CI owns host fixtures.
@@ -231,6 +232,7 @@ jobs:
               cmake --preset retro68-ppc-release -G "Unix Makefiles" \
                 -DLOKA_TOOLBOX_MULTIVERSAL_INTERFACES=ON
               cmake --build --preset retro68-ppc-release
+              cmake --build --preset retro68-ppc-release --target LokaPicturePackPPC_APPL
 
               # Keep the optional example outside the shipping size inventory.
               # Check only the real consumer here; Linux CI owns host fixtures.

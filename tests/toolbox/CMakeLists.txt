@@ -226,6 +226,11 @@ function(loka_add_paragraph_probe)
   set_property(TARGET ${target}_APPL PROPERTY EXCLUDE_FROM_ALL TRUE)
 endfunction()
 loka_add_paragraph_probe()
+set(picture_probe "LokaPicturePack${LOKA_CLASSIC_TARGET_SUFFIX}")
+loka_add_toolbox_test_application(${picture_probe} LokaAppleToolboxCore
+  src/PicturePackStandaloneMain.cpp PaintDamageSize.r)
+target_include_directories(${picture_probe} PRIVATE ${CMAKE_SOURCE_DIR}/tests/standalone)
+set_property(TARGET ${picture_probe} ${picture_probe}_APPL PROPERTY EXCLUDE_FROM_ALL TRUE)
 
 # Deliberate timing-only twin of the attributed-string probe registration above.
 configure_file(
