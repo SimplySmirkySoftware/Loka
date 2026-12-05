@@ -15,11 +15,23 @@
 class Win32ScenePlatformController : public loka::app::scene::IPlatformController
 {
 public:
-  MeasurementRetryQueue relayoutRetries;
-  virtual void requestRelayout() { this->relayoutRetries.request(); }
+  MeasurementRetryQueue deferredRetries;
+  unsigned immediateRequests;
+  virtual void requestRelayout()
+  {
+    ++this->immediateRequests;
+  }
+  void refuseMeasurement(loka::app::scene::Node *node, const loka::app::scene::LayoutState &state)
+  {
+    if (!node)
+      return;
+    node->requeueLayoutInputs(state.inputs);
+    this->deferredRetries.request();
+  }
 
   Win32ScenePlatformController()
-      : rootHwnd_(0),
+      : immediateRequests(0),
+        rootHwnd_(0),
         small_(),
         large_()
   {

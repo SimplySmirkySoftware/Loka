@@ -228,6 +228,7 @@ namespace
     node.layout(&controller, state);
     LOKA_VERIFY(measurementCalls() > calls);
 
+    const unsigned immediateBeforeRefusal = controller.immediateRequests;
     state.width = 104;
     win32_host::failMeasure = true;
     const int refusedAdvance = node.layout(&controller, state);
@@ -239,13 +240,15 @@ namespace
     LOKA_VERIFY(static_cast<Win32RetirableContext *>(node.getContext())->queryPaintDamage(query).kind
                 == PAINT_ANSWER_REFUSED);
     calls = measurementCalls();
-    LOKA_VERIFY(controller.relayoutRetries.pending());
-    controller.relayoutRetries.flush(controller, node, state);
-    LOKA_VERIFY(controller.relayoutRetries.pending());
+    LOKA_VERIFY(controller.immediateRequests == immediateBeforeRefusal);
+    LOKA_VERIFY(controller.deferredRetries.pending());
+    controller.deferredRetries.flush(controller, node, state);
+    LOKA_VERIFY(controller.immediateRequests == immediateBeforeRefusal);
+    LOKA_VERIFY(controller.deferredRetries.pending());
     LOKA_VERIFY(state.height == 0);
     win32_host::failMeasure = false;
-    controller.relayoutRetries.flush(controller, node, state);
-    LOKA_VERIFY(!controller.relayoutRetries.pending());
+    controller.deferredRetries.flush(controller, node, state);
+    LOKA_VERIFY(!controller.deferredRetries.pending());
     LOKA_VERIFY(measurementCalls() > calls && state.height > 0);
     calls = measurementCalls();
     node.layout(&controller, state);
@@ -272,9 +275,10 @@ namespace
         LOKA_VERIFY(state.height == 0 && IsRectEmpty(&window->rect));
         win32_host::failDC = win32_host::failMetrics = win32_host::failConversion = false;
         calls = measurementCalls();
-        LOKA_VERIFY(controller.relayoutRetries.pending());
-        controller.relayoutRetries.flush(controller, node, state);
-        LOKA_VERIFY(!controller.relayoutRetries.pending());
+        LOKA_VERIFY(controller.immediateRequests == immediateBeforeRefusal);
+        LOKA_VERIFY(controller.deferredRetries.pending());
+        controller.deferredRetries.flush(controller, node, state);
+        LOKA_VERIFY(!controller.deferredRetries.pending());
         LOKA_VERIFY(measurementCalls() > calls && state.height > 0);
       }
     }

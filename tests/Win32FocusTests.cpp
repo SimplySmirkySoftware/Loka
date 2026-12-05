@@ -1,6 +1,9 @@
 #include "app/nodes/controls/TextEditorRequests.hpp"
 #include "support/TextBufferFixture.hpp"
 #include "Win32FocusTests.hpp"
+#include "app/nodes/AttributedText.hpp"
+#include "support/LokaAllocFailure.hpp"
+#include "support/PropsReconciliation.hpp"
 #include "Win32App.hpp"
 #include "Win32Window.hpp"
 #include "Win32ScenePlatformController.hpp"
@@ -626,6 +629,89 @@ static void runWin32FocusCompletionTail()
 
 
 void testWin32FocusCompletionTailClock() { runWin32FocusCompletionTail(); }
+
+namespace
+{
+  struct MeasurementPumpProbe
+  {
+    HWND child;
+    WNDPROC previous;
+    unsigned deliveries;
+    DWORD started;
+
+    bool hasTextArea() const
+    {
+      RECT rect;
+      LOKA_VERIFY(GetClientRect(this->child, &rect));
+      return !IsRectEmpty(&rect);
+    }
+  };
+  MeasurementPumpProbe *measurementPump = 0;
+
+  LRESULT CALLBACK observeMeasurementTimer(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+  {
+    MeasurementPumpProbe &probe = *measurementPump;
+    if (msg != WM_TIMER)
+      return CallWindowProcW(probe.previous, hwnd, msg, wParam, lParam);
+
+    Scene &scene = *Win32Window::FromHwnd(hwnd)->scene();
+    LOKA_VERIFY(!probe.hasTextArea() && !scene.hasPendingInvalidation());
+    if (++probe.deliveries == 1)
+      loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
+    const LRESULT result = CallWindowProcW(probe.previous, hwnd, msg, wParam, lParam);
+    LOKA_VERIFY(!probe.hasTextArea() && scene.hasPendingInvalidation());
+    return result;
+  }
+
+  void CALLBACK checkMeasurementRecovery(HWND, UINT, UINT_PTR, DWORD)
+  {
+    if (measurementPump->hasTextArea() || GetTickCount() - measurementPump->started >= 5000)
+      PostQuitMessage(0);
+  }
+} // namespace
+
+void testWin32MeasurementRetryPump()
+{
+  using namespace loka::app;
+  using namespace loka::app::scene;
+  using namespace PropsReconciliationSupport;
+  loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 0);
+  {
+    NullPlatformContext context;
+    AttributedText declaration(Styled("retry", Bold));
+    Win32Window window(&context,
+                       WindowProps()
+                           .frame(60, 60, 400, 300)
+                           .visible(true)
+                           .scene(new Scene(Boundary<Tree<AttributedText> >(Props<AttributedText>(&declaration)))));
+    WindowAdmissionTestApp admission(window);
+    admission.flush();
+    CompletionApp app(window);
+    Scene &scene = *window.scene();
+    Node *leaf = root(scene)->childrenHead();
+    MeasurementPumpProbe probe = {
+        FindWindowExW(window.hwnd(), NULL, L"LOKA_ATTRIBUTED_TEXT", NULL), 0, 0, GetTickCount()};
+    LOKA_VERIFY(probe.hasTextArea());
+    leaf->requeueLayoutInputs(NODE_DIRTY_PROPS);
+    loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
+    static_cast<Win32ScenePlatformController *>(loka::dsl::testing::SceneTestAccess::platformController(scene))
+        ->relayout(320, 240);
+    LOKA_VERIFY(!probe.hasTextArea() && !scene.hasPendingInvalidation());
+    measurementPump = &probe;
+    probe.previous = reinterpret_cast<WNDPROC>(
+        SetWindowLongPtrW(window.hwnd(), GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&observeMeasurementTimer)));
+    LOKA_VERIFY(probe.previous);
+    const UINT_PTR watchdog = SetTimer(NULL, 0, 50, &checkMeasurementRecovery);
+    LOKA_VERIFY(watchdog);
+    app.run();
+    KillTimer(NULL, watchdog);
+    SetWindowLongPtrW(window.hwnd(), GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(probe.previous));
+    measurementPump = 0;
+    window.setApp(0);
+    LOKA_VERIFY(probe.deliveries == 2 && probe.hasTextArea() && !scene.hasPendingInvalidation());
+  }
+  loka::core::testing::allowLokaAllocRaw();
+}
 
 void testWin32FocusPostedRequest()
 {

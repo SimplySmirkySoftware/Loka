@@ -235,7 +235,11 @@ public:
   {
     return this->displayFont_.find(style);
   }
-  /** Schedule through the existing WM_SIZE layout path, never reenter layout. */
+  /** Once per refused leaf visit, restore its inputs and arm the root timer. O(1), no rows walked. */
+  void refuseMeasurement(loka::app::scene::Node *node, const loka::app::scene::LayoutState &state);
+  /** Consume one matching root WM_TIMER before requesting layout. */
+  bool consumeMeasurementRetry(HWND hwnd, UINT_PTR id);
+  /** Queue root layout and wake the message loop. */
   void requestRelayout();
   loka::app::TextShaping textShaping() const { return this->textShaping_; }
   /** One construction-time height for Row alignment and Button layout;
@@ -274,6 +278,28 @@ public:
   void queueNativeRetirement(HWND hwnd);
 
 private:
+  /** Owns the first outstanding measurement retry for this root. */
+  class MeasurementRetry
+  {
+  public:
+    MeasurementRetry()
+        : armed_(NULL)
+    {
+    }
+    ~MeasurementRetry()
+    {
+      this->cancel();
+    }
+    void arm(HWND hwnd);
+    bool consume(HWND hwnd, UINT_PTR id);
+    void cancel();
+
+  private:
+    HWND armed_;
+    MeasurementRetry(const MeasurementRetry &);
+    MeasurementRetry &operator=(const MeasurementRetry &);
+  };
+  MeasurementRetry measurementRetry_;
   Win32TextParking textParking_;
   // A rail declares one binding after its ledger.
   TextStoreAdmissionBinding textStoreBinding_;

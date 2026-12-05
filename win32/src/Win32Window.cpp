@@ -399,6 +399,13 @@ LRESULT CALLBACK Win32Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
       return 0;
     switch (msg)
     {
+    case WM_TIMER:
+      if (self->scenePlatformController_ && self->scenePlatformController_->consumeMeasurementRetry(hwnd, wParam))
+      {
+        self->scenePlatformController_->requestRelayout();
+        return 0;
+      }
+      break;
     case WM_MOUSEWHEEL:
     case kMouseHorizontalWheelMessage:
       if (Win32ScrollViewContext::forwardMouseWheel(hwnd, msg, wParam, lParam))
