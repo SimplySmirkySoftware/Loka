@@ -309,6 +309,20 @@ target_compile_definitions(LokaLinkPressProbeMacOS PRIVATE
   LOKA_PROBE_REVISION="${LOKA_MAC_PROBE_REVISION}")
 
 if(NOT LOKA_MAC_OS_10_4)
+  set(picture_fixture ${PROJECT_SOURCE_DIR}/tests/picture-pack/modern)
+  set(picture_resources ${picture_fixture}/PROBE.LRP ${picture_fixture}/decoy/probe-b.png)
+  set_source_files_properties(${picture_resources} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  add_executable(LokaPicturePackMacOS EXCLUDE_FROM_ALL MACOSX_BUNDLE
+    ${PROJECT_SOURCE_DIR}/tests/macos/PicturePackPin.mm
+    ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
+    ${LOKA_MACOS_CORE_SOURCES} ${COMMON_SOURCES}
+    ${picture_resources})
+  loka_configure_scenario_test_bundle(LokaPicturePackMacOS
+    "com.cubenoy22.loka.picture-pack" "tests")
+  add_dependencies(LokaTestsMacOS LokaPicturePackMacOS)
+  add_test(NAME LokaPicturePackMacOS COMMAND LokaPicturePackMacOS)
+  set_tests_properties(LokaPicturePackMacOS PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+
   # URLReceiveProbe-Info.plist.in embeds the same revision as the executable.
   set(LOKA_URL_RECEIVE_PROBE_REVISION "${LOKA_MAC_PROBE_REVISION}")
   add_executable(LokaURLReceiveProbeMacOS EXCLUDE_FROM_ALL MACOSX_BUNDLE
