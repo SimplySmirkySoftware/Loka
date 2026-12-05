@@ -1,8 +1,9 @@
 #include "app/doc/PicturePack.hpp"
 
 #include "app/PlatformContext.hpp"
+#include "core/StringAccess.hpp"
 #include "core/resource/Image.hpp"
-#include "platform/StringUTF8.hpp"
+#include "platform/String.hpp"
 #include "platform/file/FileByteSource.hpp"
 #include <algorithm>
 #include <cstring>
@@ -18,25 +19,38 @@ namespace loka
 
       namespace
       {
-        const PictureRow *FindPicture(const PictureCatalog &catalog, const core::String &name)
+        const PictureRow *FindPicture(const PictureCatalog &catalog, platform::Utf8View name)
         {
-          std::string bytes;
-          if (!platform::CollectUtf8(name, bytes))
-            return 0;
           std::size_t first = 0, end = catalog.count;
           while (first < end)
           {
             const std::size_t mid = first + (end - first) / 2;
             const PictureRow &row = catalog.rows[mid];
-            const int order = std::memcmp(bytes.c_str(), row.name, std::min(bytes.size(), row.nameLength));
-            if (order < 0 || (order == 0 && bytes.size() < row.nameLength))
+            const std::size_t prefix = std::min(name.length, row.nameLength);
+            const int order = prefix ? std::memcmp(name.bytes, row.name, prefix) : 0;
+            if (order < 0 || (order == 0 && name.length < row.nameLength))
               end = mid;
-            else if (order > 0 || bytes.size() > row.nameLength)
+            else if (order > 0 || name.length > row.nameLength)
               first = mid + 1;
             else
               return &row;
           }
           return 0;
+        }
+
+        const PictureRow *FindPicture(const PictureCatalog &catalog, const core::String &name)
+        {
+          const core::Managed<platform::String> &handle = core::StringAccess::handle(name);
+          platform::Utf8View view = {};
+          if (!handle.isValid() || handle->queryUtf8(view))
+            return FindPicture(catalog, view);
+
+          std::string scratch;
+          if (!handle->appendUtf8(scratch))
+            return 0;
+          view.bytes = scratch.data();
+          view.length = scratch.size();
+          return FindPicture(catalog, view);
         }
 
         class LoadedBag
