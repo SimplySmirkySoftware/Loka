@@ -1369,7 +1369,12 @@ void testWin32AttributedTextPaintRouting()
     {
       // Without a root HWND, SetTimer(NULL, ...) would create a thread timer nobody cancels.
       Win32ScenePlatformController rootless(NULL, loka::win32::Win32DisplayScale(96, loka::app::RailMetrics()));
-      rootless.refuseMeasurement(node, attributedSeat(320));
+      node->takeLayoutInputs();
+      LayoutState refused = attributedSeat(320);
+      refused.inputs = NODE_DIRTY_PROPS;
+      rootless.refuseMeasurement(node, refused);
+      // The inputs survive even though no timer can be armed.
+      LOKA_VERIFY((Node::LayoutInputsCheckpoint(*node).inputs() & NODE_DIRTY_PROPS) != 0);
       LOKA_VERIFY(calls.sets == 0 && calls.kills == 0);
     }
     node->requeueLayoutInputs(NODE_DIRTY_PROPS);
