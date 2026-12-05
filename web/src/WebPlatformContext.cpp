@@ -3,6 +3,14 @@
 #include "WebTestHooks.hpp"
 #include "WebWindow.hpp"
 #include <new>
+#ifdef __EMSCRIPTEN__
+#include "platform/file/AppLocation.hpp"
+
+bool WebPlatformContext::openFile(const loka::file::File &item, loka::platform::file::FileHandle &out) const
+{
+  return loka::platform::file::ResolveApplicationItem(item, out);
+}
+#endif
 App *WebPlatformContext::createApp(AppConfigurable *config, NativeModuleHandle, int) const
 {
   return new (std::nothrow) WebApp(config, this->session_);

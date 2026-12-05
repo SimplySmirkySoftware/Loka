@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+
+async function picture(client, index) {
+  return client.evaluate(`(async () => {
+    const img = document.images[${index}];
+    const src = img.getAttribute('src');
+    if (src) await img.decode();
+    const rect = img.getBoundingClientRect();
+    return {src, natural: [img.naturalWidth, img.naturalHeight], size: [rect.width, rect.height]};
+  })()`);
+}
+
+export async function runFileAssetCells(client, navigate) {
+  for (const mode of ['app', 'preview']) {
+    await navigate('file-assets.html?cell=' + mode);
+    assert.equal(await client.evaluate('window.loadError ?? null'), null);
+    assert.equal(await client.evaluate('fixture._fixture_packaged_text()'), 0, 'read-only packaged text');
+    assert.equal(await client.evaluate('web.start()'), 0);
+    assert.equal(await client.evaluate('document.images.length'), 4);
+    const sizes = [[3, 2], [5, 4], null, mode === 'preview' ? [7, 6] : null];
+    for (const [index, expected] of sizes.entries()) {
+      const {src, natural, size} = await picture(client, index);
+      if (expected) assert.match(src, /^blob:/);
+      else assert.equal(src, null);
+      assert.deepEqual(natural, expected || [0, 0]);
+      assert.deepEqual(size, expected || [0, 0]);
+    }
+
+    await client.evaluate('window.retained = document.images[0]');
+    const click = i => client.evaluate(`web.click(+document.querySelectorAll('button')[${i}].dataset.lokaToken)`);
+    assert.equal(await click(0), 0);
+    const beforeMiss = await picture(client, 0);
+    assert.deepEqual(beforeMiss.natural, [5, 4], 'successful retained replacement');
+    assert.equal(await click(1), 0);
+    assert.deepEqual(await picture(client, 0), beforeMiss);
+    assert.equal(await client.evaluate('document.images[0] === retained'), true);
+    await client.evaluate('web.dispose(); web.completed.then(() => true)');
+    assert.deepEqual(client.errors, []);
+    console.log(mode + ' file assets, retained replacement and read-only text passed');
+  }
+}

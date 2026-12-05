@@ -15,12 +15,24 @@ namespace loka
         {
           return false;
         }
+#ifdef __EMSCRIPTEN__
+        out.displayPath = loka::core::String::Literal(WebPackageRoot) + "/" + item.relativePath();
+        out.kind = item.kind();
+        return true;
+#else
         return false;
+#endif
       }
 
       bool ResolveApplicationSidecar(const loka::file::File &item, FileHandle &out)
       {
+#ifdef __EMSCRIPTEN__
+        (void)item;
+        out = FileHandle();
+        return false;
+#else
         return ResolveApplicationItem(item, out);
+#endif
       }
     } // namespace file
   } // namespace platform
