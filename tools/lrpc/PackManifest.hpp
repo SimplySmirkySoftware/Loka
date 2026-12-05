@@ -116,11 +116,13 @@ namespace loka
         declaration order, which is the index `Writer::addBag()` returns.
 
         @param errorLine 1-based line of the refusal, or 0 when the whole file
-                         is at fault. */
+                         is at fault.
+        @param assetLines Optional physical line numbers in parsed asset order, replaced on success. */
     ManifestResult ParseManifest(const char *text,
                                  std::size_t length,
                                  PackManifest &out,
-                                 std::size_t &errorLine);
+                                 std::size_t &errorLine,
+                                 std::vector<std::size_t> *assetLines = 0);
 
     /** Checks the three supported structural requirements in source order:
 
