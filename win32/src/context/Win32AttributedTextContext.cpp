@@ -133,7 +133,7 @@ short Win32AttributedTextContext::layout(loka::app::scene::IPlatformController *
       ReleaseDC(this->hwnd(), dc);
     if (!built)
     {
-      this->controller()->refuseTextMeasurement(this->node_, state);
+      this->controller()->refuseMeasurement(this->node_, state);
       this->clearMeasurement();
     }
   }
