@@ -92,6 +92,26 @@ if(LOKA_WIN32_TOP_LEVEL_SOURCE_NORMALIZED STREQUAL
     LOKA_WIN32_REPOSITORY_ROOT_NORMALIZED)
   include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/LokaWin32VisualStyles.cmake)
 
+  # File::Application() resolves from the executable directory. Keep the two
+  # sidecars there even for generators that normally append a config subdir.
+  set(picture_fixture "${PROJECT_SOURCE_DIR}/tests/picture-pack/modern")
+  set(picture_deployment "${CMAKE_CURRENT_BINARY_DIR}/picture-pack-テスト")
+  configure_file("${picture_fixture}/PROBE.LRP" "${picture_deployment}/PROBE.LRP" COPYONLY)
+  configure_file("${picture_fixture}/decoy/probe-b.png" "${picture_deployment}/probe-b.png" COPYONLY)
+  add_executable(LokaPicturePackWin32 EXCLUDE_FROM_ALL
+    ${PROJECT_SOURCE_DIR}/tests/win32/PicturePackPin.cpp)
+  target_link_libraries(LokaPicturePackWin32 PRIVATE LokaWin32Core)
+  target_include_directories(LokaPicturePackWin32 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  set_target_properties(LokaPicturePackWin32 PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${picture_deployment}>")
+  loka_enable_warnings(LokaPicturePackWin32)
+  loka_enable_win32_visual_styles(LokaPicturePackWin32)
+  if(MSVC)
+    target_compile_options(LokaPicturePackWin32 PRIVATE /utf-8)
+  endif()
+  add_test(NAME LokaPicturePackWin32 COMMAND LokaPicturePackWin32)
+  set_tests_properties(LokaPicturePackWin32 PROPERTIES TIMEOUT 60)
+
   set(LOKA_WIN32_SCENARIO_PRESENTATION_COMMON_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../tests/scenarios/ScenarioTypes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../tests/scenarios/StartupScenarios.cpp
