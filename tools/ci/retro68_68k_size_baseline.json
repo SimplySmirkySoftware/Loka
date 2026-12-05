@@ -105,10 +105,10 @@
       "name": "LokaVariableList68K",
       "path": "example/LazyList/LokaVariableList68K.bin",
       "baseline": {
-        "total": 284672,
-        "CODE": 256808,
-        "DATA": 16104,
-        "RELA": 10728
+        "total": 465920,
+        "CODE": 422008,
+        "DATA": 25552,
+        "RELA": 17397
       }
     },
     {

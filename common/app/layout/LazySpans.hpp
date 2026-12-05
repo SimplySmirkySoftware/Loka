@@ -260,13 +260,13 @@ namespace loka
         {
           return core::LokaAllocationSite("LazySpans", "Prefix");
         }
-        unsigned bound(int edge, bool near) const
+        unsigned bound(int edge, bool nearEdge) const
         {
           unsigned lo = 0, hi = this->completed_.length;
           while (lo < hi)
           {
             unsigned mid = lo + (hi - lo) / 2;
-            if (near ? this->ends_[mid + 1] <= edge : this->ends_[mid] < edge)
+            if (nearEdge ? this->ends_[mid + 1] <= edge : this->ends_[mid] < edge)
               lo = mid + 1;
             else
               hi = mid;
