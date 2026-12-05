@@ -1366,6 +1366,12 @@ void testWin32AttributedTextPaintRouting()
     Win32ImportRefusal armHook("user32.dll", "SetTimer", reinterpret_cast<ULONG_PTR>(&recordMeasurementTimer));
     Win32ImportRefusal cancelHook(
         "user32.dll", "KillTimer", reinterpret_cast<ULONG_PTR>(&recordMeasurementCancellation));
+    {
+      // Without a root HWND, SetTimer(NULL, ...) would create a thread timer nobody cancels.
+      Win32ScenePlatformController rootless(NULL, loka::win32::Win32DisplayScale(96, loka::app::RailMetrics()));
+      rootless.refuseMeasurement(node, attributedSeat(320));
+      LOKA_VERIFY(calls.sets == 0 && calls.kills == 0);
+    }
     node->requeueLayoutInputs(NODE_DIRTY_PROPS);
     for (int attempt = 0; attempt != 3; ++attempt)
     {
