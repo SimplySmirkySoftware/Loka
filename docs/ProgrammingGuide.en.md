@@ -2480,6 +2480,13 @@ Pass `doc::ImageSize(480, 320)` as the third argument to supply a positive
 width and height in CSS pixels. HTML adds both attributes to the image, and
 Markdown emits the same raw HTML image tag as its own block.
 
+A Classic application draws PICT files, not PNG. The host tool
+`LokaPictGen map.png map.pict --size 480 320` turns a PNG into a 1-bit PICT
+that `ImageView().file("map.pict")` can show. At 480 x 320 the picture is at
+most 20,436 bytes and is held in memory while it is shown, so keep Classic
+pictures within the application's memory partition. The tool's output has been
+checked on a Mac II class machine only.
+
 Include `app/doc/List.hpp` and `app/doc/Quote.hpp` to group document blocks.
 
 ```cpp

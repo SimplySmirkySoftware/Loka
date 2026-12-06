@@ -33,6 +33,7 @@ namespace
     return std::fclose(file) == 0 && complete;
   }
 
+  // Deliberate publisher twin of tools/pictgen/Publisher.cpp.
   /** A unique sibling file belongs to this call until rename publishes it. */
   bool replaceFile(const char *path, const std::string &bytes)
   {
