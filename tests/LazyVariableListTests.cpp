@@ -1106,6 +1106,10 @@ void testLazyListBaseSeedSurvivesFirstRefusal()
   f.window(9, 10);
   LOKA_VERIFY(f.canvas()->placement().extent.frame.height == 240);
   verifyPass(f, 180, f.list);
+  // The successor build is refused once; B keeps its rows and seeded base.
+  f.scene.flushInvalidation();
+  f.window(9, 10);
+  verifyPass(f, 180, f.list);
   f.drain();
   f.window(9, 3);
 
