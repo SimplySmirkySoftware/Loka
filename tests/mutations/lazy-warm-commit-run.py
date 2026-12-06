@@ -18,6 +18,9 @@ ATTACH = "              this->composeTree(accepted.root, declarationContext, COM
 HANDOFF = "          pending.take();"
 OUTGOING = "published->instance == (commitB ? 2 : 3)"
 MUTATIONS = [
+    ("keep-discarded-requests", "common/app/scene/boundary/detail/BranchSeatDeclaration.hpp",
+     "          if (this->isSet())\n            this->get()->seats.cancelReservationRequests();\n", "",
+     "testLazyScopeDiscardedNestedRequests", "RequestAccess::requestsObserving(owner, owner.discarded) == 0"),
     ("omit-check", BOUNDARY, GUARD, "", PIN, OUTGOING),
     ("before-attach", BOUNDARY, GUARD, "", PIN, OUTGOING, (ATTACH, GUARD + ATTACH)),
     ("after-replace-child", BOUNDARY, GUARD, "", PIN,

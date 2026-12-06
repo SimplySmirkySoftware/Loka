@@ -2,6 +2,7 @@
 #include "app/layout/CanvasLayout.hpp"
 #include "app/nodes/Text.hpp"
 #include "app/nodes/nestable/LazyList.hpp"
+#include "app/nodes/nestable/Keyed.hpp"
 #include "app/nodes/nestable/Match.hpp"
 #include "app/nodes/nestable/Show.hpp"
 #include "platform/null/NullScenePlatformController.hpp"
@@ -1520,4 +1521,176 @@ void testLazyWindowSuccessfulAttachRedirects()
   checkWarmRedirect(false, SHORTEN_B);
   checkWarmRedirect(false, EDIT_B);
   warm = 0;
+}
+
+namespace
+{
+  typedef loka::dsl::testing::SeatBuildRequestAccess RequestAccess;
+  namespace seat = loka::app::scene::detail;
+  typedef reservation::SeatNodes<reservation::Nodes<FragmentNode, 1> > FragmentSeats;
+  class NestedRequestBoundary;
+  class NestedRequestGeneration;
+  struct NestedRequestProps : NodePropsBase<NestedRequestProps>
+  {
+    typedef NestedRequestProps TypeTag;
+    typedef NestedRequestGeneration NodeType;
+    explicit NestedRequestProps(NestedRequestBoundary *value)
+        : owner(value)
+    {
+    }
+    bool operator<(const PropsBase &) const
+    {
+      return false;
+    }
+    NestedRequestBoundary *owner;
+  };
+
+  class NestedRequestGeneration : public LazyScopeNode
+  {
+  public:
+    typedef NestedRequestProps Props;
+    typedef Props TypeTag;
+    explicit NestedRequestGeneration(const Props &p)
+        : props(p)
+    {
+      this->state(inner, 0);
+    }
+    virtual void declareScope(NodeComposition &c);
+    virtual void attachNode(NodeComposition &);
+    Props props;
+    NodeState<int> inner;
+  };
+
+  class NestedRequestReservation
+  {
+  public:
+    explicit NestedRequestReservation(BoundaryNode &owner)
+        : owner_(owner),
+          seat_(0)
+    {
+    }
+    NestedRequestReservation(const NestedRequestReservation &other)
+        : owner_(other.owner_),
+          seat_(0)
+    {
+    }
+    bool prepare()
+    {
+      if (!this->seat_)
+      {
+        seat::SeatLayoutTable table;
+        LOKA_VERIFY(table.append(seat::NodeSlotLayout::of<NestedRequestGeneration>(1)));
+        LOKA_VERIFY(table.append(seat::NodeSlotLayout::of<FragmentNode>(2)));
+        this->seat_ = this->owner_.installSeatReservation(table, seat::PRESERVE_INSTALLED);
+      }
+      return this->seat_ != 0;
+    }
+    bool accepts(int) const
+    {
+      return true;
+    }
+    const seat::SeatReservation *reservation() const
+    {
+      return this->seat_;
+    }
+
+  private:
+    BoundaryNode &owner_;
+    const seat::SeatReservation *seat_;
+  };
+
+  class NestedRequestBoundary : public BoundaryNodeFor<NestedRequestBoundary>
+  {
+  public:
+    explicit NestedRequestBoundary(const BoundaryPropsFor<NestedRequestBoundary> &p)
+        : BoundaryNodeFor<NestedRequestBoundary>(p),
+          declaring(0),
+          discarded(0),
+          leaves(0),
+          failAttach(false)
+    {
+      this->state(key, 0);
+    }
+    virtual void composeNode(NodeComposition &c)
+    {
+      c.declare(LazyScope(*this->key.state(), NestedRequestProps(this), NestedRequestReservation(*this)));
+    }
+    void declareNested(NodeComposition &c)
+    {
+      c.declare(Keyed(*this->declaring->inner.state(), this, &NestedRequestBoundary::declareLeaf, FragmentSeats()));
+    }
+    void declareLeaf(NodeComposition &c)
+    {
+      ++this->leaves;
+      c.declare(Fragment());
+    }
+    virtual bool flushViewDirtyImmediately(NodeDirtyFlags) const
+    {
+      return false;
+    }
+    NodeState<int> key;
+    NestedRequestGeneration *declaring;
+    const StateBase *discarded;
+    int leaves;
+    bool failAttach;
+  };
+
+  void NestedRequestGeneration::declareScope(NodeComposition &c)
+  {
+    this->props.owner->declaring = this;
+    c.declare(Keyed(*this->inner.state(), this->props.owner, &NestedRequestBoundary::declareNested, FragmentSeats()));
+  }
+
+  void NestedRequestGeneration::attachNode(NodeComposition &)
+  {
+    if (this->props.owner->key.get() == 1)
+    {
+      this->props.owner->discarded = this->inner.state();
+      LOKA_VERIFY(RequestAccess::requestsObserving(*this->props.owner, this->props.owner->discarded) == 2);
+      this->props.owner->key.set(0);
+      if (this->props.owner->failAttach)
+        this->props.owner->noteComposeAllocationFailure();
+    }
+  }
+
+  void drainNestedRequests(Scene &scene)
+  {
+    for (int i = 0; i < 5; ++i)
+      scene.flushInvalidation();
+  }
+
+  void checkDiscardedNestedRequests(bool failAttach)
+  {
+    NullScenePlatformController platform;
+    Scene scene((Boundary<NestedRequestBoundary>()));
+    scene.mount(&platform);
+    SceneTestAccess::updateAttached(scene, true);
+    scene.flushInvalidation();
+    NestedRequestBoundary &owner = *static_cast<NestedRequestBoundary *>(SceneTestAccess::rootBoundary(scene));
+    NestedRequestGeneration *installed = owner.declaring;
+    owner.failAttach = failAttach;
+    owner.key.set(1);
+    drainNestedRequests(scene);
+    LOKA_VERIFY(owner.discarded);
+    LOKA_VERIFY(RequestAccess::requestsObserving(owner, owner.discarded) == 0);
+    LOKA_VERIFY(RequestAccess::requestsObserving(owner, installed->inner.state()) == 2);
+
+    owner.key.set(2);
+    drainNestedRequests(scene);
+    NestedRequestGeneration *current = owner.declaring;
+    LOKA_VERIFY(current != installed && RequestAccess::requestsObserving(owner, current->inner.state()) == 2);
+    const int before = owner.leaves;
+    current->inner.set(1);
+    drainNestedRequests(scene);
+    LOKA_VERIFY(owner.leaves == before + 1);
+    SceneTestAccess::unmount(scene);
+    scene.flushInvalidation();
+    platform.drainNativeRetirements();
+  }
+} // namespace
+
+void testLazyScopeDiscardedNestedRequests()
+{
+  checkDiscardedNestedRequests(false);
+  checkDiscardedNestedRequests(true);
 }

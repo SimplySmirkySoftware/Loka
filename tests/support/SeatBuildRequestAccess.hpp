@@ -27,6 +27,15 @@ namespace loka
         {
           return owner.branchSeats_.plans()[0].seat()->declaredBranchSeats()->plans()[0].seat()->seatReservation();
         }
+        static unsigned requestsObserving(::loka::app::scene::BoundaryNode &owner, const core::StateBase *source)
+        {
+          unsigned count = 0;
+          for (const ::loka::app::scene::detail::SeatReservation *seat = owner.seatReservations_.head_; seat;
+               seat = seat->next_)
+            if (seat->request().source_ == source)
+              ++count;
+          return count;
+        }
         static unsigned scopeReferences(const ::loka::app::scene::detail::SeatReservation &seat)
         {
           return (seat.request().source_ != 0 ? 1u : 0u) + (seat.request().position_.parent != 0 ? 1u : 0u);
