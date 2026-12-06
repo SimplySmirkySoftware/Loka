@@ -9,6 +9,7 @@
 #include "app/MenuSources.hpp"
 #include "core/util/OwnedDef.hpp"
 #include "app/core/DialogResultDelivery.hpp"
+#include "app/core/PictureSource.hpp"
 #include <cassert>
 #include "app/url/URLOpenKind.hpp"
 #include "app/url/ReceiveResult.hpp"
@@ -199,6 +200,8 @@ private:
   loka::app::URLReceiveSeatBase *urlReceiveSeat_;
   /** Config-owned borrow; remains valid through App retirement and destruction. */
   loka::app::URLOpenerBase *urlOpener_;
+  // App::run keeps the config borrow after build for roster windows.
+  loka::app::doc::PictureSource pictureSource_;
   /** One shared walk over this App's rows per completion with work due. */
   bool anySceneBusy() const;
   /** One receive from completion, or each entry in the launch batch. */
