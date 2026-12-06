@@ -285,6 +285,8 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       file(MAKE_DIRECTORY ${docgen_output})
 
       add_executable(LokaDocGen tools/docgen/main.cpp)
+      add_subdirectory(tools/pictgen)
+      add_subdirectory(tests/pictgen)
       add_executable(DocGenLimitedWrite ${docgen_tests}/LimitedWrite.cpp)
       add_executable(DocGenFieldGuideRender ${docgen_tests}/Render.cpp)
       target_include_directories(DocGenFieldGuideRender PRIVATE ${docgen_guide})
