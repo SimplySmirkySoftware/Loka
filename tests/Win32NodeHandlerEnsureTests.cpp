@@ -2583,6 +2583,14 @@ void testWin32NaturalQueryTimerOutcomes()
     LOKA_VERIFY(!controller.queryNaturalHeight(&styled, size) && calls.sets == 0 && size == 123);
     LOKA_VERIFY(!layout.queryNaturalHeight(&styled, size) && calls.sets == 1 && size == 123);
     LOKA_VERIFY(controller.consumeMeasurementRetry(hwnd, calls.id));
+    {
+      // The width twin: a refused Button extent arms only through the layout door.
+      Win32ImportRefusal extent("gdi32.dll", "GetTextExtentPoint32W", reinterpret_cast<ULONG_PTR>(&refuseButtonExtent));
+      ButtonNode labelled(ButtonProps().text("Save"));
+      LOKA_VERIFY(!controller.queryNaturalWidth(&labelled, size) && calls.sets == 1 && size == 123);
+      LOKA_VERIFY(!layout.queryNaturalWidth(&labelled, size) && calls.sets == 2 && size == 123);
+      LOKA_VERIFY(controller.consumeMeasurementRetry(hwnd, calls.id));
+    }
     measurementTimerCalls = 0;
   }
   LOKA_VERIFY(DestroyWindow(hwnd));
