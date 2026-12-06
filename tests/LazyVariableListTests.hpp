@@ -20,6 +20,7 @@ void testLazyListAdoptsSourceAfterReplay();
 void testLazyListResizeDuringInstallAndReattach();
 void testLazyListComposeTailOwnsItsWake();
 void testLazyListCaptureAndCancelReplay();
+void testLazyWindowSuccessfulAttachRedirects();
 void testLazyListInvalidResidentPreservesReadyBottom();
 void testLazyListSavedTailMeasuresActualResidents();
 

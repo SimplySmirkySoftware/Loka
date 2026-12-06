@@ -11,6 +11,10 @@ namespace loka
       {
       public:
         static ::loka::app::scene::Node *returning(const ::loka::app::scene::detail::SeatBuildRequest &request) { return request.outgoing_; }
+        static bool idle(const ::loka::app::scene::detail::SeatBuildRequest &request)
+        {
+          return request.phase_ == ::loka::app::scene::detail::SeatBuildRequest::IDLE;
+        }
         static core::StateBase *firstCondition(::loka::app::scene::BoundaryNode &owner)
         { return owner.branchSeats_.plans()[0].seat()->branchCondition(); }
         static void holdRetirement(::loka::app::scene::BoundaryNode &owner, bool hold)
