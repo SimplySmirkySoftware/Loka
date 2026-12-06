@@ -780,6 +780,8 @@ namespace loka
 
         virtual void declareBindings(scene::BindingToken &token)
         {
+          if (!this->hasWindowStates())
+            return;
           if (this->props.viewport)
             token.watch(*this->props.viewport, this, &WindowOwner::viewportChanged, false);
           // Observation changes registrations, never the borrowed revision fact.
@@ -797,7 +799,8 @@ namespace loka
         }
         virtual void composeNode(scene::NodeComposition &c)
         {
-          if (!this->props.recipe.admitted() || this->props.list->capacity() > LOKA_LAZYFLEX_MAX_ITEMS)
+          if (!this->hasWindowStates() || !this->props.recipe.admitted()
+              || this->props.list->capacity() > LOKA_LAZYFLEX_MAX_ITEMS)
             return;
           c.declare(scene::LazyScope(*this->selection_.state(),
                                      LazyGenerationProps<T, Family>(
@@ -806,6 +809,10 @@ namespace loka
         }
 
       private:
+        bool hasWindowStates() const
+        {
+          return this->viewport_.state() && this->selection_.state();
+        }
         void declareWindowStates(scene::NodeState<LazyViewKey> &selection)
         {
           this->declareStates(2).state(this->viewport_, core::Frame()).state(selection, LazyViewKey());

@@ -17,11 +17,13 @@ namespace loka
       template <class Row, class Arms> struct MatchRows;
       template <class Row, class Arms> class MatchFamily;
 
+      template <class K> const K &kindOperand(); // Only used in unevaluated expressions.
+
       template <class Row, class K> void requireKind(K (Row::*)() const)
       {
         // Form the types without requiring K to have a default constructor.
         (void)sizeof(const K *);
-        (void)sizeof(*static_cast<const K *>(0) < *static_cast<const K *>(0));
+        (void)sizeof(kindOperand<K>() < kindOperand<K>() ? true : false);
       }
 
       template <class Row, class U> void requireProjection()
@@ -115,7 +117,7 @@ namespace loka
             return prefix;
           if (this->kind < other.kind)
             return -1;
-          return other.kind < this->kind;
+          return other.kind < this->kind ? 1 : 0;
         }
         K kind;
       };
@@ -241,11 +243,11 @@ namespace loka
         }
         static Key selection(const Props &p, const LazyViewKey &prefix, bool unchanged, const core::State<Key> &prior)
         {
+          if (!p.recipe.admitted() || prefix.window.count > p.recipe.maximum())
+            return Key(prefix);
           if (unchanged && prefix == prior.getRef())
             return prior.getRef();
           Key key(prefix);
-          if (key.window.count > p.recipe.maximum())
-            return key;
           for (unsigned j = 0; j < key.window.count; ++j)
           {
             unsigned ordinal;

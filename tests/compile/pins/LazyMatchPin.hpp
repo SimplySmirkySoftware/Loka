@@ -8,9 +8,46 @@ enum Kind
   USER,
   BOT
 };
+#if defined(PIN_CLASS_KIND)
+struct OpaqueOrder
+{
+};
+struct ClassKind
+{
+#ifdef PIN_OPAQUE_ORDER
+  friend OpaqueOrder operator<(const ClassKind &, const ClassKind &)
+  {
+    return OpaqueOrder();
+  }
+#elif defined(PIN_SAFE_BOOL_ORDER)
+  struct Order
+  {
+    typedef void (Order::*SafeBool)() const;
+    operator SafeBool() const
+    {
+      return 0;
+    }
+  };
+  Order operator<(const ClassKind &) const
+  {
+    return Order();
+  }
+#else
+  bool operator<(const ClassKind &) const
+  {
+    return false;
+  }
+#endif
+};
+#endif
 struct ChatRow
 {
-#if defined(PIN_KIND_MISSING)
+#if defined(PIN_CLASS_KIND)
+  ClassKind lazyKind() const
+  {
+    return ClassKind();
+  }
+#elif defined(PIN_KIND_MISSING)
   Kind kind() const
   {
     return USER;

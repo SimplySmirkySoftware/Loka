@@ -70,7 +70,7 @@ namespace
   {
     typedef Bubble TypeTag;
     typedef Line<I> NodeType;
-    explicit Bubble(const Message &m)
+    explicit Bubble(const Message &m = Message())
         : text(m.text),
           height(m.height),
           resident(false)
@@ -93,6 +93,10 @@ namespace
         return false;
       const Bubble &other = static_cast<const Bubble &>(rhs);
       return text != other.text ? text < other.text : height < other.height;
+    }
+    bool operator!=(const Bubble &other) const
+    {
+      return text != other.text || height != other.height;
     }
     int lazyHeight(const LazyItemOffer &offer) const
     {
@@ -771,6 +775,60 @@ namespace
     LOKA_VERIFY(m.line<0>()->instance == id);
   }
 } // namespace
+namespace
+{
+  template <class Owner> class HeapStateWindow : public Owner
+  {
+  public:
+    explicit HeapStateWindow(const typename Owner::PropsType &props)
+        : Owner(props)
+    {
+    }
+    virtual void *allocateStateMemory(size_t, size_t)
+    {
+      return 0;
+    }
+  };
+
+  template <class Props> void checkWindowStateRefusals(const Props &props, Data &d)
+  {
+    using namespace loka::core::testing;
+    BoundaryDefinition<Props, HeapStateWindow<typename Props::NodeType> > definition(props);
+    for (int refused = 1; refused <= 2; ++refused)
+    {
+      failLokaAllocRaw("StateOwner", "MutableState", refused);
+      {
+        classifications = measurements = 0;
+        Mount m(definition);
+        LOKA_VERIFY(classifications == 0 && measurements == 0);
+        LOKA_VERIFY(lokaAllocMatchingAttempts() == 2 && m.owner() && !m.canvas());
+        {
+          StateTrackerGuard guard(&d.tracker);
+          d.view.set(d.view.get(), true);
+        }
+        m.drain();
+        LOKA_VERIFY(!m.canvas());
+        d.scroll(0, 3, d.view.get().width + 1);
+        m.drain();
+        LOKA_VERIFY(!m.canvas() && classifications == 0 && measurements == 0);
+      }
+      LOKA_VERIFY(lokaAllocRawLive() == 0);
+      allowLokaAllocRaw();
+    }
+  }
+} // namespace
+
+void testLazyWindowOwnerStateRefusals()
+{
+  Data d(1, 3);
+  checkWindowStateRefusals(d.definition().props, d);
+  ObservableList<User> rows;
+  LOKA_VERIFY(rows.attach(&d.tracker, 1) == ATTACH_OK);
+  LOKA_VERIFY(rows.insert(0, User()) == EDIT_OK);
+  checkWindowStateRefusals(LazyColumn(rows, Seats(), 4).cells(10, 3).viewport(d.view).props, d);
+  checkWindowStateRefusals(LazyList(rows, Seats(), 4).viewport(d.view).props, d);
+}
+
 void testLazyMatchMaximumAndSeatSum()
 {
   loka_test::expectRefusal(omittedBotClass, "seat node declaration incomplete");
@@ -836,6 +894,12 @@ void testLazyMatchMaximumAndSeatSum()
   cold.drain();
   m.drain();
   LOKA_VERIFY(cold.canvas()->childrenCount() == 1 && m.canvas()->childrenCount() == 1);
+  const layout::LazyWindow single = {0, 1};
+  const LazyViewKey prefix(single, 11);
+  const LazyMatchKey empty = Rows::selection(d.definition().props, prefix, false, prior);
+  d.edit(0, BOT);
+  prior.set(Rows::selection(d.definition().props, prefix, false, prior));
+  LOKA_VERIFY(prior.getRef().ordinal(0) == 1);
   const unsigned invalid[] = {0, 65};
   for (unsigned i = 0; i < 2; ++i)
   {
@@ -844,6 +908,9 @@ void testLazyMatchMaximumAndSeatSum()
     LOKA_VERIFY(!bad.props.recipe.admitted());
     scene::detail::SeatLayoutTable table;
     LOKA_VERIFY(!bad.props.recipe.accepts(0) && !bad.props.recipe.emit(table));
+    LOKA_VERIFY(Rows::selection(bad.props, prefix, false, prior) == empty && classifications == 0);
+    LOKA_VERIFY(Rows::selection(bad.props, prefix, true, prior) == empty);
+    LOKA_VERIFY(Rows::selection(bad.props, LazyViewKey(range, 9), false, prior) == key && classifications == 0);
     Mount failed(bad);
     LOKA_VERIFY(!failed.canvas() && classifications == 0);
   }

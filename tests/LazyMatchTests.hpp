@@ -11,6 +11,7 @@ void testLazyMatchMappingAndClones();
 void testLazyMatchPackedKeyValue();
 void testLazyMatchMissingArmAndAttemptStamp();
 void testLazyMatchAllocThenInvalid();
+void testLazyWindowOwnerStateRefusals();
 void testLazyMatchMaximumAndSeatSum();
 void testLazyMatchWidthAndRevisionWatchOrders();
 void testLazyMatchFreshAndSavedTail();

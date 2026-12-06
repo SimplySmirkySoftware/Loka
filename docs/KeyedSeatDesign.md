@@ -459,9 +459,11 @@ ordinal** of each row, in declaration order. Range, structure revision and
 all 32 ordinal bytes participate in equality. Local row zero occupies the
 low nibble of byte zero. Unused nibbles are zero. Empty and over-M windows
 keep the actual range and structure with an empty payload. Each declaration
-and generation captures the complete value. A candidate that becomes stale
-during ATTACH is cancelled before commit. Returning to the installed sequence
-preserves that generation and replays its compatible Props debt.
+and generation captures the complete value. During warm replacement, a candidate that
+becomes stale during ATTACH is cancelled before commit. Returning to the
+installed sequence preserves that generation and replays its compatible Props
+debt. A cold first install publishes its candidate after ATTACH and converges
+on the current selection on the next flush.
 
 The prefix table measures projected Props from the source. Its scan classifies
 each measured row once. A matched full build measures N rows, a predecessor

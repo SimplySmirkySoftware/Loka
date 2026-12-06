@@ -1263,6 +1263,18 @@ loka_compile_pin(lazymatch-kind-order
   REFUSES pins/refuses_lazymatch_kind_order.cpp
   ACCEPTS pins/accepts_lazymatch_kind_order.cpp)
 
+loka_compile_pin(lazymatch-kind-member-otherwise
+  REFUSES pins/refuses_lazymatch_kind_member_otherwise.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_member_otherwise.cpp)
+
+loka_compile_pin(lazymatch-kind-member-case
+  REFUSES pins/refuses_lazymatch_kind_member_case.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_member_case.cpp)
+
+loka_compile_pin(lazymatch-kind-safe-bool-case
+  REFUSES pins/refuses_lazymatch_kind_safe_bool_case.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_safe_bool_case.cpp)
+
 loka_compile_pin(lazymatch-component
   REFUSES pins/refuses_lazymatch_component.cpp
   ACCEPTS pins/accepts_lazymatch_component.cpp)
