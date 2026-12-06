@@ -24,6 +24,37 @@ namespace
     return win32_host::measures + win32_host::metrics + win32_host::drawMeasures;
   }
 
+  void pinNaturalTextMeasurement()
+  {
+    Win32ScenePlatformController controller;
+    HostWindow root;
+    controller.rootHwnd_ = &root;
+    root.dc.font = controller.displayFont();
+    TextNode empty(TextProps(""));
+    TextNode multiline(TextProps("a\nb"));
+    TextProps styledProps("label");
+    styledProps.textStyle_ = FontSize<24>();
+    TextNode styled(styledProps);
+    short size = 123;
+    LOKA_VERIFY(Win32TextContext::measureNaturalWidth(&multiline, &controller, size) == WIN32_NATURAL_DECLINED);
+    LOKA_VERIFY(Win32TextContext::measureNaturalHeight(&multiline, &controller, size) == WIN32_NATURAL_DECLINED);
+    LOKA_VERIFY(Win32TextContext::measureNaturalWidth(&empty, &controller, size) == WIN32_NATURAL_DECLINED);
+    win32_host::failConversion = true;
+    LOKA_VERIFY(Win32TextContext::measureNaturalWidth(&styled, &controller, size) == WIN32_NATURAL_REFUSED);
+    LOKA_VERIFY(Win32TextContext::measureNaturalHeight(&styled, &controller, size) == WIN32_NATURAL_REFUSED);
+    win32_host::failConversion = false;
+    win32_host::failMeasure = true;
+    LOKA_VERIFY(Win32TextContext::measureNaturalWidth(&styled, &controller, size) == WIN32_NATURAL_REFUSED);
+    win32_host::failMeasure = false;
+    win32_host::failMetrics = true;
+    LOKA_VERIFY(Win32TextContext::measureNaturalHeight(&styled, &controller, size) == WIN32_NATURAL_REFUSED);
+    LOKA_VERIFY(size == 123);
+    LOKA_VERIFY(Win32TextContext::measureNaturalHeight(&empty, &controller, size) == WIN32_NATURAL_ANSWERED);
+    LOKA_VERIFY(size == 20);
+    win32_host::failMetrics = false;
+    LOKA_VERIFY(Win32TextContext::measureNaturalHeight(&styled, &controller, size) == WIN32_NATURAL_ANSWERED);
+  }
+
   void pinTargetOnlyRebuild()
   {
     fittingPin("host_live_target_only_rebuild");
