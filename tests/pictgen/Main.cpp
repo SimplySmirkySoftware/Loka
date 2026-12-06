@@ -14,6 +14,13 @@
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #endif
+#if defined(__SANITIZE_ADDRESS__)
+#define PICTGEN_TEST_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define PICTGEN_TEST_ASAN 1
+#endif
+#endif
 const char *tool;
 namespace
 {
@@ -64,25 +71,34 @@ namespace
           BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EEXIST)};
       install(rules);
     }
-    if (fault == RenameFailure || fault == CloseFailure)
+    if (fault == RenameFailure)
     {
-      // Refuse the selected kernel operation in the CLI child only. The
-      // loader and sanitizer may close other descriptors during startup.
+      struct sock_filter rules[] = {BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
 #ifdef SYS_rename
-      const unsigned renameCall = SYS_rename;
-#else
-      const unsigned renameCall = SYS_renameat;
+                                    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_rename, 0, 1),
+                                    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EIO),
 #endif
-      const unsigned syscall = fault == RenameFailure ? renameCall : SYS_close;
+#ifdef SYS_renameat
+                                    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_renameat, 0, 1),
+                                    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EIO),
+#endif
+#ifdef SYS_renameat2
+                                    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_renameat2, 0, 1),
+                                    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EIO),
+#endif
+                                    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)};
+      install(rules);
+    }
+    if (fault == CloseFailure)
+    {
+      // The loader and sanitizer may close other descriptors during startup.
       struct sock_filter rules[] = {
           BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
-          BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, syscall, 0, 3),
+          BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_close, 0, 3),
           BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0]) + lowWordOffset),
           BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 4, 0, 1),
           BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EIO),
           BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)};
-      if (fault == RenameFailure)
-        rules[1].jt = 2;
       install(rules);
     }
 #endif
@@ -114,7 +130,7 @@ int run(const char *source, const char *out, const char *w, const char *h, Fault
   if (fault == MemoryLimit)
   {
 #ifdef PICTGEN_TEST_ASAN
-    std::fprintf(stderr, "ASan reserves shadow address space; RLIMIT_AS omitted for this run\n");
+    std::fprintf(stderr, "[skip] ASan reserves shadow address space; RLIMIT_AS omitted for this run\n");
 #endif
     std::fprintf(stderr, "largest source: peak RSS %ld (host ru_maxrss units)\n", usage.ru_maxrss);
   }

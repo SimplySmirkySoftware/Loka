@@ -153,6 +153,14 @@ void refusals()
   p = base;
   p.back() ^= 1;
   rejected("IEND CRC", p);
+  Bytes padded = z;
+  padded.push_back(0xa5);
+  p = header(1, 1, 8, 0);
+  dataEnd(p, padded);
+  fixture = "padding after Adler in final IDAT";
+  CHECK(convert(p, 1, 1) == Bytes(1, 1));
+  p[p.size() - 13] ^= 1; // Last IDAT CRC byte, immediately before IEND.
+  rejected("padded IDAT CRC", p);
   p = base;
   p[p.size() - 13] ^= 1;
   rejected("IDAT CRC", p);

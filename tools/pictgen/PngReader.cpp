@@ -112,9 +112,12 @@ namespace pictgen
       }
       bool afterData()
       {
-        while (is("IDAT") && !remaining_)
+        // Drain padding in the IDAT containing the Adler checksum and verify its CRC.
+        do
+        {
           if (!finish() || !header())
             return false;
+        } while (is("IDAT") && !remaining_);
         return !is("IDAT");
       }
     };
