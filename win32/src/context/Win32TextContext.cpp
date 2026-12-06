@@ -496,7 +496,7 @@ short Win32TextContext::layout(loka::app::scene::IPlatformController *, loka::ap
     }
     if (!measured)
     {
-      this->controller()->refuseTextMeasurement(this->node_, state);
+      this->controller()->refuseMeasurement(this->node_, state);
       this->clearMeasurement();
       state.height = 0;
       return static_cast<short>(state.y);
