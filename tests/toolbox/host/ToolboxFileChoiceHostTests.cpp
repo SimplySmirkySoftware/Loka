@@ -4,6 +4,8 @@
 #include "ToolboxPlatformContext.hpp"
 #include "ToolboxFileChoice.hpp"
 #include "ToolboxByteSource.hpp"
+#include "core/util/ScopedPtr.hpp"
+#include "platform/file/FileByteSource.hpp"
 #include "app/FileImageSource.hpp"
 #include "app/nodes/ImageView.hpp"
 #include "app/TextDocumentFile.hpp"
@@ -152,6 +154,18 @@ static void Tuple()
     LOKA_VERIFY(bytes[0] == 'B' && bytes[1] == 'B');
   }
   LOKA_VERIFY(OpenCount() == 0); // Destruction closes both independent marks.
+  FileHandle handle;
+  handle.spec = specs[1];
+  LOKA_VERIFY(!OpenByteSource(handle));
+  handle.hasSpec = true;
+  {
+    loka::core::ScopedPtr<loka::core::resource::lrpk::ByteSource> source(OpenByteSource(handle));
+    unsigned char byte = 0;
+    LOKA_VERIFY(source.get() && source->readAt(2, &byte, 1) && byte == 'B');
+  }
+  LOKA_VERIFY(OpenCount() == 0);
+  handle.spec = Spec(-7, 999, "Photo.PICT");
+  LOKA_VERIFY(!OpenByteSource(handle));
   short ref = 0;
   LOKA_VERIFY(FSpOpenDF(&specs[0], fsRdPerm, &ref) == noErr);
   unsigned char partial[4] = {};
