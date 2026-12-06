@@ -17,7 +17,9 @@ COMPARE = "saved != zeros && !(saved == zeros)"
 PACK = "key.pack(j, ordinal);"
 SEARCH = """if (this->previous.classify(value, ordinal))
             return true;
-          if (value < this->kind || this->kind < value)
+          if (value < this->kind)
+            return false;
+          if (this->kind < value)
             return false;"""
 
 
@@ -51,7 +53,8 @@ MUTATIONS = [
     alias_payload("alias-candidate-payload", "testLazyMatchCandidateOnlyRedirect",
                   "node && node->propsTypeId() == Bubble<I>::staticTypeId()"),
     ("reverse-arm-search", MATCH, SEARCH,
-     "if (value < this->kind || this->kind < value) return this->previous.classify(value, ordinal);",
+     "if (value < this->kind)\n            return this->previous.classify(value, ordinal);\n"
+     "          if (this->kind < value)\n            return this->previous.classify(value, ordinal);",
      "testLazyMatchMappingAndClones", "node && node->propsTypeId() == Bubble<I>::staticTypeId()"),
     ("measure-installed-via-source", LIST, "Rows::residentHeight(this->at(i), key, i, width)",
      "Rows::sourceHeight(inputs.liveProps(), inputs.liveProps().list->at(static_cast<unsigned short>(key.window.first+i)).value, width)",
