@@ -1275,6 +1275,10 @@ loka_compile_pin(lazymatch-kind-safe-bool-case
   REFUSES pins/refuses_lazymatch_kind_safe_bool_case.cpp
   ACCEPTS pins/accepts_lazymatch_kind_safe_bool_case.cpp)
 
+loka_compile_pin(lazymatch-kind-assign
+  REFUSES pins/refuses_lazymatch_kind_assign.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_assign.cpp)
+
 loka_compile_pin(lazymatch-component
   REFUSES pins/refuses_lazymatch_component.cpp
   ACCEPTS pins/accepts_lazymatch_component.cpp)

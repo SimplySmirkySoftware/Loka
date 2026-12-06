@@ -14,6 +14,13 @@ struct OpaqueOrder
 };
 struct ClassKind
 {
+#ifdef PIN_IMMUTABLE_KIND
+  ClassKind()
+      : tag(0)
+  {
+  }
+  const int tag;
+#endif
 #ifdef PIN_OPAQUE_ORDER
   friend OpaqueOrder operator<(const ClassKind &, const ClassKind &)
   {
@@ -27,6 +34,9 @@ struct ClassKind
     {
       return 0;
     }
+
+  private:
+    bool operator||(const Order &) const;
   };
   Order operator<(const ClassKind &) const
   {

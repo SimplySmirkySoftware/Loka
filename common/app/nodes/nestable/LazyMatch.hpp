@@ -18,12 +18,19 @@ namespace loka
       template <class Row, class Arms> class MatchFamily;
 
       template <class K> const K &kindOperand(); // Only used in unevaluated expressions.
+      template <class K> void assignKind(K &to, const K &from)
+      {
+        to = from;
+      }
 
       template <class Row, class K> void requireKind(K (Row::*)() const)
       {
-        // Form the types without requiring K to have a default constructor.
+        // A kind is a copyable, assignable value whose less-than result works as
+        // a condition; form the expressions without requiring a default constructor.
         (void)sizeof(const K *);
         (void)sizeof(kindOperand<K>() < kindOperand<K>() ? true : false);
+        void (*assign)(K &, const K &) = &assignKind<K>; // instantiates the assignment
+        (void)assign;
       }
 
       template <class Row, class U> void requireProjection()
@@ -105,7 +112,9 @@ namespace loka
         {
           if (this->previous.classify(value, ordinal))
             return true;
-          if (value < this->kind || this->kind < value)
+          if (value < this->kind)
+            return false;
+          if (this->kind < value)
             return false;
           ordinal = Previous::count;
           return true;

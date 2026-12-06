@@ -1247,8 +1247,9 @@ generation's children and preserves the full bottom.
 ### A chat list with several component types
 
 Include `app/nodes/nestable/LazyMatch.hpp`. Give each message a
-`Kind lazyKind() const` member. It returns an ordered value and must be a pure
-function of the row value. Include the kind, text and other rendering and
+`Kind lazyKind() const` member. It returns a copyable, assignable value whose
+`<` result works as a condition (an enum is the usual choice), and it must be a
+pure function of the row value. Include the kind, text and other rendering and
 height inputs in the row's equality. Each arm supplies component Props with
 an allocation-free, callback-free `explicit UserBubble(const Message &)`
 constructor (substitute the arm's Props type) and the same `lazyHeight`
