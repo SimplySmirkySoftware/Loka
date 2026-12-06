@@ -21,6 +21,16 @@ struct ClassKind
   }
   const int tag;
 #endif
+#if defined(PIN_KIND_COPY_PRIVATE) || defined(PIN_KIND_COPY_PUBLIC)
+  ClassKind() {}
+#ifdef PIN_KIND_COPY_PRIVATE
+private:
+  friend struct ChatRow;
+#endif
+  ClassKind(const ClassKind &) {}
+
+public:
+#endif
 #ifdef PIN_OPAQUE_ORDER
   friend OpaqueOrder operator<(const ClassKind &, const ClassKind &)
   {

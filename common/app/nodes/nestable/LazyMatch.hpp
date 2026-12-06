@@ -22,6 +22,10 @@ namespace loka
       {
         to = from;
       }
+      template <class K> K copyKind(const K &from)
+      {
+        return from;
+      }
 
       template <class Row, class K> void requireKind(K (Row::*)() const)
       {
@@ -31,6 +35,8 @@ namespace loka
         (void)sizeof(kindOperand<K>() < kindOperand<K>() ? true : false);
         void (*assign)(K &, const K &) = &assignKind<K>; // instantiates the assignment
         (void)assign;
+        K (*copy)(const K &) = &copyKind<K>; // and the copy from a const value
+        (void)copy;
       }
 
       template <class Row, class U> void requireProjection()
