@@ -166,53 +166,58 @@ bool Win32TextContext::measureTextRect(HWND hwnd, HFONT font, const std::wstring
   return measured;
 }
 
-bool Win32TextContext::queryNaturalWidth(const loka::app::TextNode *node,
-                                         const Win32ScenePlatformController *controller,
-                                         short &width)
+Win32NaturalAnswer Win32TextContext::measureNaturalWidth(const loka::app::TextNode *node,
+                                                         const Win32ScenePlatformController *controller,
+                                                         short &width)
 {
   if (!node || !controller || !node->props.text_)
-    return false;
+    return WIN32_NATURAL_DECLINED;
   std::wstring wide;
-  if (!loka::win32::MaterializeWideString(node->props.text_->get(), wide) || wide.empty()
-      || wide.find_first_of(L"\r\n") != std::wstring::npos)
-    return false;
+  if (!loka::win32::MaterializeWideString(node->props.text_->get(), wide))
+    return WIN32_NATURAL_REFUSED;
+  if (wide.empty() || wide.find_first_of(L"\r\n") != std::wstring::npos)
+    return WIN32_NATURAL_DECLINED;
   HFONT font = ResolveTextFont(node, controller);
   if (!font)
     font = controller->displayFont();
   // Unlike the height path, the answer needs the font the Text presents with.
   if (!font)
-    return false;
+    return WIN32_NATURAL_REFUSED;
   RECT rect = {0, 0, 0, 0};
   if (!measureTextRect(controller->rootHwnd(), font, wide, rect))
-    return false;
+    return WIN32_NATURAL_REFUSED;
   const int logicalWidth = controller->displayScale().measurementToLu(rect.right - rect.left);
   if (logicalWidth <= 0 || logicalWidth > SHRT_MAX)
-    return false;
+    return WIN32_NATURAL_DECLINED;
   width = static_cast<short>(logicalWidth);
-  return true;
+  return WIN32_NATURAL_ANSWERED;
 }
 
-bool Win32TextContext::queryNaturalHeight(const loka::app::TextNode *node,
-                                          const Win32ScenePlatformController *controller,
-                                          short &height)
+Win32NaturalAnswer Win32TextContext::measureNaturalHeight(const loka::app::TextNode *node,
+                                                          const Win32ScenePlatformController *controller,
+                                                          short &height)
 {
   if (!node || !controller || !node->props.text_)
-    return false;
+    return WIN32_NATURAL_DECLINED;
   const loka::app::BlockStyle &block = node->props.blockStyle_;
   if (block.hasWrap_ && block.wrap_ != loka::app::TEXT_WRAP_NONE)
-    return false;
+    return WIN32_NATURAL_DECLINED;
   std::wstring wide;
-  if (!loka::win32::MaterializeWideString(node->props.text_->get(), wide)
-      || wide.find_first_of(L"\r\n") != std::wstring::npos)
-    return false;
+  if (!loka::win32::MaterializeWideString(node->props.text_->get(), wide))
+    return WIN32_NATURAL_REFUSED;
+  if (wide.find_first_of(L"\r\n") != std::wstring::npos)
+    return WIN32_NATURAL_DECLINED;
+  if (!controller->rootHwnd())
+    return WIN32_NATURAL_DECLINED;
   int local = 0;
   // Keep the leaf's null-font argument: unstyled Text has a 20-lu minimum.
   // MinimumTextHeight writes its fallback even on failure; commit only success.
-  if (!MinimumTextHeight(controller->rootHwnd(), ResolveTextFont(node, controller), controller, local) || local <= 0
-      || local > SHRT_MAX)
-    return false;
+  if (!MinimumTextHeight(controller->rootHwnd(), ResolveTextFont(node, controller), controller, local))
+    return WIN32_NATURAL_REFUSED;
+  if (local <= 0 || local > SHRT_MAX)
+    return WIN32_NATURAL_DECLINED;
   height = static_cast<short>(local);
-  return true;
+  return WIN32_NATURAL_ANSWERED;
 }
 
 Win32TextContext::Win32TextContext(Win32ScenePlatformController *controller,

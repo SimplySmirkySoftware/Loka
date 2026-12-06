@@ -366,6 +366,7 @@ int main(int argc, char **argv)
   pinLinkHitEligibility();
   pinLinkHitRunCoverage();
   pinStaticTextColor();
+  pinNaturalTextMeasurement();
   pinPlainWrappedLines();
   pinAttributedTextGroundText();
   pinRectSurfaceGroundBrushes();
