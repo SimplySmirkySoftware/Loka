@@ -481,11 +481,13 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   else()
     target_link_options(LokaContractTests PRIVATE -Wl,--wrap=_Znwj)
   endif()
-  # GNU LP64 member ABI: intercept bag entry without adding a production test door.
+  # GNU LP64 member ABI: exercise bag entry, selection and cleanup at the reader seam.
   if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     target_compile_definitions(LokaContractTests PRIVATE LOKA_BAG_READ_FAULT_PINS)
     target_link_options(LokaContractTests PRIVATE
-      -Wl,--wrap=_ZN4loka4core8resource4lrpk6Reader11readBagIntoEmPhm)
+      -Wl,--wrap=_ZN4loka4core8resource4lrpk6Reader11readBagIntoEmPhm
+      -Wl,--wrap=_ZNK4loka4core8resource4lrpk6Reader3getEmRKNS2_5FactsERNS2_5AssetE
+      -Wl,--wrap=_ZN4loka4core8resource4lrpk6Reader8closeBagEm)
   endif()
   # Characterize the real adapter/seam with deterministic stdio failures.
   # Wrapping is confined to this Linux test executable, never a core library.
