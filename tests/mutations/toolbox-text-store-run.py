@@ -20,6 +20,7 @@ BINARY = Path("build/retro68/ppc/Release/tests/toolbox/text-store/LokaToolboxTex
 # Old text must identify exactly one edit site. Keep each mutated MacBinary in
 # its own directory so the HFS application name and resource fork stay intact.
 MUTATIONS = {
+    "birth-in-caller-port": (STORE, "  ToolboxTextParking::PortScope birthPort(parking);\n", ""),
     "always-set-data": (STORE, "TXNNewObject(file.spec(),", "TXNNewObject(0,",
         ("    const OSErr removed", "    if (status == noErr)\n"
          "      status = TXNSetData(object, kTXNUnicodeTextData, const_cast<UInt16 *>(buffer.units()), "

@@ -64,6 +64,16 @@ namespace loka
       };
       extern Failure failure;
       extern unsigned createdObjects;
+      void beforeBirthImport(const FSSpec *spec,
+                             WindowRef window,
+                             const Rect &rect,
+                             TXNFrameOptions options,
+                             TXNFrameType type,
+                             TXNFileType fileType,
+                             TXNPermanentTextEncodingType encoding,
+                             TXNObjectRefcon ref);
+      void afterBirthImport();
+      void observeBirthWrite(const void *bytes, long count);
       void beginBirth();
       void checkBirthFiles(loka::app::scene::TextStoreBirth result);
       extern unsigned deletedObjects, disposedWorlds;

@@ -138,6 +138,7 @@ set(LOKA_SHARED_TEST_SOURCES
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/LrpkWriter.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/HostFile.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/PackManifest.cpp
+  ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/PictureCatalogHeader.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/ResourceHeader.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/Utf8Path.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/PackManifestTests.cpp

@@ -1359,6 +1359,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     ${PROJECT_SOURCE_DIR}/tools/lrpc/HostFile.cpp
     ${PROJECT_SOURCE_DIR}/tools/lrpc/LrpkStager.cpp
     ${PROJECT_SOURCE_DIR}/tools/lrpc/PackManifest.cpp
+    ${PROJECT_SOURCE_DIR}/tools/lrpc/PictureCatalogHeader.cpp
     ${PROJECT_SOURCE_DIR}/tools/lrpc/ResourceHeader.cpp
     ${PROJECT_SOURCE_DIR}/tools/lrpc/LrpkWriter.cpp
     ${PROJECT_SOURCE_DIR}/tools/lrpc/Utf8Path.cpp
@@ -1507,7 +1508,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     add_test(NAME scriptLrpcResourceHeader
       COMMAND python3
         ${PROJECT_SOURCE_DIR}/tests/scripts/LrpcResourceHeaderTest.py
-        $<TARGET_FILE:LokaLrpcTestTool>)
+        $<TARGET_FILE:LokaLrpcTestTool> ${CMAKE_CXX_COMPILER})
 
     if(LOKA_MAME_SCENARIOS)
       file(STRINGS

@@ -22,9 +22,119 @@ def run(command, expected=0, env=None):
     return completed
 
 
+def check_picture_outputs(root, lrpc, compiler):
+    manifest = root / "pictures.txt"
+    package = root / "PICT.LRP"
+    header = root / "Symbols.hpp"
+    catalog = root / "Pictures.hpp"
+    stamp = root / "PICT.stamp"
+    payload = root / "icon.bin"
+    outputs = (package, header, catalog, stamp)
+
+    def pack(picture_path=catalog, expected=0, env=None):
+        return run([lrpc, "pack", manifest, "-o", package, "--header", header,
+                    "--pictures", picture_path, "--stamp", stamp], expected, env)
+
+    def temporary(path):
+        return path.with_name(path.name + ".tmp")
+
+    def snapshot():
+        return {p: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+    manifest.write_bytes(b"bag Data\nasset 1 audio Sound icon.bin\n\n# comment\nbag Map\nasset 42 image \xc0\xaf icon.bin\n")
+    before = snapshot()
+    refused = run([lrpc, "pack", manifest, "-o", package, "--pictures", catalog], expected=1)
+    if refused.stderr.splitlines() != ["lrpc: {}:6: picture name is not valid UTF-8".format(manifest)] or snapshot() != before:
+        fail("invalid UTF-8 did not preserve outputs and identify the physical source line")
+
+    manifest.write_bytes(b"bag Map\nasset 2001 image Pictures/map.png icon.bin\n")
+    before = snapshot()
+    if "portable C++ symbol path" not in pack(expected=1).stderr or snapshot() != before:
+        fail("typed-header refusal must precede publication")
+
+    catalog.write_bytes(b"existing catalog\x00")
+    before = snapshot()
+    pack(expected=1)
+    if snapshot() != before:
+        fail("typed-header refusal replaced a seeded catalog")
+
+    manifest.write_bytes(b"bag Map\nasset 42 image UI/Icon icon.bin\n")
+    for args in (["--pictures"], ["--pictures", ""], ["--pictures", catalog, "--pictures", header]):
+        before = snapshot()
+        run([lrpc, "pack", manifest, "-o", package] + args, expected=2)
+        if snapshot() != before:
+            fail("invalid --pictures arguments published an output")
+    pack()
+    if any(not p.is_file() or temporary(p).exists() for p in outputs):
+        fail("combined generation did not publish exactly the requested outputs")
+    source = root / "compile.cpp"
+    source.write_text('#include "Pictures.hpp"\n#include "Pictures.hpp"\n'
+                      'int main() { return Pictures::Catalog.rows[0].id == 42UL ? 0 : 1; }\n')
+    run([compiler, "-std=c++98", "-pedantic-errors", "-I",
+         pathlib.Path(__file__).resolve().parents[2] / "common", "-fsyntax-only", source])
+
+    for other in (manifest, payload, package, header, stamp):
+        for alias in (other, temporary(other)) if other in outputs else (other,):
+            before = snapshot()
+            refused = pack(alias, expected=1)
+            if not ("same file" in refused.stderr or "overwrite" in refused.stderr) or snapshot() != before:
+                fail("catalog collision changed a file or missed its diagnostic: " + str(alias))
+
+    # Put every other role at Pictures.hpp.tmp to exercise the opposite direction.
+    for other in (manifest, payload, package, header, stamp):
+        alias = temporary(catalog)
+        other.rename(alias)
+        if other == payload:
+            manifest.write_bytes(manifest.read_bytes().replace(b"icon.bin", alias.name.encode()))
+        args = [lrpc, "pack", manifest, "-o", package, "--header", header,
+                "--pictures", catalog, "--stamp", stamp]
+        before = snapshot()
+        refused = run([alias if arg == other else arg for arg in args], expected=1)
+        if not ("same file" in refused.stderr or "overwrite" in refused.stderr) or snapshot() != before:
+            fail("catalog staging collision changed a file or missed its diagnostic: " + str(other))
+        alias.rename(other)
+        if other == payload:
+            manifest.write_bytes(manifest.read_bytes().replace(alias.name.encode(), b"icon.bin"))
+
+    for blocked, message in ((catalog, "cannot write picture catalog"), (stamp, "cannot write stamp")):
+        temporary(blocked).write_bytes(b"owned by another run")
+        before = snapshot()
+        if message not in pack(expected=1).stderr or snapshot() != before:
+            fail("staging failure changed an existing file or stranded a staging file")
+        temporary(blocked).unlink()
+
+    manifest_a = manifest.read_bytes()
+    manifest_b = manifest_a.replace(b"42 image", b"43 image")
+    manifest.write_bytes(manifest_b)
+    pack()
+    generation_b = {p: p.read_bytes() for p in outputs}
+
+    for failed in outputs:
+        manifest.write_bytes(manifest_a)
+        pack()
+        generation_a = {p: p.read_bytes() for p in outputs}
+        if any(generation_a[p] == generation_b[p] for p in outputs):
+            fail("fixture must distinguish both generations of every output")
+        manifest.write_bytes(manifest_b)
+        env = dict(os.environ, LOKA_LRPC_TEST_FAIL_COMMIT_PATH=str(failed))
+        pack(expected=1, env=env)
+        if any(temporary(p).exists() for p in outputs):
+            fail("commit failure stranded staging files")
+        for p in outputs:
+            if failed == package:
+                expected = generation_a[p]
+            elif p == package or (failed == stamp and p != stamp):
+                expected = generation_b[p]
+            else:
+                expected = None
+            actual = p.read_bytes() if p.exists() else None
+            if actual != expected:
+                fail("{} has unexpected contents after {} rename failure".format(p.name, failed.name))
+
+
 def main():
-    if len(sys.argv) != 2:
-        fail("expected <lrpc>")
+    if len(sys.argv) != 3:
+        fail("expected <lrpc> <c++ compiler>")
     lrpc = pathlib.Path(sys.argv[1])
 
     with tempfile.TemporaryDirectory(prefix="loka-lrpc-header-") as root_text:
@@ -35,6 +145,7 @@ def main():
         header = root / "R.hpp"
         stamp = root / "ASSETS.stamp"
         payload.write_bytes(b"resource bytes")
+        check_picture_outputs(root, lrpc, sys.argv[2])
         manifest.write_text(
             "bag Main\nasset 42 image UI/Icon icon.bin\n", encoding="ascii"
         )
