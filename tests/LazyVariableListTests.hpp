@@ -21,6 +21,7 @@ void testLazyListResizeDuringInstallAndReattach();
 void testLazyListComposeTailOwnsItsWake();
 void testLazyListCaptureAndCancelReplay();
 void testLazyWindowSuccessfulAttachRedirects();
+void testLazyScopeDiscardedNestedRequests();
 void testLazyListInvalidResidentPreservesReadyBottom();
 void testLazyListSavedTailMeasuresActualResidents();
 

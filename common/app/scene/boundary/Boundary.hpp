@@ -686,7 +686,7 @@ namespace loka
                                                           Node *parent,
                                                           BoundaryBranchSeatRuntimeRegistrationPlan *registrations)
         {
-          loka::core::OwnedDef<BranchSeatDeclaration> candidate(plan.seat()->declareBranchCandidate(context));
+          PendingBranchDeclaration candidate(plan.seat()->declareBranchCandidate(context));
           if (!candidate.isSet())
           {
             this->noteComposeAllocationFailure();
@@ -1364,12 +1364,10 @@ namespace loka
             Active residents remain under the outgoing root's ordinary retire door. */
         void retireDeclarationScope(ComponentContext &context, BoundaryBranchSeatState &scope)
         {
+          scope.cancelReservationRequests();
           const std::vector<BoundaryBranchSeatPlanEntry> &plans = scope.plans();
           for (size_t i = 0; i < plans.size(); ++i)
           {
-            const detail::SeatReservation *reservation = plans[i].seat()->seatReservation();
-            if (reservation)
-              reservation->request().cancel();
             BoundaryBranchSeatState *nested = plans[i].seat()->declaredBranchSeats();
             if (nested)
               this->retireDeclarationScope(context, *nested);
@@ -1535,7 +1533,7 @@ namespace loka
           // and the incoming candidate is complete (#931).
           BoundaryBranchSeatRuntimeRegistrationPlan nestedRegistrations;
           NodeMaterializationResult accepted = {incoming, false, false};
-          loka::core::OwnedDef<BranchSeatDeclaration> candidate;
+          PendingBranchDeclaration candidate;
           PendingSubtree pending(&BoundaryNode::RetireUnattachedCandidate, &context);
           if (plan.seat()->needsBranchDeclaration())
           {
