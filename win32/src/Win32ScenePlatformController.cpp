@@ -64,6 +64,11 @@
 
 namespace
 {
+  // Root windows only. The editor uses timer 853 on its child HWND.
+  const UINT_PTR kMeasurementRetryId = 854;
+  // Requested interval. Windows may deliver WM_TIMER later.
+  const UINT kMeasurementRetryIntervalMs = 500;
+
   // Deliberate Toolbox twin: eight logical display units per title side.
   const int kPushButtonTitleInsetDips = 8;
 
@@ -878,6 +883,7 @@ void Win32ScenePlatformController::drainNativeRetirements()
 
 void Win32ScenePlatformController::destroy()
 {
+  this->measurementRetry_.cancel();
 #ifdef LOKA_LIFECYCLE_AUDIT
     assert(!this->borrowPhase().open());
 #endif
@@ -1067,9 +1073,45 @@ void Win32ScenePlatformController::relayoutNativeClientPixels(int clientWidth,
                  this->displayScale_.clientCapacityToLu(clientHeight));
 }
 
+void Win32ScenePlatformController::MeasurementRetry::arm(HWND hwnd)
+{
+  if (hwnd && !this->armed_ && SetTimer(hwnd, kMeasurementRetryId, kMeasurementRetryIntervalMs, NULL))
+    this->armed_ = hwnd;
+}
+
+bool Win32ScenePlatformController::MeasurementRetry::consume(HWND hwnd, UINT_PTR id)
+{
+  if (!this->armed_ || hwnd != this->armed_ || id != kMeasurementRetryId)
+    return false;
+  this->cancel();
+  return true;
+}
+
+void Win32ScenePlatformController::MeasurementRetry::cancel()
+{
+  if (this->armed_)
+  {
+    KillTimer(this->armed_, kMeasurementRetryId);
+    this->armed_ = NULL;
+  }
+}
+
+void Win32ScenePlatformController::refuseMeasurement(loka::app::scene::Node *node,
+                                                     const loka::app::scene::LayoutState &state)
+{
+  if (!node)
+    return;
+  node->requeueLayoutInputs(state.inputs);
+  this->measurementRetry_.arm(this->rootHwnd_);
+}
+
+bool Win32ScenePlatformController::consumeMeasurementRetry(HWND hwnd, UINT_PTR id)
+{
+  return this->measurementRetry_.consume(hwnd, id);
+}
+
 void Win32ScenePlatformController::requestRelayout()
 {
-  // Posting WM_SIZE here re-enters the native message drain on every refusal.
   this->requestSceneRelayout(this->rootNode_);
   // Wake an idle-none loop without doing layout inside its message drain.
   if (this->rootHwnd_)

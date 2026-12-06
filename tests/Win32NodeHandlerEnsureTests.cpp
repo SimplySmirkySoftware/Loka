@@ -1229,6 +1229,48 @@ void testWin32AttributedTextLiveDpiChange()
 #include "support/PropsReconciliation.hpp"
 #include "testing/Win32ScenePlatformTestAccess.hpp"
 
+namespace
+{
+  struct MeasurementTimerCalls
+  {
+    HWND root;
+    UINT_PTR id;
+    unsigned sets, kills;
+    bool refuse;
+  };
+
+  MeasurementTimerCalls *measurementTimerCalls = 0;
+
+  UINT_PTR WINAPI recordMeasurementTimer(HWND hwnd, UINT_PTR id, UINT interval, TIMERPROC callback)
+  {
+    MeasurementTimerCalls &calls = *measurementTimerCalls;
+    LOKA_VERIFY(hwnd == calls.root && id == 854 && interval == 500 && !callback);
+    if (calls.sets)
+      LOKA_VERIFY(id == calls.id);
+    calls.id = id;
+    ++calls.sets;
+    return calls.refuse ? 0 : id;
+  }
+
+  BOOL WINAPI recordMeasurementCancellation(HWND hwnd, UINT_PTR id)
+  {
+    MeasurementTimerCalls &calls = *measurementTimerCalls;
+    LOKA_VERIFY(hwnd == calls.root && id == calls.id);
+    ++calls.kills;
+    return TRUE;
+  }
+
+  bool takeMeasurementWake(HWND root)
+  {
+    // A (0, 0) filter selects every message. WM_CREATE is the adjacent upper bound.
+    MSG message;
+    if (!PeekMessageW(&message, root, WM_NULL, WM_CREATE, PM_REMOVE))
+      return false;
+    LOKA_VERIFY(message.message == WM_NULL);
+    return true;
+  }
+} // namespace
+
 void testWin32AttributedTextPaintRouting()
 {
   using namespace loka::app;
@@ -1307,6 +1349,9 @@ void testWin32AttributedTextPaintRouting()
     while (PeekMessageW(&message, rootWindow, WM_SIZE, WM_SIZE, PM_REMOVE))
     {
     }
+    while (takeMeasurementWake(rootWindow))
+    {
+    }
     node->props = AttributedTextProps(Styled("changed", FontSize<24>()));
     context->onPropsApplied();
     LOKA_VERIFY(!PeekMessageW(&message, rootWindow, WM_SIZE, WM_SIZE, PM_REMOVE));
@@ -1314,24 +1359,112 @@ void testWin32AttributedTextPaintRouting()
     scene.flushInvalidation();
     LOKA_VERIFY(AttributedAccess::table(*context).valid());
     LOKA_VERIFY(AttributedAccess::table(*context).value() == node->props.text_->get());
-    // Repeated refusal stays on the Scene queue, never the native message drain.
+    // The props wake is a positive control for the refusal checks below.
+    LOKA_VERIFY(takeMeasurementWake(rootWindow));
+    MeasurementTimerCalls calls = {rootWindow, 0, 0, 0, true};
+    measurementTimerCalls = &calls;
+    Win32ImportRefusal armHook("user32.dll", "SetTimer", reinterpret_cast<ULONG_PTR>(&recordMeasurementTimer));
+    Win32ImportRefusal cancelHook(
+        "user32.dll", "KillTimer", reinterpret_cast<ULONG_PTR>(&recordMeasurementCancellation));
+    {
+      // Without a root HWND, SetTimer(NULL, ...) would create a thread timer nobody cancels.
+      Win32ScenePlatformController rootless(NULL, loka::win32::Win32DisplayScale(96, loka::app::RailMetrics()));
+      node->takeLayoutInputs();
+      LayoutState refused = attributedSeat(320);
+      refused.inputs = NODE_DIRTY_PROPS;
+      rootless.refuseMeasurement(node, refused);
+      // The inputs survive even though no timer can be armed.
+      LOKA_VERIFY((Node::LayoutInputsCheckpoint(*node).inputs() & NODE_DIRTY_PROPS) != 0);
+      LOKA_VERIFY(calls.sets == 0 && calls.kills == 0);
+    }
     node->requeueLayoutInputs(NODE_DIRTY_PROPS);
     for (int attempt = 0; attempt != 3; ++attempt)
     {
-      while (PeekMessageW(&message, rootWindow, WM_NULL, WM_NULL, PM_REMOVE)) {}
       loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
-      if (attempt == 0) controller.relayout(320, 240);
-      else scene.flushInvalidation();
-      LOKA_VERIFY(!AttributedAccess::table(*context).valid());
-      LOKA_VERIFY(scene.hasPendingInvalidation());
+      controller.relayout(320, 240);
+      LOKA_VERIFY((Node::LayoutInputsCheckpoint(*node).inputs() & NODE_DIRTY_PROPS) != 0);
+      LOKA_VERIFY(!liveTable.valid() && !scene.hasPendingInvalidation());
+      LOKA_VERIFY(!takeMeasurementWake(rootWindow));
       LOKA_VERIFY(!PeekMessageW(&message, rootWindow, WM_SIZE, WM_SIZE, PM_REMOVE));
-      LOKA_VERIFY(PeekMessageW(&message, rootWindow, WM_NULL, WM_NULL, PM_REMOVE));
+      if (attempt == 0)
+      {
+        LOKA_VERIFY(calls.sets == 1 && !controller.consumeMeasurementRetry(rootWindow, calls.id));
+        // With the timer unavailable, a later independent resize can recover.
+        controller.relayout(321, 240);
+        LOKA_VERIFY(liveTable.valid() && !scene.hasPendingInvalidation() && calls.sets == 1);
+        node->requeueLayoutInputs(NODE_DIRTY_PROPS);
+        calls.refuse = false;
+      }
     }
+    // Two refusals after the failed SetTimer share the first successful deadline.
+    LOKA_VERIFY(calls.sets == 2 && calls.kills == 0);
+    LOKA_VERIFY(!controller.consumeMeasurementRetry(context->paintHwnd(), calls.id));
+    LOKA_VERIFY(!controller.consumeMeasurementRetry(rootWindow, calls.id + 1));
+    LOKA_VERIFY(controller.consumeMeasurementRetry(rootWindow, calls.id));
+    LOKA_VERIFY(!controller.consumeMeasurementRetry(rootWindow, calls.id) && calls.kills == 1);
+    controller.requestRelayout();
+    LOKA_VERIFY(scene.hasPendingInvalidation() && takeMeasurementWake(rootWindow));
     loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 0);
     scene.flushInvalidation();
-    LOKA_VERIFY(AttributedAccess::table(*context).valid());
-    LOKA_VERIFY(!scene.hasPendingInvalidation());
+    LOKA_VERIFY(liveTable.valid() && !scene.hasPendingInvalidation());
+
+    controller.refuseMeasurement(node, attributedSeat(320));
+    LOKA_VERIFY(calls.sets == 3);
+    const UINT_PTR oldTimer = calls.id;
     loka::dsl::testing::SceneTestAccess::unmount(scene);
+    LOKA_VERIFY(calls.kills == 2 && !controller.consumeMeasurementRetry(rootWindow, oldTimer));
+
+    Scene replacement((Boundary<Tree<AttributedText> >(Props<AttributedText>(&declaration))));
+    replacement.mount(&controller);
+    loka::dsl::testing::SceneTestAccess::updateAttached(replacement, true);
+    settle(replacement);
+    BoundaryNode *replacementRoot = root(replacement);
+    LOKA_VERIFY(replacementRoot && replacementRoot->childrenHead());
+    controller.onChange(replacementRoot, NODE_DIRTY_NONE, false);
+    controller.relayout(320, 240);
+    while (takeMeasurementWake(rootWindow))
+    {
+    }
+    LOKA_VERIFY(!controller.consumeMeasurementRetry(rootWindow, oldTimer));
+    LOKA_VERIFY(!replacement.hasPendingInvalidation() && !takeMeasurementWake(rootWindow));
+
+    AttributedTextNode *replacementLeaf = replacementRoot->childrenHead()->asAttributedTextNode();
+    LOKA_VERIFY(replacementLeaf);
+    replacementLeaf->requeueLayoutInputs(NODE_DIRTY_PROPS);
+    loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
+    controller.relayout(321, 240);
+    LOKA_VERIFY(calls.sets == 4 && calls.kills == 2);
+
+    HWND otherRoot = attributedHost();
+    MeasurementTimerCalls otherCalls = {otherRoot, 0, 0, 0, false};
+    {
+      Win32ScenePlatformController other(otherRoot, controller.displayScale());
+      AttributedTextNode otherLeaf(declaration.props);
+      measurementTimerCalls = &otherCalls;
+      other.refuseMeasurement(&otherLeaf, attributedSeat(320));
+      LOKA_VERIFY(otherCalls.sets == 1);
+
+      // A stale message on a rearmed HWND may consume that root's new timer once.
+      measurementTimerCalls = &calls;
+      LOKA_VERIFY(controller.consumeMeasurementRetry(rootWindow, oldTimer));
+      LOKA_VERIFY(!controller.consumeMeasurementRetry(rootWindow, oldTimer) && calls.kills == 3);
+      controller.requestRelayout();
+      LOKA_VERIFY(replacement.hasPendingInvalidation() && takeMeasurementWake(rootWindow));
+      loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
+      replacement.flushInvalidation();
+      LOKA_VERIFY(calls.sets == 5 && !replacement.hasPendingInvalidation());
+      loka::dsl::testing::SceneTestAccess::unmount(replacement);
+      LOKA_VERIFY(calls.kills == 4);
+
+      measurementTimerCalls = &otherCalls;
+      LOKA_VERIFY(otherCalls.kills == 0 && other.consumeMeasurementRetry(otherRoot, otherCalls.id));
+      other.refuseMeasurement(&otherLeaf, attributedSeat(320));
+      LOKA_VERIFY(otherCalls.sets == 2 && otherCalls.kills == 1);
+    }
+    // The second controller releases its armed timer without a Scene unmount.
+    LOKA_VERIFY(IsWindow(otherRoot) && otherCalls.kills == 2);
+    LOKA_VERIFY(DestroyWindow(otherRoot));
+    measurementTimerCalls = 0;
   }
   LOKA_VERIFY(loka::core::testing::lokaAllocRawLive() == 0);
   loka::core::testing::allowLokaAllocRaw();
