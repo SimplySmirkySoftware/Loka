@@ -1093,11 +1093,26 @@ void testMacClipBoxDragTracksLikeTwin()
       const NSEventType type = i == 5 ? NSLeftMouseUp : NSLeftMouseDragged;
       [events addObject:clipMouse(f.host.window, type, NSMakePoint(start.x + i * 16, start.y), i)];
     }
+    // A window that is not key takes the first click for itself, so the editor
+    // never tracks the drag. Record both facts for a red run on a shared host.
+    const BOOL keyBefore = [f.host.window isKeyWindow];
+    const BOOL activeBefore = [NSApp isActive];
     LokaClipTestGesture *gesture = [[[LokaClipTestGesture alloc] init] autorelease];
     LOKA_VERIFY([gesture sendDown:clipMouse(f.host.window, NSLeftMouseDown, start, 0)
                            window:f.host.window
                         following:events]);
     selections[clipped] = [editor selectedRange];
+    if (selections[clipped].length == 0)
+    {
+      std::printf(
+          "[diag] clip drag %d left no selection: window key before=%d after=%d, app active before=%d after=%d\n",
+          clipped,
+          (int)keyBefore,
+          (int)[f.host.window isKeyWindow],
+          (int)activeBefore,
+          (int)[NSApp isActive]);
+      std::fflush(stdout);
+    }
     LOKA_VERIFY(selections[clipped].length > 0);
     LOKA_VERIFY([f.host.window firstResponder] == editor);
   }
