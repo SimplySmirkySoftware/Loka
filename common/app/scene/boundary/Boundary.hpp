@@ -1557,6 +1557,13 @@ namespace loka
             }
             if (!accepted.complete() || !accepted.root)
               return false;
+            // ATTACH can redirect demand while the installed generation is still live.
+            if (context.nodeStorage())
+            {
+              const detail::SeatReservation *seat = plan.seat()->seatReservation();
+              if (seat && seat->replacementPolicy() == detail::PRESERVE_INSTALLED && !candidate->matchesCurrentKey())
+                return false;
+            }
             pending.prepare(materialized.take(),
                             context.nodeStorage() ? &BoundaryNode::ReclaimPendingSeatRoot
                                                   : &BoundaryNode::RetireUnattachedCandidate,
