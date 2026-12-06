@@ -510,11 +510,12 @@ void testLazyListOwnerEntryCosts()
   Props isolated(f.other, Nodes(), 16);
   lazy_view_detail::ListGeometry<RowProps> geometry(isolated);
   lazy_view_detail::EntryChanges cold, gap;
-  geometry.select(f.view.get(), cold);
+  MutableState<LazyViewKey> prior;
+  geometry.select(f.view.get(), cold, prior);
   LOKA_VERIFY(f.other.update(f.other.at(1).id, RowProps(8)) == EDIT_OK);
   LOKA_VERIFY(f.other.update(f.other.at(4).id, RowProps(7)) == EDIT_OK);
   calls = 0;
-  geometry.select(f.view.get(), gap);
+  geometry.select(f.view.get(), gap, prior);
   LOKA_VERIFY(calls == 5 && gap.delivery(true, LIST_UPDATE) == lazy_view_detail::DELIVER_WINDOW
               && geometry.extent().frame.height == 27);
   calls = 0;
@@ -697,7 +698,8 @@ void testLazyListSelectionRangeAndOffers()
   lazy_view_detail::EntryChanges changes;
   const layout::LazyWindow range = {1, 1};
   const LazyViewKey key(range, f.list.revision().get().structure);
-  capture.select(offer.get(), changes);
+  MutableState<LazyViewKey> prior;
+  capture.select(offer.get(), changes, prior);
   int base = -1;
   LOKA_VERIFY(capture.seed(key, f.list.revision().get().content, base) && base == 3);
   calls = 0;
