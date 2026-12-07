@@ -17,6 +17,7 @@
 #include "app/nodes/nestable/Box.hpp"
 #include "app/nodes/nestable/Show.hpp"
 #include "core/util/StateTrackerGuard.hpp"
+#include "platform/file/AppLocation.hpp"
 #include <MacMemory.h>
 #include <Fonts.h>
 #include <Menus.h>
@@ -37,7 +38,7 @@ namespace
 {
   std::FILE *transcript;
   unsigned passes, failures;
-  bool samplingBirth, traceLarge, interactiveIME;
+  bool samplingBirth, traceLarge;
 } // namespace
 void loka::toolbox::testing::trace(const char *step)
 {
@@ -624,6 +625,41 @@ namespace
     TextStoreAccess::render(controller, *view);
     return view;
   }
+  void reportPrompt(const char *text)
+  {
+    std::fprintf(transcript, "PROMPT %s\r", text);
+    std::fflush(transcript);
+  }
+
+  bool selectKotoeriLeg()
+  {
+    EventRecord launch = EventRecord();
+    EventAvail(0, &launch);
+    const unsigned optionMask = optionKey | rightOptionKey;
+    const bool option = (launch.modifiers & optionMask) != 0;
+
+    using loka::file::File;
+    loka::platform::file::FileHandle marker;
+    FInfo info;
+    const bool file = loka::platform::file::ResolveApplicationItem(File::Application() << File("KOTOERI"), marker)
+                      && FSpGetFInfo(&marker.spec, &info) == noErr;
+    if (file || option)
+      viewInfo("kotoeri leg enabled by %s", file ? "file" : "option");
+    else
+      viewInfo("kotoeri leg disabled");
+    if (option)
+    {
+      reportPrompt("Release Option to start the text-store trials.");
+      // Yield without consuming input. Start Textension only after the launch chord is up.
+      do
+      {
+        WaitNextEvent(0, &launch, 1, 0);
+      } while (launch.modifiers & optionMask);
+      viewInfo("launch Option released before Textension startup");
+    }
+    return file || option;
+  }
+
   /** The operator supplies real bottom-line composition. Stop on a click or the two committed Shift-JIS characters. */
   bool compositionPhase(Controller &controller, WindowPtr window, bool parked)
   {
@@ -636,6 +672,7 @@ namespace
       MoveTo(6, 141);
       DrawText(prompt, 0, static_cast<short>(std::strlen(prompt)));
     }
+    reportPrompt(prompt);
     const unsigned char nihon[] = {0x93, 0xfa, 0x96, 0x7b};
     unsigned received = 0;
     for (;;)
@@ -700,7 +737,7 @@ namespace
   private:
     RGBColor pixels_[24][96];
   };
-  void documentView(ToolboxPlatformContext &platform, WindowPtr sentinel)
+  void documentView(ToolboxPlatformContext &platform, WindowPtr sentinel, bool interactiveIME)
   {
     if (!view_probe::controls())
     {
@@ -868,7 +905,8 @@ namespace
       viewFlag("parked Kotoeri confirm came back as unhandled Shift-JIS bytes",
                compositionPhase(controller, native.window(), true));
     else
-      std::fputs("SKIP real Kotoeri confirm (hold Option at launch)\r", transcript);
+      std::fputs("SKIP real Kotoeri confirm (place KOTOERI beside the application or hold Option at launch)\r",
+                 transcript);
     TXNOffset start, end;
     TXNGetSelection(object, &start, &end);
     viewFlag("detached from the same live window", atWindow(object, native.window(), false));
@@ -1424,7 +1462,14 @@ namespace
     failure = PARKING;
     record("parking refusal",
            controller.createTextStore(source, 0, row, reading) == TEXT_STORE_REFUSED_UNSUPPORTED && !row);
+    ToolboxTextParking parking;
+    const unsigned before = disposedWorlds;
+    failure = PARKING_PIXELS;
+    record("parking pixel lock refusal disposes unpublished world",
+           parking.ensure() == TEXT_STORE_REFUSED_ALLOCATION && !parking.world() && disposedWorlds == before + 1);
     failure = NONE;
+    record("parking retry holds drawable pixels",
+           parking.ensure() == TEXT_STORE_BORN && (GetPixelsState(GetGWorldPixMap(parking.world())) & pixelsLocked));
   }
   void exitOrder(ToolboxWindow &window, bool explicitDestroy)
   {
@@ -1476,10 +1521,13 @@ void loka::toolbox::testing::beforeBirthImport(const FSSpec *spec,
   activeWitness->nativeEntry();
 }
 
-void loka::toolbox::testing::afterBirthImport()
+void loka::toolbox::testing::afterBirthImport(OSStatus status)
 {
   if (activeWitness)
+  {
+    viewInfo("birth TXNNewObject returned status=%ld", static_cast<long>(status));
     activeWitness->nativeReturn();
+  }
 }
 
 void loka::toolbox::testing::observeBirthWrite(const void *bytes, long count)
@@ -1506,12 +1554,10 @@ int main()
   if (!transcript)
     return 1;
   std::setvbuf(transcript, 0, _IONBF, 0);
+  const bool interactiveIME = selectKotoeriLeg();
   loka::toolbox::UnicodeText::Session session;
   loka::toolbox::ArmOutOfMemoryReserve();
   InitCursor();
-  EventRecord launch = EventRecord();
-  EventAvail(0, &launch);
-  interactiveIME = (launch.modifiers & optionKey) != 0;
   ToolboxPlatformContext platform;
   ToolboxWindow window(&platform, WindowProps().title("MLTE text store").frame(60, 60, 410, 160));
   window.open();
@@ -1539,7 +1585,7 @@ int main()
       MoveWindow(caller, 490, 60, false);
       ShowWindow(caller);
       SelectWindow(window.window());
-      documentView(platform, caller);
+      documentView(platform, caller, interactiveIME);
       SetPort(window.window());
       DisposeWindow(caller);
     }

@@ -41,6 +41,7 @@ namespace loka
       {
         NONE,
         PARKING,
+        PARKING_PIXELS,
         OBJECT,
         FOLDER,
         SPEC,
@@ -75,7 +76,7 @@ namespace loka
                              TXNFileType fileType,
                              TXNPermanentTextEncodingType encoding,
                              TXNObjectRefcon ref);
-      void afterBirthImport();
+      void afterBirthImport(OSStatus status);
       void observeBirthWrite(const void *bytes, long count);
       void beginBirth();
       void checkBirthFiles(loka::app::scene::TextStoreBirth result);
