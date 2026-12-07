@@ -275,6 +275,24 @@ namespace
   {
     return ViewCheck(label).value("result", observed, expected).finish();
   }
+  bool viewValue(const char *label, const char *field, long observed, long expected)
+  {
+    return ViewCheck(label).value(field, observed, expected).finish();
+  }
+  bool freshRow(const char *label, TextStoreRow *observed, TextStoreRow *previous)
+  {
+    const bool changed = observed && observed != previous;
+    if (!changed)
+      viewInfo("%s row=%p expected=non-null and different from %p", label, (void *)observed, (void *)previous);
+    record(label, changed);
+    return changed;
+  }
+  void checkSelection(const char *label, TXNObject object, TXNOffset expected)
+  {
+    TXNOffset start, end;
+    TXNGetSelection(object, &start, &end);
+    ViewCheck(label).value("start", start, expected).value("end", end, expected).finish();
+  }
   EventRecord keyEvent(char ch, unsigned code, unsigned short modifiers = 0)
   {
     EventRecord event = EventRecord();
@@ -707,7 +725,7 @@ namespace
       return;
     TextDocument &document = ViewRoot::mounted->text;
     const TextReplacement seed = replacement("0123456789", 10);
-    viewFlag("file-born document", document.replace(seed) == POST_ACCEPTED);
+    viewValue("file-born document", "post result", document.replace(seed), POST_ACCEPTED);
     app.reconcileAtCompletion();
     TextStoreRow *row = controller.fresh;
     if (!row)
@@ -748,29 +766,51 @@ namespace
       controller.retireTextEditorControl(context, NATIVE_HINT_EAGER_RELEASE);
       field.setContext(0);
     }
+    checkSelection("file-born caret after attachment", object, 10);
     viewFlag("document accepted focus", controller.applyNativeFocus(*view));
+    checkSelection("file-born caret after focus", object, 10);
     const UInt16 typed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'x'};
     const UInt16 tabbed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 9};
     for (int reverse = 0; reverse <= 1; ++reverse)
     {
       // Give each direction the same body and insertion point.
-      if (!viewFlag("Tab trial seed",
-                    TXNSetData(object, kTXNUnicodeTextData, (void *)typed, 20, 0, kTXNEndOffset) == noErr)
-          || !viewFlag("Tab trial caret", TXNSetSelection(object, 10, 10) == noErr))
+      if (!viewValue("Tab trial seed",
+                     "status",
+                     TXNSetData(object, kTXNUnicodeTextData, const_cast<UInt16 *>(typed), 20, 0, kTXNEndOffset),
+                     noErr)
+          || !viewValue("Tab trial caret", "status", TXNSetSelection(object, 10, 10), noErr))
         return;
       viewFlag("Tab trial starts with seed", nativeBody(object, typed, 10));
-      const bool handled = offer(controller, 9, 0x30, reverse ? shiftKey : 0);
-      ViewCheck(reverse ? "Shift-Tab goes to body once" : "Tab goes to body once")
-          .value("unhandled deliveries", !handled, 0)
-          .value("bytes match", nativeBody(object, tabbed, 11), true)
-          .finish();
+      const EventRecord event = keyEvent(9, 0x30, reverse ? shiftKey : 0);
+      const bool handled = ToolboxInputDoor::offerKeyEvent(controller, event);
+      const bool routed = ViewCheck(reverse ? "Shift-Tab goes to body once" : "Tab goes to body once")
+                              .value("unhandled deliveries", !handled, 0)
+                              .value("bytes match", nativeBody(object, tabbed, 11), true)
+                              .finish();
+      if (!routed)
+      {
+        // Compare the same native input directly after the routed verdict is recorded.
+        const OSStatus reset =
+            TXNSetData(object, kTXNUnicodeTextData, const_cast<UInt16 *>(typed), 20, 0, kTXNEndOffset);
+        const OSStatus caret = TXNSetSelection(object, 10, 10);
+        if (reset == noErr && caret == noErr)
+        {
+          TXNKeyDown(object, &event);
+          viewInfo("direct MLTE Tab message=%08lx modifiers=%04x body match=%d expected=1",
+                   (unsigned long)event.message,
+                   (unsigned)event.modifiers,
+                   int(nativeBody(object, tabbed, 11)));
+        }
+        else
+          viewInfo("direct MLTE Tab reset=%ld caret=%ld expected=0,0", (long)reset, (long)caret);
+      }
     }
     // Start the history trial with a new file-born store. No Tab contributes to its undo stack.
     node.setContext(0);
-    if (!viewFlag("history trial seed posted", document.replace(seed) == POST_ACCEPTED))
+    if (!viewValue("history trial seed posted", "post result", document.replace(seed), POST_ACCEPTED))
       return;
     app.reconcileAtCompletion();
-    if (!viewFlag("history trial fresh store", controller.fresh && controller.fresh != row))
+    if (!freshRow("history trial fresh store", controller.fresh, row))
       return;
     row = controller.fresh;
     object = TextStoreAccess::object(*row);
@@ -935,16 +975,17 @@ namespace
     placed->props.presentation(TextViewPresentation());
     view->onPropsApplied();
     // A separate file-born baseline keeps RO and Tab results out of rollback/transfer.
-    if (!viewFlag("rollback seed posted", document.replace(seed) == POST_ACCEPTED))
+    if (!viewValue("rollback seed posted", "post result", document.replace(seed), POST_ACCEPTED))
       return;
     app.reconcileAtCompletion();
-    if (!viewFlag("rollback seed granted", document.replaceReply()->get().kind() == Reply<TextReplacement>::GRANTED))
+    if (!viewValue(
+            "rollback seed granted", "reply", document.replaceReply()->get().kind(), Reply<TextReplacement>::GRANTED))
       return;
     row = controller.fresh;
     object = TextStoreAccess::object(*row);
     view_probe::oldObject = object;
     viewFlag("rollback setup focus", controller.applyNativeFocus(*view));
-    viewFlag("rollback setup end", TXNSetSelection(object, 10, 10) == noErr);
+    viewValue("rollback setup end", "status", TXNSetSelection(object, 10, 10), noErr);
     viewFlag("rollback setup typing", offer(controller, 'x', 7));
     for (int stage = view_probe::ATTACH_WINDOW; stage <= view_probe::SELECTION; ++stage)
     {
@@ -961,11 +1002,11 @@ namespace
       native.requestInvalidate();
       native.flushInvalidate();
       selected.capture(native.window(), placedRect.left, placedRect.top);
-      pre.positive("selected pixels", selected.difference(plain)).finish();
+      pre.positive("selected pixels", selected.highlighted(blank, plain, selected)).finish();
       const ItemCount rollbackCount = TXNGetChangeCount(object);
       view_probe::refusal = static_cast<view_probe::Preparation>(stage);
       view_probe::injections = 0;
-      viewFlag("rollback replacement posted", document.replace(seed) == POST_ACCEPTED);
+      viewValue("rollback replacement posted", "post result", document.replace(seed), POST_ACCEPTED);
       app.reconcileAtCompletion();
       view_probe::refusal = view_probe::ACCEPT;
       ViewCheck refused("rollback kept original store");
@@ -997,12 +1038,11 @@ namespace
     const UInt16 afterZ[] = {'0', '1', 'z', '8', '9', 'x'};
     oldFocus.value("bytes match", nativeBody(object, afterZ, 6), true).finish();
     view_probe::begin(view_probe::COMMIT);
-    viewFlag("replacement posted", document.replace(seed) == POST_ACCEPTED);
+    viewValue("replacement posted", "post result", document.replace(seed), POST_ACCEPTED);
     app.reconcileAtCompletion();
     view_probe::finish();
     TextStoreRow *fresh = controller.fresh;
-    viewFlag("committed claim and routed key", fresh && fresh != row);
-    if (fresh && fresh != row)
+    if (freshRow("committed claim and routed key", fresh, row))
     {
       const UInt16 changed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'q'};
       viewFlag("fresh alone owns input", nativeBody(TextStoreAccess::object(*fresh), changed, 11));
