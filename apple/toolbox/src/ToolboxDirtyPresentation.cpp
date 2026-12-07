@@ -91,7 +91,7 @@ void ToolboxScenePlatformController::renderDirty(const Rect &rect)
   for (size_t i = 0; i < editControls_.size(); ++i)
   {
     EditTextControlBinding &binding = editControls_[i];
-    if (!binding.ownerContext || !(binding.te || binding.unicode) || !binding.usedThisFrame)
+    if (!binding.ownerContext || !binding.hasInputTarget() || !binding.usedThisFrame)
     {
       continue;
     }

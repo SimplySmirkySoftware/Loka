@@ -13,6 +13,7 @@
 #include "ToolboxTwoByteKey.hpp"
 #include "ToolboxNativeFocusMode.hpp"
 class ToolboxIdleClock;
+class ToolboxWindow;
 struct EventRecord;
 class ToolboxApp;
 class ToolboxSceneDebugStats;
@@ -104,6 +105,9 @@ protected:
 
 private:
   friend class CursorOwner;
+  friend class ToolboxMenuAttachment;
+  /** One app roster lookup per native key, Edit command or hover sample. */
+  ToolboxWindow *nativeFrontWindow() const;
   void sampleHover(bool force);
   bool syncNativeFocusAll(NativeFocusMode mode);
   void iterate(ToolboxIdleClock &clock, bool gotEvent, const EventRecord &fetched);

@@ -10,10 +10,13 @@ public:
   class PortScope
   {
   public:
-    explicit PortScope(const ToolboxTextParking &parking)
+    explicit PortScope(const ToolboxTextParking &parking, WindowPtr window = 0)
     {
       GetGWorld(&this->port_, &this->device_);
-      SetGWorld(parking.world(), 0);
+      if (window)
+        SetPort(window);
+      else
+        SetGWorld(parking.world(), 0);
     }
     ~PortScope()
     {

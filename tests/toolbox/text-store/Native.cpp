@@ -55,8 +55,10 @@ namespace
 } // namespace
 #define NewGWorld(a, b, c, d, e, f)                                                                                    \
   (failure == PARKING ? static_cast<OSStatus>(paramErr) : STORE_RESULT(NewGWorld, NewGWorld(a, b, c, d, e, f)))
+#define LockPixels(pixels) (failure != PARKING_PIXELS && LockPixels(pixels))
 #define DisposeGWorld disposeWorld
 #include "text/ToolboxTextParking.cpp"
+#undef LockPixels
 namespace
 {
   enum Phase
@@ -204,7 +206,7 @@ namespace
     beforeBirthImport(spec, window, *rect, options, type, fileType, encoding, ref);
     OSStatus err = STORE_RESULT(
         TXNNewObject, TXNNewObject(spec, window, rect, options, type, fileType, encoding, object, frame, ref));
-    afterBirthImport();
+    afterBirthImport(err);
     if (*object)
       ++createdObjects;
     if (spec)

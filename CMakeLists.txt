@@ -1115,7 +1115,9 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   endforeach()
 
   add_executable(LokaToolboxFocusTests tests/toolbox/host/ToolboxFocusHostTests.cpp ${_editor_host_sources})
+  target_compile_definitions(LokaToolboxFocusTests PRIVATE LOKA_HOST_DOCUMENT_PLACE)
   target_sources(LokaToolboxFocusTests PRIVATE
+    apple/toolbox/src/context/ToolboxDocumentViewContext.cpp
     ${_toolbox_null_host_sources})
   target_include_directories(LokaToolboxFocusTests PRIVATE tests/toolbox/host tests apple/toolbox/src)
   target_compile_options(LokaToolboxFocusTests PRIVATE -include ${PROJECT_SOURCE_DIR}/tests/toolbox/host/ToolboxHost.hpp)
