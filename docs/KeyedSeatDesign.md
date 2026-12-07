@@ -452,6 +452,41 @@ for another run. A terminal warm declaration refusal settles until a key change.
 A stale key or range detected before capture requests layout after the run so a
 cold reset can recover. Genuine cold allocation refusal waits for an external update.
 
+### LazyMatch window identity
+
+LazyMatch extends the variable-height window key with the selected **arm
+ordinal** of each row, in declaration order. Range, structure revision and
+all 32 ordinal bytes participate in equality. Local row zero occupies the
+low nibble of byte zero. Unused nibbles are zero. Empty and over-M windows
+keep the actual range and structure with an empty payload. Each declaration
+and generation captures the complete value. During warm replacement, a candidate that
+becomes stale during ATTACH is cancelled before commit. Returning to the
+installed sequence preserves that generation and replays its compatible Props
+debt. A cold first install publishes its candidate after ATTACH and converges
+on the current selection on the next flush.
+
+The prefix table measures projected Props from the source. Its scan classifies
+each measured row once. A matched full build measures N rows, a predecessor
+UPDATE or INSERT measures one, and REMOVE measures none. After binary range
+selection the owner classifies W admissible window rows without projecting
+them. With the same completed measurement stamp and range it reuses the last
+desired sequence. A scroll to a new range costs W classifications, an
+off-window text update costs 1+W, and a cold or width rebuild costs N+W.
+One classification tests up to eight arms. Packing an empty or over-M range
+reads zero rows. FixedGrid and homogeneous LazyList retain their scalar key.
+
+Capture and compatible delivery dispatch through each generation's own key.
+Each captured or delivered row constructs its selected Props once. A settled
+full delivery checks the root's key W+3 times across the callback boundaries.
+At W=64 this compares up to 2,144 payload bytes, in addition to seat queries.
+The owner's State and the two snapshot/root pairs during warm overlap hold
+160 bytes of additional ordinal payload. The individual State registration also
+retains its empty key initializer. The Canvas height reader uses the
+**installed** component Props and current width. Extent queries and clean
+layout passes read zero rows. A dirty preparation measures up to R residents
+of that generation and keeps its slice lent through the last child. These
+costs apply even when a refused replacement leaves an older arm on screen.
+
 ### LazyView reserved generations (#704)
 
 `LazyColumn`, `LazyRow`, direct `LazyView`, and `LazyViewProps` require a typed

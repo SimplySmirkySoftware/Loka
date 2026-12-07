@@ -1244,6 +1244,43 @@ assertion-enabled builds. In Release the component keeps its old Props and
 height. If it cannot supply a valid height at the new width, layout skips that
 generation's children and preserves the full bottom.
 
+### A chat list with several component types
+
+Include `app/nodes/nestable/LazyMatch.hpp`. Give each message a
+`Kind lazyKind() const` member. It returns a copyable, assignable value whose
+`<` result works as a condition (an enum is the usual choice), and it must be a
+pure function of the row value. Include the kind, text and other rendering and
+height inputs in the row's equality. Each arm supplies component Props with
+an allocation-free, callback-free `explicit UserBubble(const Message &)`
+constructor (substitute the arm's Props type) and the same `lazyHeight`
+contract as LazyList.
+
+```cpp
+c.declare(ScrollView(this->viewport_)
+          << LazyMatch(messages, ChatSeats(), 35)
+                 .arm<UserBubble>(Message::USER)
+                 .arm<BotBubble>(Message::BOT)
+                 .otherwise<DayHeader>()
+                 .margin(2).viewport(*this->viewport_.state()));
+```
+
+The first matching arm wins. Use the discriminator's exact type for case
+values. You can declare up to eight arms including the optional, terminal
+`otherwise`. Without a fallback, an unmatched row anywhere in the source
+makes the list extent invalid. Edit a message through the ordinary list
+update. A switch between two visible arms replaces the entire window, even
+when both arms use the same Props type and height. Every row in that window
+loses its local state and focus. Keep anything that must survive in the model.
+
+Declare each arm's component and all its outer-bank descendants in
+`ChatSeats`, including multiplicities. The reservation scales their **sum**
+by M. There is room for 29 authored leaf descriptors before grouping equal
+slot classes. M must be in 1..64 and cover the largest supported viewport
+including both margins. At 480 pixels with margin two, rows at least 16 pixels
+tall need at most 35 slots. Eight-pixel rows can demand 65 at an unaligned
+origin. Increase the minimum height or reduce the supported viewport or margin
+to fit. Release preserves the installed window when demand exceeds M.
+
 ### `LazyView()` / `LazyColumn()` / `LazyRow()`
 
 A typed per-item node recipe and positive maximum window are required, including

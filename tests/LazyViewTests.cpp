@@ -22,11 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include "core/Operation.hpp"
-#if defined(__linux__)
-#include <sys/wait.h>
-#include <unistd.h>
-#include <signal.h>
-#endif
+#include "support/ExpectRefusal.hpp"
 
 namespace loka
 {
@@ -1092,37 +1088,7 @@ namespace
     LOKA_VERIFY(loka::core::testing::lokaAllocRawLive() == 0);
     loka::core::testing::allowLokaAllocRaw();
   }
-  void expectRefusal(void (*probe)(), const char *diagnostic)
-  {
-#ifdef NDEBUG
-    (void)diagnostic;
-    probe();
-#elif defined(__linux__)
-    int output[2];
-    LOKA_VERIFY(pipe(output) == 0);
-    const pid_t child = fork();
-    LOKA_VERIFY(child >= 0);
-    if (!child)
-    {
-      close(output[0]);
-      LOKA_VERIFY(dup2(output[1], STDERR_FILENO) >= 0);
-      close(output[1]); probe(); _exit(0);
-    }
-    close(output[1]);
-    std::string message;
-    char buffer[512];
-    ssize_t count;
-    while ((count = read(output[0], buffer, sizeof(buffer))) > 0) message.append(buffer, count);
-    close(output[0]);
-    int status = 0;
-    LOKA_VERIFY(waitpid(child, &status, 0) == child);
-    LOKA_VERIFY(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
-    LOKA_VERIFY(message.find(diagnostic) != std::string::npos);
-#else
-    (void)probe; (void)diagnostic;
-    std::fprintf(stderr, "[skip] Debug refusal subprocess needs fork\n");
-#endif
-  }
+  using loka_test::expectRefusal;
 }
 void testLazyViewPendingWindowRecoversFromMaximumRefusal()
 {
