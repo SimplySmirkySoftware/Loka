@@ -10,6 +10,17 @@
 #include "app/core/WindowSeat.hpp"
 #include "dsl/composition/CompositionList.hpp"
 
+namespace loka
+{
+  namespace app
+  {
+    namespace doc
+    {
+      class Pictures;
+    }
+  } // namespace app
+} // namespace loka
+
 class AppComposition
 {
 public:
@@ -37,6 +48,12 @@ public:
   /** Once per App run, O(1) ownership transfer; null means absent or allocation refused. */
   loka::app::URLReceiveSeatBase *takeURLReceiveSeat();
 
+  AppComposition &operator<<(const loka::app::doc::Pictures &pictures);
+  const loka::app::doc::PictureSource &pictureSource() const
+  {
+    return this->pictureSource_;
+  }
+
   std::vector<AppComponent *> build();
 
   PlatformContext *context() const
@@ -53,6 +70,9 @@ private:
   loka::app::WindowSeat *windowSeat_;
   loka::app::URLReceiveSeatBase *urlReceiveSeat_;
   loka::app::URLOpenerBase *urlOpener_;
+  // build delivers the config borrow to static windows; App keeps it for roster windows.
+  loka::app::doc::PictureSource pictureSource_;
+  void (*openPicturePack_)(loka::app::doc::PicturePack &, PlatformContext *);
   AppComposition(const AppComposition &);
   AppComposition &operator=(const AppComposition &);
 };
