@@ -631,6 +631,20 @@ namespace
     std::fflush(transcript);
   }
 
+  bool hasKotoeriFile()
+  {
+    using loka::file::File;
+    loka::platform::file::FileHandle marker;
+    if (!loka::platform::file::ResolveApplicationItem(File::Application() << File("KOTOERI"), marker))
+      return false;
+    CInfoPBRec entry = {};
+    entry.hFileInfo.ioVRefNum = marker.spec.vRefNum;
+    entry.hFileInfo.ioDirID = marker.spec.parID;
+    entry.hFileInfo.ioNamePtr = marker.spec.name;
+    const unsigned directoryMask = 0x10; // File Manager ioDirMask, absent from Multiversal.
+    return PBGetCatInfoSync(&entry) == noErr && !(entry.hFileInfo.ioFlAttrib & directoryMask);
+  }
+
   bool selectKotoeriLeg()
   {
     EventRecord launch = EventRecord();
@@ -638,11 +652,7 @@ namespace
     const unsigned optionMask = optionKey | rightOptionKey;
     const bool option = (launch.modifiers & optionMask) != 0;
 
-    using loka::file::File;
-    loka::platform::file::FileHandle marker;
-    FInfo info;
-    const bool file = loka::platform::file::ResolveApplicationItem(File::Application() << File("KOTOERI"), marker)
-                      && FSpGetFInfo(&marker.spec, &info) == noErr;
+    const bool file = hasKotoeriFile();
     if (file || option)
       viewInfo("kotoeri leg enabled by %s", file ? "file" : "option");
     else
