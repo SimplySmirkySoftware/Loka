@@ -1047,6 +1047,30 @@ namespace
     LOKA_VERIFY(f.text.get().equals(value) && toolbox_host::beeps == beeps + 1);
     std::puts("fallback scalar insertion/deletion and refusal pins passed");
   }
+  void documentPlaceholder()
+  {
+    Fixture f;
+    f.native(f.first);
+    NodeState<TextViewAttachment> result;
+    StateBatchBase::CreateImmediateState(&f, result, TextViewAttachment());
+    TextDocument document;
+    TextDocumentEditorNode node(TextDocumentEditorProps(document).attachment(result));
+    f.controller.rootNode_ = loka::dsl::testing::SceneTestAccess::rootBoundary(*f.window.scene());
+    LOKA_VERIFY(RegisterToolboxBuiltInSupport(f.controller));
+    IPlatformNodeHandler *handler = f.controller.nodeHandlerRegistry_.find(&node);
+    LayoutState state;
+    state.width = 100;
+    state.height = 40;
+    LOKA_VERIFY(handler && handler->ensureContext(&node, &f.controller, state));
+    node.render(&f.controller);
+    f.app.reconcileAtCompletion();
+    LOKA_VERIFY(result.get().value() == TextViewAttachment::VIEW_REFUSED_UNAVAILABLE);
+    LOKA_VERIFY(f.controller.editControls_.size() == 1 && !f.controller.applyNativeFocus(*node.getContext()));
+    LOKA_VERIFY(ToolboxInputDoor::tabKey(f.controller, TAB_FORWARD));
+    node.setContext(0);
+    f.app.reconcileAtCompletion();
+    LOKA_VERIFY(f.controller.editControls_.size() == 1);
+  }
 #include "ToolboxEditDoorPins.hpp"
 } // namespace
 int main(int argc, char **argv)
@@ -1102,6 +1126,7 @@ int main(int argc, char **argv)
   tabEligibility();
   tabFallback();
   tabDecoder();
+  documentPlaceholder();
   ordinaryRoundTrip();
   ordinaryRefusal();
   ordinaryNoPublication();

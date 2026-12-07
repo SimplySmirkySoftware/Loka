@@ -60,7 +60,7 @@ void ToolboxScenePlatformController::activateEditControl(std::size_t index)
   GrafPtr previousPort = 0;
   GetPort(&previousPort);
   SetPort(this->window_->window());
-  if (previousTE || oldUnicode)
+  if (old && (previousTE || old->isMlte()))
   {
     if (previousTE)
     {
@@ -74,12 +74,14 @@ void ToolboxScenePlatformController::activateEditControl(std::size_t index)
       else
         TEDeactivate(previousTE);
     }
-    else
+    else if (oldUnicode)
       this->unicodeEditors_.focus(oldUnicode, false);
+    else
+      old->editor->documentFocus(false);
     this->invalidateUnitOverlap(old->placement.visible());
   }
   this->editControls_.clearFocus();
-  if (nextTE || nextUnicode)
+  if (nextTE || nextUnicode || (index < this->editControls_.size() && this->editControls_[index].isDocument()))
   {
     this->editControls_.focus(index);
     this->fallbackFocus_.cut();
@@ -108,13 +110,13 @@ void ToolboxScenePlatformController::idleTextEdits()
   for (size_t i = 0; i < editControls_.size(); ++i)
   {
     if (editControls_[i].editor) editControls_[i].editor->retryProjection();
-    if (&editControls_[i] == editControls_.focused() && (editControls_[i].te || editControls_[i].unicode))
+    if (&editControls_[i] == editControls_.focused() && editControls_[i].hasInputTarget())
     {
       if (editControls_[i].editor)
       {
         this->syncNativeFocus(NATIVE_FOCUS_NORMAL);
         EditTextControlBinding *focused = this->editControls_.focused();
-        if (focused && focused->editor)
+        if (focused && focused->editor && (!focused->isDocument() || this->window_->isHilited()))
           focused->editor->idleTick();
       }
       else

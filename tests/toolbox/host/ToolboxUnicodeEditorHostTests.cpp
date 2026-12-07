@@ -2,6 +2,8 @@
 #include "testing/scene/SceneTestFlow.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
 #include "ToolboxTextensionFake.hpp"
+#include "text/ToolboxDocumentEdit.hpp"
+#include "app/nodes/controls/TextDocumentEditor.hpp"
 #include "ToolboxUnicodeStartup.hpp"
 #include "ToolboxTextCapacity.hpp"
 #include "app/scene/projection/RetainedNodeHandler.hpp"
@@ -444,12 +446,12 @@ static void boundaries()
   event.modifiers = 0;
   TextensionFake::clearCalls();
   app.iterate(clock, true, event);
-  LOKA_VERIFY(calls[0].name == "focus-on" && calls[1].name == "focus-off");
+  LOKA_VERIFY(calls[0].name == "focus-off" && calls[1].name == "focus-on");
   event.message = reinterpret_cast<unsigned long>(wx.window());
   event.modifiers = 1;
   TextensionFake::clearCalls();
   app.iterate(clock, true, event);
-  LOKA_VERIFY(calls[0].name == "focus-on" && calls[1].name == "focus-off");
+  LOKA_VERIFY(calls[0].name == "focus-off" && calls[1].name == "focus-on");
 }
 struct Dialog : ToolboxDialogPresenter
 {
@@ -1540,6 +1542,53 @@ static void testUnicodeEditorServiceKeyRefusals()
     LOKA_VERIFY(count("delete") == 1);
   }
 }
+static void documentCommands()
+{
+  TextensionFake::reset();
+  Fixture f;
+  f.render();
+  f.focus();
+  TXNObject object = static_cast<TXNObject>(f.controller.unicodeEditors_.object(f.controller.editControls_[0].unicode));
+  TextensionFake::clearCalls();
+  ToolboxDocumentEdit(object, true, EDIT_UNDO);
+  ToolboxDocumentEdit(object, true, EDIT_CUT);
+  ToolboxDocumentEdit(object, true, EDIT_PASTE);
+  ToolboxDocumentEdit(object, true, TOOLBOX_DOCUMENT_CLEAR);
+  ToolboxDocumentEdit(object, true, TOOLBOX_DOCUMENT_REDO);
+  LOKA_VERIFY(TextensionFake::events().empty());
+  ToolboxDocumentEdit(object, true, EDIT_SELECT_ALL);
+  ToolboxDocumentEdit(object, true, EDIT_COPY);
+  LOKA_VERIFY(count("select-all") == 1 && count("copy") == 1 && count("changes") == 0);
+  ToolboxDocumentEdit(object, false, EDIT_UNDO);
+  ToolboxDocumentEdit(object, false, TOOLBOX_DOCUMENT_REDO);
+  LOKA_VERIFY(count("undo") == 1 && count("redo") == 1);
+
+  // Keep the fake editor as an event recorder. Only the claim-bearing
+  // document row (both legacy handle slots empty) should get the original Tab.
+  TextDocument document;
+  TextDocumentEditorNode node((TextDocumentEditorProps(document)));
+  node.setContext(new NodeContext());
+  ToolboxScenePlatformController::EditTextControlBinding row(node.getContext(), f.context, 0);
+  row.placement = f.controller.editControls_[0].placement;
+  row.usedThisFrame = true;
+  LOKA_VERIFY(f.controller.editControls_.prepareAppend());
+  f.controller.editControls_.commitAppend(row);
+  f.controller.editControls_.focus(1);
+  EventRecord tab = EventRecord();
+  tab.what = keyDown;
+  tab.message = 9;
+  TextensionFake::clearCalls();
+  ServiceKeyIteration loop(f);
+  loop.run(tab, true);
+  LOKA_VERIFY(count("key") == 1 && !traceHas("app-key"));
+  tab.modifiers = it::shiftKey;
+  loop.run(tab, true);
+  LOKA_VERIFY(count("key") == 2 && !traceHas("app-key"));
+  LOKA_VERIFY(!ToolboxInputDoor::tabKey(f.controller, TAB_BACKWARD));
+  f.controller.editControls_.clearFocus();
+  LOKA_VERIFY(!ToolboxInputDoor::tabKey(f.controller, TAB_FORWARD));
+  f.controller.editControls_.erase(1);
+}
 static void testUnicodeEditorServiceKeyRouting()
 {
   TextensionFake::reset();
@@ -1704,6 +1753,7 @@ int main(int argc, char **argv)
   RUN(testUnicodeEditorServiceKeySameSize);
   RUN(testUnicodeEditorServiceKeyRefusals);
   RUN(testUnicodeEditorServiceKeyRouting);
+  RUN(documentCommands);
   RUN(testUnicodeEditorServiceKeyPredicate);
   RUN(testUnicodeEditorServiceKeyDispatch);
   RUN(testUnicodeEditorServiceKeyCompletion);

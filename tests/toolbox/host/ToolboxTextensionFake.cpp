@@ -250,6 +250,14 @@ void TXNUndo(TXNObject object)
   object->start = object->end = 0;
   ++object->changes;
 }
+void TXNRedo(TXNObject object)
+{
+  record("redo", object);
+}
+OSStatus TXNClear(TXNObject object)
+{
+  return record("clear", object);
+}
 Boolean TXNIsScrapPastable()
 {
   return record("pastable") == noErr && !privateScrap.empty();

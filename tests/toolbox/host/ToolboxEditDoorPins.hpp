@@ -304,14 +304,14 @@ namespace edit_door
     {
       f.controller.paintSuppressClipRgn_ = 0;
       f.controller.retireEditTextControl(f.context(f.first), NATIVE_HINT_EAGER_RELEASE);
-      expected = "ToolboxEditTextBinding.cpp:147";
+      expected = "ToolboxEditTextBinding.cpp:149";
     }
     else if (std::strcmp(mode, "verification") == 0)
     {
       f.controller.editControls_[0].installed.revoke();
       toolbox_host::failSets = 1;
       f.controller.syncEditTextFromState(f.controller.editControls_[0]);
-      expected = "ToolboxEditTextBinding.cpp:234";
+      expected = "ToolboxEditTextBinding.cpp:236";
     }
     else if (std::strcmp(mode, "conversion") == 0)
     {
@@ -322,7 +322,7 @@ namespace edit_door
       f.controller.observation_.reset();
       f.controller.syncEditTextFromState(f.controller.editControls_[0]);
       source->refuse = false;
-      expected = "ToolboxEditTextBinding.cpp:207";
+      expected = "ToolboxEditTextBinding.cpp:209";
     }
     else
     {
@@ -333,36 +333,36 @@ namespace edit_door
       if (std::strcmp(mode, "idle") == 0)
       {
         ToolboxInputDoor::idleTextEdits(f.controller);
-        expected = "ToolboxTextEditorBinding.cpp:126";
+        expected = "ToolboxTextEditorBinding.cpp:128";
       }
       else if (std::strcmp(mode, "sync") == 0)
       {
         f.controller.editControls_[0].installed.revoke();
         f.controller.syncEditTextFromState(f.controller.editControls_[0]);
-        expected = "ToolboxEditTextBinding.cpp:214";
+        expected = "ToolboxEditTextBinding.cpp:216";
       }
       else if (std::strcmp(mode, "tab") == 0)
       {
         ToolboxInputDoor::tabKey(f.controller, TAB_FORWARD);
-        expected = "ToolboxFocus.cpp:167";
+        expected = "ToolboxFocus.cpp:166";
       }
       else if (next)
       {
         f.controller.activateEditControl(1);
         expected =
-            std::strcmp(mode, "activate") == 0 ? "ToolboxTextEditorBinding.cpp:93" : "ToolboxTextEditorBinding.cpp:71";
+            std::strcmp(mode, "activate") == 0 ? "ToolboxTextEditorBinding.cpp:95" : "ToolboxTextEditorBinding.cpp:71";
       }
       else if (std::strcmp(mode, "click") == 0)
       {
         f.controller.publishFixturePressOrder();
         const Point point = {5, 25};
         ToolboxInputDoor::mouseDown(f.controller, point);
-        expected = "ToolboxPress.cpp:294";
+        expected = "ToolboxPress.cpp:297";
       }
       else
       {
         ToolboxInputDoor::keyDown(f.controller, std::strcmp(mode, "navigate") == 0 ? 28 : 'x');
-        expected = std::strcmp(mode, "navigate") == 0 ? "ToolboxFocus.cpp:245" : "ToolboxFocus.cpp:278";
+        expected = std::strcmp(mode, "navigate") == 0 ? "ToolboxFocus.cpp:269" : "ToolboxFocus.cpp:302";
       }
       toolbox_host::refuseRegionAttempt = 0;
     }

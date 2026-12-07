@@ -134,6 +134,8 @@ void ToolboxScenePlatformController::retireEditTextBinding(
     loka::app::scene::NativeLifetimeHint lifetimeHint)
 {
   binding.installed.revoke();
+  if (binding.editor && !binding.te && !binding.unicode && this->editControls_.focused() == &binding)
+    binding.editor->documentFocus(false);
   if (binding.editor)
     binding.editor->invalidateNativePresentation();
   else if (binding.ownerContext)

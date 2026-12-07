@@ -420,10 +420,17 @@ public:
 #include "context/ToolboxPopupMenuContext.hpp"
 #endif
 #include "ToolboxCharWidthCache.hpp"
+#ifdef LOKA_HOST_DOCUMENT_PLACE
+#include "context/ToolboxDocumentViewContext.hpp"
+#endif
 class ToolboxScenePlatformController : public loka::app::scene::IPlatformController,
                                        public loka::app::layout::INaturalSizeSource
 {
 public:
+#ifdef LOKA_HOST_DOCUMENT_PLACE
+  ToolboxDocumentViewContext *createDocumentView(loka::app::TextDocumentEditorNode &,
+                                                 const loka::app::scene::LayoutState &);
+#endif
   bool applyScrollViewRequest(loka::app::ScrollViewNode &node,
                               const ToolboxScrollViewLayoutResult &result,
                               const loka::core::Frame &target);
@@ -1108,6 +1115,9 @@ public:
   {                                                                                                                    \
     return true;                                                                                                       \
   }
+#ifndef LOKA_HOST_DOCUMENT_PLACE
+LOKA_HOST_OTHER_HANDLER(DocumentView)
+#endif
 #ifndef LOKA_HOST_CONTROL_WIDTH
 LOKA_HOST_OTHER_HANDLER(Button)
 #endif

@@ -56,6 +56,24 @@ class ToolboxCellContext;
 class ToolboxEditTextContext;
 class ToolboxTextEditorContext;
 class ToolboxUnicodeTextEditorContext;
+class ToolboxDocumentViewContext;
+namespace loka
+{
+  namespace toolbox
+  {
+    namespace testing
+    {
+      struct TextStoreAccess;
+    }
+  } // namespace toolbox
+} // namespace loka
+namespace loka
+{
+  namespace app
+  {
+    class TextDocumentEditorNode;
+  }
+} // namespace loka
 
 namespace loka
 {
@@ -124,6 +142,9 @@ public:
   /** One registry attempt per flagged Box/Card placement, before children. */
   void ensureClipBoxContext(loka::app::scene::Node *node, const loka::app::scene::LayoutState &state);
   virtual bool registerNodeHandler(loka::app::scene::IPlatformNodeHandler *handler);
+  /** Retained handler, once per new place. Join the root Scene's membership in O(1). */
+  ToolboxDocumentViewContext *createDocumentView(loka::app::TextDocumentEditorNode &,
+                                                 const loka::app::scene::LayoutState &);
   virtual bool readNativeFocus(loka::app::scene::NodeContext *&out);
   virtual bool applyNativeFocus(loka::app::scene::NodeContext &ctx);
   virtual void requestRelayout();
@@ -134,6 +155,25 @@ public:
                                                            loka::app::scene::TextStoreRow *,
                                                            loka::app::scene::TextStoreRow *&,
                                                            loka::app::scene::TextStoreReading &);
+  virtual void settleTextComposition(loka::app::scene::TextStoreRow &);
+  virtual void detachTextView(loka::app::scene::TextStoreRow &);
+  virtual void applyTextViewPresentation(loka::app::scene::TextStoreRow &, const loka::app::TextViewPresentation &);
+
+private:
+  friend struct loka::toolbox::testing::TextStoreAccess;
+  bool admitsDocumentFrame(const Rect &) const;
+  /** Replacement calls this once after preparing the place. Only the two linked rows participate. */
+  void
+  commitDocumentReplacement(class ToolboxTextStore &, class ToolboxTextStore &, ToolboxDocumentViewContext &, bool);
+  /** Initial admission is reachable through the vehicle. Replacement borrows a linked place. */
+  bool prepareDocumentView(loka::app::scene::TextStoreRow &,
+                           loka::app::scene::NodeContext &,
+                           const loka::app::TextViewPresentation &);
+
+  /** Render visits this controller's edit rows for one claimed place. */
+  bool placeDocumentView(ToolboxDocumentViewContext &);
+
+public:
   virtual void retireTextStore(loka::app::scene::TextStoreRow &);
   virtual bool readTextStore(loka::app::scene::TextStoreRow &, loka::app::scene::TextStoreReading &);
   virtual bool peekTextStore(loka::app::scene::TextStoreRow &);
@@ -318,6 +358,7 @@ private:
   friend class ToolboxEditTextContext;
   friend class ToolboxTextEditorContext;
   friend class ToolboxUnicodeTextEditorContext;
+  friend class ToolboxDocumentViewContext;
   friend class ToolboxRectSurfaceContext;
 
   typedef ToolboxHitLedger::ButtonHit ButtonHit;

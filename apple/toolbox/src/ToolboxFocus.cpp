@@ -16,8 +16,7 @@ namespace
 
   template <class Row> bool AcceptsNativeFocus(const Row &row)
   {
-    return row.usedThisFrame && (row.te || (row.unicode && row.editor->hasNativeHandle()))
-           && !EmptyRect(&row.placement.visible());
+    return row.usedThisFrame && row.hasInputTarget() && !EmptyRect(&row.placement.visible());
   }
 
   bool TabKeyBefore(const Rect &a, std::size_t aIndex, const Rect &b, std::size_t bIndex)
@@ -175,28 +174,54 @@ bool ToolboxScenePlatformController::handleTabKey(ToolboxTabDirection direction)
 bool ToolboxScenePlatformController::syncNativeFocus(NativeFocusMode mode)
 {
   EditTextControlBinding *row = this->editControls_.focused();
-  if (!row || !row->unicode)
+  if (!row || !this->window_ || !this->window_->window())
     return false;
-  const bool eligible = mode == NATIVE_FOCUS_NORMAL && this->window_ && this->window_->isHilited()
-                        && row->editor->hasNativeHandle() && !ParkedContext(row->ownerContext);
-  this->unicodeEditors_.focus(row->unicode, eligible);
+  const bool visible = mode != NATIVE_FOCUS_SUPPRESSED && this->window_->isHilited()
+                       && FrontWindow() == this->window_->window() && row->usedThisFrame
+                       && !ParkedContext(row->ownerContext);
+  if (row->te)
+  {
+    if (visible && mode == NATIVE_FOCUS_RELEASE_OUTGOING)
+      return true;
+    ToolboxPortScope port(this->window_->window());
+    if (!visible && (**row->te).active)
+      TEDeactivate(row->te);
+    else if (visible && !(**row->te).active)
+      TEActivate(row->te);
+    return false;
+  }
+  if (!row->isMlte())
+    return false;
+  const bool eligible = visible && row->hasInputTarget();
+  if (eligible && mode == NATIVE_FOCUS_RELEASE_OUTGOING)
+    return true;
+  ToolboxPortScope port(this->window_->window());
+  if (row->unicode)
+    this->unicodeEditors_.focus(row->unicode, eligible);
+  else if (row->editor)
+    row->editor->documentFocus(eligible);
   return eligible;
 }
 void ToolboxScenePlatformController::releaseNativeFocus(loka::app::scene::NodeContext *context)
 {
   EditTextControlBinding *row = this->editControls_.focused();
   if (row && row->ownerContext == context)
-    this->unicodeEditors_.focus(row->unicode, false);
+  {
+    if (row->unicode)
+      this->unicodeEditors_.focus(row->unicode, false);
+    else if (row->editor && !row->te)
+      row->editor->documentFocus(false);
+  }
 }
 
 bool ToolboxScenePlatformController::offerKeyEvent(const EventRecord &event)
 {
   EditTextControlBinding *row = this->editControls_.focused();
-  if (!row || !row->unicode || ParkedContext(row->ownerContext))
+  if (!row || !row->isMlte() || ParkedContext(row->ownerContext))
     return false;
   ToolboxTabDirection direction;
   // Tab belongs to the window's traversal path; direction is decoded there.
-  if (QueryToolboxTabKey(static_cast<unsigned char>(event.message), false, direction))
+  if (row->unicode && QueryToolboxTabKey(static_cast<unsigned char>(event.message), false, direction))
     return false;
   return this->syncNativeFocus(NATIVE_FOCUS_NORMAL) && row->editor->offerKeyEvent(event);
 }
@@ -207,8 +232,7 @@ bool ToolboxScenePlatformController::handleScrollKey(ToolboxScrollKey key)
   // A parked owner keeps its focused row until the sweep; its keys do nothing.
   if (focusedEdit && ParkedContext(focusedEdit->ownerContext))
     return true;
-  if (focusedEdit && (focusedEdit->te || (focusedEdit->unicode && focusedEdit->editor->hasNativeHandle()))
-      && focusedEdit->editor)
+  if (focusedEdit && focusedEdit->hasInputTarget() && focusedEdit->editor)
   {
     focusedEdit->editor->scrollKey(key);
     return true;
@@ -370,5 +394,6 @@ void ToolboxScenePlatformController::recordEditHit(const Rect &rect,
 bool ToolboxScenePlatformController::handleEditCommand(loka::app::EditVerb verb)
 {
   EditTextControlBinding *row = this->editControls_.focused();
-  return row && row->unicode && !ParkedContext(row->ownerContext) && row->editor->editVerb(verb);
+  return row && row->isMlte() && row->hasInputTarget() && !ParkedContext(row->ownerContext)
+         && row->editor->editVerb(verb);
 }
