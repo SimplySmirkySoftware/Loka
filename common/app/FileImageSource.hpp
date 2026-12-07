@@ -51,6 +51,13 @@ namespace loka
     {
       return context && context->createImageFromBlob(blob, 0, blob.size(), image);
     }
+    /** Read and decode one complete application image through the file source doors. */
+    inline bool LoadFileImage(PlatformContext *context, const file::File &file, core::resource::Image &out)
+    {
+      core::resource::Blob bytes;
+      return ReadFileImageBlob(context, file, bytes) == platform::file::READ_OK
+             && DecodeFileImageBlob(context, bytes, out);
+    }
     /** Stable diagnostic vocabulary at the read/decode boundary. */
     inline const char *FileImageReadResultName(loka::platform::file::ReadResult result)
     {

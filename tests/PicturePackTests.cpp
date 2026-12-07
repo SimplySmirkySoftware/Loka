@@ -29,25 +29,6 @@ namespace
   bool checkClosedBag = false;
 #endif
 
-  struct UnreadableName : platform::String
-  {
-    virtual bool appendUtf8(std::string &out) const
-    {
-      out.append("map");
-      return false;
-    }
-  };
-
-  struct BorrowedName : UnreadableName
-  {
-    virtual bool queryUtf8(platform::Utf8View &out) const
-    {
-      out.bytes = "map";
-      out.length = 3;
-      return true;
-    }
-  };
-
   void refuses(PicturePack &pack, const core::String &name, PlatformContext *context)
   {
     int token;
@@ -126,11 +107,13 @@ void testPicturePackLoads()
     refuses(pack, core::String("map"), &decoder);
     LOKA_VERIFY(pack.open(&decoder) && pack.isOpen());
     LOKA_VERIFY(!pack.open(&decoder) && pack.isOpen() && decoder.opens == 1);
-    loads(pack, core::String::FromPlatform(core::Managed<platform::String>::Wrap(new BorrowedName)), decoder, 41);
+    loads(pack, picture_pack_fixture::borrowedName(), decoder, 41);
     loads(pack, core::String("ma") + core::String("p"), decoder, 41);
     loads(pack, core::String("maps"), decoder, 17);
     loads(pack, core::String("z"), decoder, 29);
-    refuses(pack, core::String::FromPlatform(core::Managed<platform::String>::Wrap(new UnreadableName)), &decoder);
+    refuses(pack,
+            core::String::FromPlatform(core::Managed<platform::String>::Wrap(new picture_pack_fixture::UnreadableName)),
+            &decoder);
     refuses(pack, core::String("ma"), &decoder);
     refuses(pack, core::String::Utf8("map\0s", 5), &decoder);
     refuses(pack, core::String("map"), 0);

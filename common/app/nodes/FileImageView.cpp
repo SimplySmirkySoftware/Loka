@@ -1,7 +1,7 @@
 #include "app/nodes/ImageView.hpp"
 
 #include "app/FileImageSource.hpp"
-#include "app/core/Window.hpp"
+#include "app/ImageProjection.hpp"
 #include "platform/file/AppLocation.hpp"
 
 namespace loka
@@ -95,60 +95,33 @@ namespace loka
         composition.declare(this->leaf());
     }
 
-    void FileImageViewNode::projectLeaf()
+    bool FileImageViewNode::readImage(PlatformContext *context, Window &, core::resource::Image &out) const
     {
-      if (scene::Node *child = this->childrenHead())
-        this->leaf().applyPropsToNode(child);
-    }
-
-    void FileImageViewNode::load()
-    {
-      if (!this->image_.isValid() || this->lifecycleFact() != scene::NODE_FACT_ATTACHED || !this->attachedContext())
-        return;
-      PlatformContext *context = this->attachedContext()->window()->context();
-      if (!context)
-        return;
-      core::resource::Blob bytes;
-      core::resource::Image next;
-      if (ReadFileImageBlob(context, this->props.file, bytes) == platform::file::READ_OK
-          && DecodeFileImageBlob(context, bytes, next))
-        this->image_.set(next);
+      return LoadFileImage(context, this->props.file, out);
     }
 
     void FileImageViewNode::attachNode(scene::NodeComposition &)
     {
-      if (this->image_.isValid() && !this->image_.get().isValid())
-        this->load();
-      this->projectLeaf();
+      Projection::attach(*this);
     }
 
     bool FileImageViewNode::apply(const FileImageViewProps &incoming)
     {
       const bool changed = this->props.file != incoming.file;
       this->props = incoming;
-      if (changed)
-        this->load();
-      if (this->lifecycleFact() == scene::NODE_FACT_ATTACHED)
-        this->projectLeaf();
+      Projection::apply(*this, changed);
       return true;
-    }
-
-    void FileImageViewNode::drop()
-    {
-      if (this->image_.isValid() && this->image_.get().isValid())
-        this->image_.set(core::resource::Image::Empty());
     }
 
     void FileImageViewNode::detachNode(scene::NodeComposition &composition)
     {
-      this->drop();
+      Projection::drop(*this);
       scene::ComponentNode::detachNode(composition);
     }
 
     void FileImageViewNode::onLifecycleFactChanged(scene::NodeLifecycleFact, scene::NodeLifecycleFact next)
     {
-      if (next != scene::NODE_FACT_ATTACHED)
-        this->drop();
+      Projection::lifecycleChanged(*this, next);
     }
   } // namespace app
 } // namespace loka

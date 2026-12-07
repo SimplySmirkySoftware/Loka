@@ -5,6 +5,7 @@
 #include "core/resource/Image.hpp"
 #include "core/io/File.hpp"
 #include "platform/file/FileHandle.hpp"
+#include "platform/String.hpp"
 #include "lrpc/LrpkWriter.hpp"
 #include "lrpc/PackManifest.hpp"
 #include "platform/null/NullPlatformContext.hpp"
@@ -14,9 +15,34 @@
 namespace picture_pack_fixture
 {
   using namespace loka;
-  using namespace app::doc;
+  using app::doc::PictureCatalog;
+  using app::doc::PictureRow;
   using namespace core::resource;
   using namespace core::resource::lrpk;
+
+  struct UnreadableName : platform::String
+  {
+    virtual bool appendUtf8(std::string &out) const
+    {
+      out.append("map");
+      return false;
+    }
+  };
+
+  struct BorrowedName : UnreadableName
+  {
+    virtual bool queryUtf8(platform::Utf8View &out) const
+    {
+      out.bytes = "map";
+      out.length = 3;
+      return true;
+    }
+  };
+
+  inline core::String borrowedName()
+  {
+    return core::String::FromPlatform(core::Managed<platform::String>::Wrap(new BorrowedName));
+  }
 
   // Names are in catalog order, while ids deliberately are not.
   struct Fixture

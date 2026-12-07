@@ -94,13 +94,17 @@ namespace loka
               size(size)
         {
         }
+        int compareSource(const ImageProps &other) const
+        {
+          return style_internal::CompareLinkTargets(LinkTarget(this->source), LinkTarget(other.source));
+        }
         /** Cost: retained reconciliation compares source, label and dimensions until a difference. */
         bool operator<(const scene::PropsBase &rhs) const
         {
           if (rhs.propsTypeId() != this->propsTypeId())
             return false;
           const ImageProps &other = static_cast<const ImageProps &>(rhs);
-          const int order = style_internal::CompareLinkTargets(LinkTarget(this->source), LinkTarget(other.source));
+          const int order = this->compareSource(other);
           if (order)
             return order < 0;
           const int label = style_internal::CompareLinkTargets(LinkTarget(this->alt), LinkTarget(other.alt));
@@ -108,44 +112,39 @@ namespace loka
         }
       };
 
-      /** Builds one file view per projection, with an optional representable screen size. */
-      inline app::detail::FileImageWithAttr Lower(const ImageProps &props)
-      {
-        app::detail::FileImageWithAttr image =
-            ImageView().file(props.source).attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
-        const ImageSize *size = props.size.get();
-        if (size && size->width() > 0 && size->width() <= 32767 && size->height() > 0 && size->height() <= 32767)
-          image.size(static_cast<int>(size->width()), static_cast<int>(size->height()));
-        return image;
-      }
-
-      /** A document image projects its source into one file-backed image view. */
+      /** A document image owns its screen state and exposes its authored props to exporters. */
       class ImageNode : public BlockNode<ImageProps>
       {
       public:
         explicit ImageNode(const ImageProps &props)
             : BlockNode<ImageProps>(props)
         {
+          this->state(this->image_, core::resource::Image::Empty());
         }
+        bool apply(const ImageProps &incoming);
+
+      private:
+        typedef app::detail::ImageProjection<ImageNode> Projection;
+        friend struct app::detail::ImageProjection<ImageNode>;
+        scene::NodeState<core::resource::Image> image_;
+        ImageViewDefinitionWithAttr leaf() const;
+        bool readImage(PlatformContext *context, Window &window, core::resource::Image &out) const;
 
       protected:
-        virtual void composeChildren(scene::NodeComposition &composition)
-        {
-          composition.declare(Lower(this->props));
-        }
+        virtual void composeChildren(scene::NodeComposition &composition);
+        virtual void attachNode(scene::NodeComposition &composition);
+        virtual void detachNode(scene::NodeComposition &composition);
+        virtual void onLifecycleFactChanged(scene::NodeLifecycleFact previous, scene::NodeLifecycleFact next);
       };
     } // namespace doc
     namespace scene
     {
-      /** Cost: each retained apply updates one file view and stores the authored props. */
+      /** Cost: each retained apply projects one image view and stores the authored props. */
       template <> struct NodePropsApplier<doc::ImageNode, doc::ImageProps>
       {
         static bool apply(doc::ImageNode *node, const doc::ImageProps &props)
         {
-          if (Node *child = node->childrenHead())
-            doc::Lower(props).applyPropsToNode(child);
-          node->props = props;
-          return true;
+          return node->apply(props);
         }
       };
     } // namespace scene
