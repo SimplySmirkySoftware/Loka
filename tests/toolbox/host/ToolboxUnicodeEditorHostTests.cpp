@@ -380,6 +380,12 @@ static void selected(it::WindowPtr)
 {
   toolbox_host::frontWindow = selectedNative;
 }
+static void *deliveryTarget;
+static bool recordFrontDelivery(void *data, const EventRecord &)
+{
+  deliveryTarget = data;
+  return true;
+}
 static void boundaries()
 {
   TextensionFake::reset();
@@ -395,6 +401,8 @@ static void boundaries()
   wy.scenePlatformController()->data = &y.controller;
   wy.scenePlatformController()->sync = sync;
   wy.scenePlatformController()->idle = idle;
+  wx.scenePlatformController()->offer = recordFrontDelivery;
+  wy.scenePlatformController()->offer = recordFrontDelivery;
   it::AppComponentGroup group;
   group.components.push_back(&wx);
   group.components.push_back(&wy);
@@ -407,17 +415,20 @@ static void boundaries()
   loka::app::testing::SettleTrace<LineCursor>::instance().clear();
   app.iterate(clock, true, event);
   const std::vector<TextensionFake::Call> &calls = TextensionFake::events();
-  LOKA_VERIFY(calls.size() >= 6);
+  LOKA_VERIFY(calls.size() >= 3);
   LOKA_VERIFY(calls[0].name == "focus-off" && calls[1].name == "focus-on");
-  LOKA_VERIFY(calls[2].name == "focus-off" && calls[2].object == calls[0].object);
-  LOKA_VERIFY(calls[3].name == "idle" && calls[3].object == calls[0].object);
-#if defined(LOKA_DIAG) || defined(LOKA_RETRO68_DIAGNOSTICS)
-  const unsigned sampleCalls = 1;
-#else
-  const unsigned sampleCalls = 0;
-#endif
-  LOKA_VERIFY(calls[4 + sampleCalls].name == "focus-on" && calls[4 + sampleCalls].object == calls[1].object);
-  LOKA_VERIFY(calls[5 + sampleCalls].name == "idle" && calls[5 + sampleCalls].object == calls[1].object);
+  LOKA_VERIFY(calls[2].name == "idle" && calls[2].object == calls[1].object);
+  LOKA_VERIFY(count("focus-off") == 1 && count("idle") == 1);
+  LOKA_VERIFY(deliveryTarget == &y.controller);
+  deliveryTarget = 0;
+  EventRecord committed = {it::nullEvent, 0x0002240dUL, 0, {0, 0}, 0};
+  app.iterate(clock, true, committed);
+  LOKA_VERIFY(deliveryTarget == &y.controller);
+  std::swap(group.components[0], group.components[1]);
+  TextensionFake::clearCalls();
+  app.iterate(clock, true, event);
+  LOKA_VERIFY(calls[0].name == "focus-off" && calls[1].name == "focus-on");
+  LOKA_VERIFY(count("focus-off") == 1 && count("idle") == 1);
   LOKA_VERIFY(count("tsm") == 0 && count("draw") == 0 && count("new") == 0 && count("bounds") == 0);
   LOKA_VERIFY(loka::app::testing::SettleTrace<LineCursor>::instance().size() == 0);
   event.what = it::nullEvent;

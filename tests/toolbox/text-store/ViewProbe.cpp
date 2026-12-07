@@ -250,6 +250,7 @@ namespace
     return denied[NH] + denied[NP] + denied[SH] + denied[NewRgnSlot] + denied[TempSelector];
   }
   unsigned measured, rejected, allocations, draws;
+  unsigned drawDenials;
   unsigned long beforeDraw;
   bool fencing, ordered;
   void measuredFocus(TXNObject object, Boolean focused)
@@ -279,7 +280,8 @@ namespace
     TXNFocus(object, focused);
     if (measuring == COMMIT)
     {
-      beforeDraw = before;
+      rejected += refusals() - before;
+      beforeDraw = refusals();
       return;
     }
     budget = -1;
@@ -294,19 +296,39 @@ namespace
       budget = -1;
       unpatch();
       ++draws;
-      rejected += refusals() - beforeDraw;
+      drawDenials += refusals() - beforeDraw;
     }
+  }
+  OSStatus attachWindow(TXNObject object, GWorldPtr port, Boolean window)
+  {
+    return window && view_probe::refusal == view_probe::ATTACH_WINDOW ? static_cast<OSStatus>(memFullErr)
+                                                                      : TXNAttachObjectToWindow(object, port, window);
+  }
+  OSStatus applyControls(TXNObject object, Boolean clear, ItemCount count, TXNControlTag *tags, TXNControlData *data)
+  {
+    using namespace view_probe;
+    if ((refusal == WRAP && tags[0] == kTXNWordWrapStateTag)
+        || (refusal == PRIVILEGES && tags[0] == kTXNIOPrivilegesTag))
+      return memFullErr;
+    return TXNSetTXNObjectControls(object, clear, count, tags, data);
+  }
+  void readFrame(TXNObject object, Rect *rect)
+  {
+    TXNGetViewRect(object, rect);
+    if (view_probe::refusal == view_probe::FRAME)
+      ++rect->left;
   }
   OSStatus finalSelection(TXNObject object, TXNOffset a, TXNOffset b)
   {
-    return view_probe::refusePreparedSelection ? static_cast<OSStatus>(memFullErr) : TXNSetSelection(object, a, b);
+    return view_probe::refusal == view_probe::SELECTION ? static_cast<OSStatus>(memFullErr)
+                                                        : TXNSetSelection(object, a, b);
   }
 } // namespace
 namespace view_probe
 {
   Interval measuring = DISARMED;
   TXNObject oldObject;
-  bool refusePreparedSelection;
+  Preparation refusal = ACCEPT;
   void forbid()
   {
     fencing = true;
@@ -340,7 +362,7 @@ namespace view_probe
   }
   void begin(Interval interval)
   {
-    measured = rejected = allocations = draws = 0;
+    measured = rejected = allocations = draws = drawDenials = 0;
     ordered = interval == DETACH;
     measuring = interval;
   }
@@ -352,9 +374,10 @@ namespace view_probe
     measuring = DISARMED;
     char label[96];
     std::sprintf(label,
-                 "measured focus calls=%u native denials=%u Loka allocation attempts=%u",
+                 "measured focus calls=%u focus denials=%u draw denials=%u Loka allocation attempts=%u",
                  measured,
                  rejected,
+                 drawDenials,
                  allocations);
     const bool ok = drew && ordered && measured == 1 && rejected > 0 && allocations == 0;
     record(label, ok);
@@ -363,5 +386,8 @@ namespace view_probe
 } // namespace view_probe
 #define TXNFocus measuredFocus
 #define TXNDraw measuredDraw
+#define TXNAttachObjectToWindow attachWindow
+#define TXNSetTXNObjectControls applyControls
+#define TXNGetViewRect readFrame
 #define TXNSetSelection finalSelection
 #include "text/ToolboxTextStoreView.cpp"

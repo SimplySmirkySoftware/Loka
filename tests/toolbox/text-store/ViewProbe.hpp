@@ -11,7 +11,16 @@ namespace view_probe
   };
   extern Interval measuring;
   extern TXNObject oldObject;
-  extern bool refusePreparedSelection;
+  enum Preparation
+  {
+    ACCEPT,
+    ATTACH_WINDOW,
+    WRAP,
+    PRIVILEGES,
+    FRAME,
+    SELECTION
+  };
+  extern Preparation refusal;
   bool controls();
   void begin(Interval);
   bool finish();

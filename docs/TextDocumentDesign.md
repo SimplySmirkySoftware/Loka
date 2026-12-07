@@ -511,7 +511,7 @@ P4-2a), so wrap changes are incompatible on every rail and the Win32 view, page 
 refuses `wrap=false` (native view implementation in 4w-2b).
 Other presentation and focus-binding changes remain compatible and update the
 retained context. The kernel and Null pins
-are in `tests/TextDocumentViewTests.cpp`. Toolbox keeps the default refusing view doors.
+are in `tests/TextDocumentViewTests.cpp`. Toolbox keeps the default refusing public attach door. Its private vehicle exercises the production preparation, transfer and teardown paths.
 The macOS, Win32 and Toolbox Unicode store rows are described below.
 
 

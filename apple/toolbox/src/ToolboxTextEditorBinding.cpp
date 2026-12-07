@@ -1,6 +1,11 @@
 #include "ToolboxEditDoor.hpp"
 #include "context/ToolboxLayoutUtil.hpp"
 
+namespace
+{
+  bool ParkedContext(const loka::app::scene::NodeContext *context);
+}
+
 /** Included by the controller and the host fixture: one native installation path. */
 TEHandle ToolboxScenePlatformController::ensureTextEditorControl(ToolboxTextEditorContext *context,
                                                                  const Rect &rect,
@@ -114,10 +119,10 @@ void ToolboxScenePlatformController::idleTextEdits()
     {
       if (editControls_[i].editor)
       {
-        this->syncNativeFocus(NATIVE_FOCUS_NORMAL);
-        EditTextControlBinding *focused = this->editControls_.focused();
-        if (focused && focused->editor && (!focused->isDocument() || this->window_->isHilited()))
-          focused->editor->idleTick();
+        const EditTextControlBinding &focused = this->editControls_[i];
+        if (focused.usedThisFrame && !ParkedContext(focused.ownerContext) && this->window_->isHilited()
+            && this->window_->window() == FrontWindow())
+          focused.editor->idleTick();
       }
       else
       {

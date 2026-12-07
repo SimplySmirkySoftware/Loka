@@ -223,6 +223,9 @@ bool ToolboxScenePlatformController::offerKeyEvent(const EventRecord &event)
   // Tab belongs to the window's traversal path; direction is decoded there.
   if (row->unicode && QueryToolboxTabKey(static_cast<unsigned char>(event.message), false, direction))
     return false;
+  if (row->isDocument())
+    return row->usedThisFrame && row->hasInputTarget() && this->window_->isHilited()
+           && this->window_->window() == FrontWindow() && row->editor->offerKeyEvent(event);
   return this->syncNativeFocus(NATIVE_FOCUS_NORMAL) && row->editor->offerKeyEvent(event);
 }
 

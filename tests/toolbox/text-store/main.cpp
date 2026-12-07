@@ -220,6 +220,7 @@ namespace
     long nativeInk_;
   };
 
+  bool nativeBody(TXNObject, const UInt16 *, unsigned long);
   bool checkOldMark;
   class Controller : public ToolboxScenePlatformController
   {
@@ -260,6 +261,19 @@ namespace
       trace("before createTextStore");
       const unsigned long start = TickCount();
       const TextStoreBirth result = ToolboxScenePlatformController::createTextStore(source, old, out, reading);
+      if (view_probe::measuring == view_probe::COMMIT && result == TEXT_STORE_BORN && old)
+      {
+        // The kernel still owns both rows until this birth door returns.
+        const UInt16 expected[] = {'0', '1', 'z', '8', '9', 9, 9};
+        const ItemCount before = TXNGetChangeCount(TextStoreAccess::object(*old));
+        EventRecord key = EventRecord();
+        key.what = keyDown;
+        key.message = 'q';
+        record("post-transfer key handled", ToolboxInputDoor::offerKeyEvent(*this, key));
+        record("outgoing body and count unchanged after key",
+               nativeBody(TextStoreAccess::object(*old), expected, 7)
+                   && TXNGetChangeCount(TextStoreAccess::object(*old)) == before);
+      }
       const unsigned long ticks = static_cast<unsigned long>(TickCount()) - start;
       trace("after createTextStore");
       samplingBirth = false;
@@ -635,7 +649,16 @@ namespace
     record("Undo changed body",
            undone == undoneBytes && nativeBody(object, typed, undone / 2) && TXNCanRedo(object, &action));
     record("Redo restores all bytes", view->editNative(TOOLBOX_DOCUMENT_REDO) && nativeBody(object, typed, 12));
+    view_probe::refusal = view_probe::PRIVILEGES;
     node.props.presentation(TextViewPresentation(loka::app::TextStyle(), 0, true, true));
+    view->onPropsApplied();
+    record("failed RO privilege update removes native hit, key and confirm routes",
+           !controller.isPointInEdit(hit) && !offer(controller, 'w')
+               && !ToolboxInputDoor::offerKeyEvent(controller, consumed)
+               && !ToolboxInputDoor::editCommand(controller, EDIT_UNDO) && nativeBody(object, typed, 12));
+    view_probe::refusal = view_probe::ACCEPT;
+    TextStoreAccess::render(controller, *view);
+    record("RO route readmitted after privileges succeed", controller.applyNativeFocus(*view));
     view->onPropsApplied();
     record("RO consumes Undo", ToolboxInputDoor::editCommand(controller, EDIT_UNDO) && nativeBody(object, typed, 12));
     record("RO Select All", ToolboxInputDoor::editCommand(controller, EDIT_SELECT_ALL));
@@ -656,17 +679,21 @@ namespace
     view->repaintNative();
     selected.capture(native.window());
     const ItemCount rollbackCount = TXNGetChangeCount(object);
-    view_probe::refusePreparedSelection = true;
-    record("rollback replacement posted", document.replace(seed) == POST_ACCEPTED);
-    app.reconcileAtCompletion();
-    view_probe::refusePreparedSelection = false;
-    native.flushInvalidate();
-    view->repaintNative();
-    sampled.capture(native.window());
-    TXNGetSelection(object, &start, &end);
-    record("rollback preserves old range, pixels, count and undo",
-           !sampled.difference(selected) && start == 2 && end == 8 && TXNGetChangeCount(object) == rollbackCount
-               && TXNCanUndo(object, &action));
+    for (int stage = view_probe::ATTACH_WINDOW; stage <= view_probe::SELECTION; ++stage)
+    {
+      view_probe::refusal = static_cast<view_probe::Preparation>(stage);
+      record("rollback replacement posted", document.replace(seed) == POST_ACCEPTED);
+      app.reconcileAtCompletion();
+      view_probe::refusal = view_probe::ACCEPT;
+      sampled.capture(native.window());
+      record("rollback before paint preserves pixels", !sampled.difference(selected));
+      native.flushInvalidate();
+      sampled.capture(native.window());
+      TXNGetSelection(object, &start, &end);
+      record("rollback preserves old range, pixels, count and undo",
+             !sampled.difference(selected) && start == 2 && end == 8 && TXNGetChangeCount(object) == rollbackCount
+                 && TXNCanUndo(object, &action));
+    }
     record("rollback preserves focused old",
            controller.fresh == row && atWindow(object, native.window(), true) && nativeBody(object, typed, 12)
                && offer(controller, 'z') && TXNDataSize(object) == sizeof typed - 10);
@@ -675,7 +702,7 @@ namespace
     app.reconcileAtCompletion();
     view_probe::finish();
     TextStoreRow *fresh = controller.fresh;
-    record("committed claim and routed key", fresh && fresh != row && offer(controller, 'q'));
+    record("committed claim and routed key", fresh && fresh != row);
     if (fresh && fresh != row)
     {
       const UInt16 changed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'q'};

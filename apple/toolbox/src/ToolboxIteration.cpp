@@ -251,7 +251,7 @@ void ToolboxApp::iterate(ToolboxIdleClock &clock, bool gotEvent, const EventReco
   }
   else if (!serviced && (record.what == keyDown || record.what == autoKey))
   {
-    ToolboxWindow *active = activeWindow() ? activeWindow()->asToolboxWindow() : 0;
+    ToolboxWindow *active = FindToolboxWindow(this->group_, FrontWindow());
     char key = static_cast<char>(record.message & charCodeMask);
     // A Command key is a menu command, never text: it goes to MenuKey only,
     // so a focused field cannot swallow it, and a plain key never reaches
@@ -322,7 +322,7 @@ void ToolboxApp::iterate(ToolboxIdleClock &clock, bool gotEvent, const EventReco
   {
     // Use the arrival record: serviceEvent may have rewritten record.
     // Do not gate on serviced: the consumed key's body change is already native.
-    ToolboxWindow *active = activeWindow() ? activeWindow()->asToolboxWindow() : 0;
+    ToolboxWindow *active = FindToolboxWindow(this->group_, FrontWindow());
     if (active)
       active->offerKeyEvent(original);
   }
