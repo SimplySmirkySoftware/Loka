@@ -1,4 +1,9 @@
 #include "Hooks.hpp"
+#include "ViewProbe.hpp"
+#include "context/ToolboxEditTextContext.hpp"
+#include "ToolboxInputDoor.hpp"
+#include "ToolboxPortScope.hpp"
+#include "context/ToolboxDocumentViewContext.hpp"
 #include "ToolboxScenePlatformController.hpp"
 #include "ToolboxPlatformContext.hpp"
 #include "ToolboxUnicodeStartup.hpp"
@@ -28,7 +33,7 @@ namespace
 {
   std::FILE *transcript;
   unsigned passes, failures;
-  bool samplingBirth, traceLarge;
+  bool samplingBirth, traceLarge, interactiveIME;
 } // namespace
 void loka::toolbox::testing::trace(const char *step)
 {
@@ -228,6 +233,16 @@ namespace
           readingNumber(0)
     {
     }
+    virtual void detachTextView(TextStoreRow &row)
+    {
+      view_probe::forbid();
+      ToolboxScenePlatformController::detachTextView(row);
+      view_probe::allow();
+    }
+    virtual bool attachTextView(TextStoreRow &row, NodeContext &context, const TextViewPresentation &presentation)
+    {
+      return TextStoreAccess::attach(*this, row, context, presentation);
+    }
     virtual TextStoreBirth
     createTextStore(TextStoreSource &source, TextStoreRow *old, TextStoreRow *&out, TextStoreReading &reading)
     {
@@ -388,6 +403,287 @@ namespace
     return ok;
   }
 
+  bool atWindow(TXNObject object, WindowPtr window, bool expected)
+  {
+    Boolean attached = !expected;
+    return TXNIsObjectAttachedToSpecificWindow(object, window, &attached) == noErr && !!attached == expected;
+  }
+  ToolboxDocumentViewContext *installView(Controller &controller, Scene &scene, TextDocumentEditorNode &node)
+  {
+    LayoutState state;
+    state.x = 8;
+    state.y = 8;
+    state.width = 240;
+    state.height = 72;
+    ToolboxDocumentViewContext *view = new ToolboxDocumentViewContext(controller, scene.textDocuments(), node, state);
+    if (!node.adoptContext(view))
+      return 0;
+    view->readLifecycleFactOnAttach();
+    if (!view->hasNativeHandle())
+      return 0;
+    TextStoreAccess::render(controller, *view);
+    return view;
+  }
+  bool offer(Controller &controller, char ch, unsigned short modifiers = 0)
+  {
+    EventRecord event = EventRecord();
+    event.what = keyDown;
+    event.message = static_cast<unsigned char>(ch);
+    event.modifiers = modifiers;
+    return ToolboxInputDoor::offerKeyEvent(controller, event);
+  }
+  /** The operator supplies real bottom-line composition. Stop on a click or the two committed Shift-JIS characters. */
+  bool compositionPhase(Controller &controller, WindowPtr window, bool parked)
+  {
+    const char *prompt = parked ? "Confirm Nihon with Space, Return. Click to end."
+                                : "Type nihon in Kotoeri, leave it marked, then click.";
+    {
+      ToolboxPortScope port(window);
+      Rect status = {122, 0, 149, 400};
+      EraseRect(&status);
+      MoveTo(6, 141);
+      DrawText(prompt, 0, static_cast<short>(std::strlen(prompt)));
+    }
+    const unsigned char nihon[] = {0x93, 0xfa, 0x96, 0x7b};
+    unsigned received = 0;
+    for (;;)
+    {
+      EventRecord event = EventRecord();
+      const bool got = WaitNextEvent(everyEvent, &event, 1, 0);
+      if (got && event.what == mouseDown)
+        return !parked;
+      const EventRecord original = event;
+      const bool active = ToolboxInputDoor::syncNativeFocus(controller, NATIVE_FOCUS_NORMAL);
+      const bool serviced = (!got || !active) && loka::toolbox::UnicodeText::serviceEvent(event);
+      if (original.what == nullEvent && original.message)
+        ToolboxInputDoor::offerKeyEvent(controller, original);
+      if (!serviced && (event.what == keyDown || event.what == autoKey))
+      {
+        const bool handled = ToolboxInputDoor::offerKeyEvent(controller, event);
+        if (parked && !handled)
+        {
+          const unsigned char byte = static_cast<unsigned char>(event.message);
+          received = byte == nihon[received] ? received + 1 : byte == nihon[0] ? 1 : 0;
+          if (received == sizeof nihon)
+            return true;
+        }
+      }
+    }
+  }
+  class PixelSample
+  {
+  public:
+    void capture(WindowPtr window)
+    {
+      ToolboxPortScope port(window);
+      for (short y = 0; y < 24; ++y)
+        for (short x = 0; x < 96; ++x)
+          GetCPixel(8 + x, 8 + y, &this->pixels_[y][x]);
+    }
+    unsigned difference(const PixelSample &other) const
+    {
+      unsigned n = 0;
+      for (short y = 0; y < 24; ++y)
+        for (short x = 0; x < 96; ++x)
+          if (std::memcmp(&this->pixels_[y][x], &other.pixels_[y][x], sizeof(RGBColor)))
+            ++n;
+      return n;
+    }
+    unsigned highlighted(const PixelSample &blank, const PixelSample &plain, const PixelSample &selected) const
+    {
+      unsigned n = 0;
+      for (short y = 0; y < 24; ++y)
+        for (short x = 0; x < 96; ++x)
+          if (std::memcmp(&blank.pixels_[y][x], &selected.pixels_[y][x], sizeof(RGBColor))
+              && std::memcmp(&plain.pixels_[y][x], &selected.pixels_[y][x], sizeof(RGBColor))
+              && !std::memcmp(&this->pixels_[y][x], &selected.pixels_[y][x], sizeof(RGBColor)))
+            ++n;
+      return n;
+    }
+
+  private:
+    RGBColor pixels_[24][96];
+  };
+  void documentView(ToolboxWindow &native, ToolboxPlatformContext &platform, WindowPtr sentinel)
+  {
+    if (!view_probe::controls())
+    {
+      record("trap positive controls", false);
+      return;
+    }
+    Controller controller(&native);
+    WindowProps props;
+    props.scene(new Scene(Boundary<Root>()));
+    MountedWindow window(platform, props, controller);
+    WindowAdmissionTestApp app(window);
+    app.flush();
+    app.reconcileAtCompletion();
+    TextDocument &document = *Root::documentUnderTest;
+    const TextReplacement seed = replacement("0123456789", 10);
+    record("file-born document", document.replace(seed) == POST_ACCEPTED);
+    app.reconcileAtCompletion();
+    TextStoreRow *row = controller.fresh;
+    if (!row)
+    {
+      record("ready store", false);
+      return;
+    }
+    TextDocumentEditorNode node((TextDocumentEditorProps(document)));
+    static PixelSample blank, plain, selected, sampled, second;
+    native.requestInvalidate();
+    native.flushInvalidate();
+    blank.capture(native.window());
+    ToolboxDocumentViewContext *view = installView(controller, *window.scene(), node);
+    record("private production attach", view != 0);
+    if (!view)
+      return;
+    TXNObject object = TextStoreAccess::object(*row);
+    Point hit = {18, 18};
+    record("attached to the named window", atWindow(object, native.window(), true));
+    record("document receives hits", controller.isPointInEdit(hit));
+    record("document omitted from field traversal", !ToolboxInputDoor::tabKey(controller, TAB_FORWARD));
+    {
+      loka::core::MutableState<loka::core::String> value(loka::core::String::Literal("Field"));
+      EditTextNode field((EditTextProps()));
+      ToolboxEditTextContext *context = new ToolboxEditTextContext(&field, &controller);
+      field.setContext(context);
+      Rect frame = {90, 8, 115, 100};
+      record("neighboring TE installed", controller.ensureEditTextControl(context, frame, &value).te != 0);
+      record("field focus", controller.applyNativeFocus(*context));
+      NodeContext *landing = 0;
+      record("field Tab skips document",
+             ToolboxInputDoor::tabKey(controller, TAB_FORWARD) && controller.readNativeFocus(landing)
+                 && landing == context);
+      record("field Shift-Tab skips document",
+             ToolboxInputDoor::tabKey(controller, TAB_BACKWARD) && controller.readNativeFocus(landing)
+                 && landing == context);
+      controller.retireTextEditorControl(context, NATIVE_HINT_EAGER_RELEASE);
+      field.setContext(0);
+    }
+    record("document accepted focus", controller.applyNativeFocus(*view));
+    unsigned appDeliveries = 0;
+    if (!offer(controller, 9))
+      ++appDeliveries;
+    const UInt16 typed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 9, 9};
+    record("Tab goes to body once", !appDeliveries && nativeBody(object, typed, 11));
+    if (!offer(controller, 9, shiftKey))
+      ++appDeliveries;
+    record("Shift-Tab goes to body once", !appDeliveries && nativeBody(object, typed, 12));
+    ToolboxInputDoor::editCommand(controller, EDIT_UNDO);
+    const ByteCount undoneBytes = TXNDataSize(object);
+    record("entry undo witness",
+           undoneBytes >= 20 && undoneBytes < sizeof typed && nativeBody(object, typed, undoneBytes / 2));
+    record("entry redo witness", view->editNative(TOOLBOX_DOCUMENT_REDO) && nativeBody(object, typed, 12));
+    native.flushInvalidate();
+    {
+      ToolboxPortScope port(sentinel);
+      Rect pattern = {9, 9, 19, 19};
+      PaintRect(&pattern);
+    }
+    second.capture(sentinel);
+    view->repaintNative();
+    plain.capture(native.window());
+    TXNSetSelection(object, 2, 8);
+    view->repaintNative();
+    selected.capture(native.window());
+    record("visible range positive control", selected.highlighted(blank, plain, selected) > 0);
+    const ItemCount count = TXNGetChangeCount(object);
+    TXNActionKey action;
+    record("entry has history and unpublished edit", TXNCanUndo(object, &action) && controller.peekTextStore(*row));
+    view_probe::oldObject = object;
+    if (interactiveIME)
+      compositionPhase(controller, native.window(), false);
+    view_probe::begin(view_probe::DETACH);
+    node.setContext(0);
+    view_probe::finish();
+    if (interactiveIME)
+      record("parked Kotoeri confirm came back as unhandled Shift-JIS bytes",
+             compositionPhase(controller, native.window(), true));
+    else
+      std::fputs("SKIP real Kotoeri confirm (hold Option at launch)\r", transcript);
+    TXNOffset start, end;
+    TXNGetSelection(object, &start, &end);
+    record("detached from the same live window", atWindow(object, native.window(), false));
+    record("parked store preserves bytes endpoints count and mark",
+           nativeBody(object, typed, 12) && start == 2 && end == 8 && TXNGetChangeCount(object) == count
+               && controller.peekTextStore(*row));
+    EventRecord consumed = EventRecord();
+    consumed.what = nullEvent;
+    consumed.message = 'p';
+    record("parked receives no hit or consumed TSM event",
+           !controller.isPointInEdit(hit) && !ToolboxInputDoor::offerKeyEvent(controller, consumed)
+               && nativeBody(object, typed, 12));
+    sampled.capture(native.window());
+    record("without paint selected ink survives", sampled.highlighted(blank, plain, selected) > 0);
+    sampled.capture(sentinel);
+    record("second window before paint", !sampled.difference(second));
+    record("full damage posted", native.hasPendingFullInvalidate());
+    native.flushInvalidate();
+    sampled.capture(native.window());
+    record("full paint erased old ink", !sampled.highlighted(blank, plain, selected));
+    sampled.capture(sentinel);
+    record("second window after paint", !sampled.difference(second));
+    view = installView(controller, *window.scene(), node);
+    if (!view)
+    {
+      record("same-controller reattach", false);
+      return;
+    }
+    record("reattached focus", controller.applyNativeFocus(*view));
+    record("reattached Undo handled", ToolboxInputDoor::editCommand(controller, EDIT_UNDO));
+    const ByteCount undone = TXNDataSize(object);
+    record("Undo changed body",
+           undone == undoneBytes && nativeBody(object, typed, undone / 2) && TXNCanRedo(object, &action));
+    record("Redo restores all bytes", view->editNative(TOOLBOX_DOCUMENT_REDO) && nativeBody(object, typed, 12));
+    node.props.presentation(TextViewPresentation(loka::app::TextStyle(), 0, true, true));
+    view->onPropsApplied();
+    record("RO consumes Undo", ToolboxInputDoor::editCommand(controller, EDIT_UNDO) && nativeBody(object, typed, 12));
+    record("RO Select All", ToolboxInputDoor::editCommand(controller, EDIT_SELECT_ALL));
+    TXNGetSelection(object, &start, &end);
+    record("selected range and bytes", start == 0 && end == 12 && nativeBody(object, typed, 12));
+    record("RO Copy", ToolboxInputDoor::editCommand(controller, EDIT_COPY));
+    node.props.presentation(TextViewPresentation());
+    view->onPropsApplied();
+    ToolboxInputDoor::editCommand(controller, EDIT_UNDO);
+    node.props.presentation(TextViewPresentation(loka::app::TextStyle(), 0, true, true));
+    view->onPropsApplied();
+    record("RO consumes available Redo",
+           TXNCanRedo(object, &action) && view->editNative(TOOLBOX_DOCUMENT_REDO) && TXNDataSize(object) == undone);
+    node.props.presentation(TextViewPresentation());
+    view->onPropsApplied();
+    view->editNative(TOOLBOX_DOCUMENT_REDO);
+    TXNSetSelection(object, 2, 8);
+    view->repaintNative();
+    selected.capture(native.window());
+    const ItemCount rollbackCount = TXNGetChangeCount(object);
+    view_probe::refusePreparedSelection = true;
+    record("rollback replacement posted", document.replace(seed) == POST_ACCEPTED);
+    app.reconcileAtCompletion();
+    view_probe::refusePreparedSelection = false;
+    native.flushInvalidate();
+    view->repaintNative();
+    sampled.capture(native.window());
+    TXNGetSelection(object, &start, &end);
+    record("rollback preserves old range, pixels, count and undo",
+           !sampled.difference(selected) && start == 2 && end == 8 && TXNGetChangeCount(object) == rollbackCount
+               && TXNCanUndo(object, &action));
+    record("rollback preserves focused old",
+           controller.fresh == row && atWindow(object, native.window(), true) && nativeBody(object, typed, 12)
+               && offer(controller, 'z') && TXNDataSize(object) == sizeof typed - 10);
+    view_probe::begin(view_probe::COMMIT);
+    record("replacement posted", document.replace(seed) == POST_ACCEPTED);
+    app.reconcileAtCompletion();
+    view_probe::finish();
+    TextStoreRow *fresh = controller.fresh;
+    record("committed claim and routed key", fresh && fresh != row && offer(controller, 'q'));
+    if (fresh && fresh != row)
+    {
+      const UInt16 changed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'q'};
+      record("fresh alone owns input", nativeBody(TextStoreAccess::object(*fresh), changed, 11));
+      fresh->retire();
+      record("store-first retirement revokes seat", !view->hasNativeHandle() && !controller.isPointInEdit(hit));
+    }
+  }
   void checkOpening(Controller &controller,
                     ToolboxWindow &window,
                     const UInt16 *units,
@@ -840,6 +1136,9 @@ int main()
   loka::toolbox::UnicodeText::Session session;
   loka::toolbox::ArmOutOfMemoryReserve();
   InitCursor();
+  EventRecord launch = EventRecord();
+  EventAvail(0, &launch);
+  interactiveIME = (launch.modifiers & optionKey) != 0;
   ToolboxPlatformContext platform;
   ToolboxWindow window(&platform, WindowProps().title("MLTE text store").frame(60, 60, 410, 160));
   window.open();
@@ -863,6 +1162,11 @@ int main()
       HideWindow(caller);
       SetPort(window.window());
       exercise(window, platform, caller, initialInk);
+      SetPort(window.window());
+      MoveWindow(caller, 490, 60, false);
+      ShowWindow(caller);
+      SelectWindow(window.window());
+      documentView(window, platform, caller);
       SetPort(window.window());
       DisposeWindow(caller);
     }

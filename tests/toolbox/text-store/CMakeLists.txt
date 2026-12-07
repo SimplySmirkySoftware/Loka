@@ -1,4 +1,4 @@
-add_application(LokaToolboxTextStore main.cpp Controller.cpp Native.cpp ../unicode-lifecycle/Size.r)
+add_application(LokaToolboxTextStore main.cpp Controller.cpp Native.cpp ViewProbe.cpp Allocation.cpp ../unicode-lifecycle/Size.r)
 loka_toolbox_unicode(LokaToolboxTextStore)
 target_include_directories(LokaToolboxTextStore PRIVATE
   ${CMAKE_SOURCE_DIR}/apple/toolbox/src

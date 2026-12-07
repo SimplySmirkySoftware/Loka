@@ -20,6 +20,18 @@ BINARY = Path("build/retro68/ppc/Release/tests/toolbox/text-store/LokaToolboxTex
 # Old text must identify exactly one edit site. Keep each mutated MacBinary in
 # its own directory so the HFS application name and resource fork stay intact.
 MUTATIONS = {
+    "skip-blur-on-detach": (TEXT / "ToolboxTextStoreView.cpp", "  this->focus(false);", "  // Mutation: park while focused."),
+    "skip-full-damage": (CONTROLLER,
+        "  store.park(this->window_->window(), this->textParking_.world());\n  this->window_->requestInvalidate();",
+        "  store.park(this->window_->window(), this->textParking_.world());"),
+    "focus-fresh-before-park": (Path("apple/toolbox/src/context/ToolboxDocumentViewContext.cpp"),
+        "  old.pending();\n  old.park", "  old.pending();\n  if (inheritFocus) replacement.focus(true);\n  old.park",
+        ("  if (inheritFocus)\n    view.documentFocus(true);", "  // Mutation: focus was acquired before parking.")),
+    "RO-undo-passes-through": (TEXT / "ToolboxDocumentEdit.hpp",
+        "if (readOnly && verb != EDIT_COPY", "if (readOnly && verb != EDIT_UNDO && verb != EDIT_COPY"),
+    "document-joins-Tab-traversal": (Path("apple/toolbox/src/ToolboxFocus.cpp"),
+        "if (!AcceptsNativeFocus(row) || row.editor != 0)", "if (!AcceptsNativeFocus(row) || (row.editor && !row.isDocument()))",
+        ("    TESetSelect(0, (**te).teLength, te);", "    if (te) TESetSelect(0, (**te).teLength, te);")),
     "birth-in-caller-port": (STORE, "  ToolboxTextParking::PortScope birthPort(parking);\n", ""),
     "always-set-data": (STORE, "TXNNewObject(file.spec(),", "TXNNewObject(0,",
         ("    const OSErr removed", "    if (status == noErr)\n"
@@ -30,7 +42,7 @@ MUTATIONS = {
         "      status = TXNSetData(object, kTXNUnicodeTextData, &empty, 0, 0, kTXNEndOffset);\n    const OSErr removed"),
     "delete-after-attach": (STORE, "openObject(const BirthBuffer &buffer", "openObject(BirthFile &file, const BirthBuffer &buffer",
         ("    BirthFile file;\n", ""),
-        ("  OSStatus status = openObject(buffer, object);", "  BirthFile file;\n  OSStatus status = openObject(file, buffer, object);"),
+        ("  OSStatus status = openObject(buffer, object, frame);", "  BirthFile file;\n  OSStatus status = openObject(file, buffer, object, frame);"),
         ("    const OSErr removed = file.remove();", "    const OSErr removed = noErr;"),
         ("  if (status == noErr)\n    status = TXNSetSelection", "  if (file.remove() != noErr)\n    status = paramErr;\n"
          "  if (status == noErr)\n    status = TXNSetSelection")),
@@ -43,9 +55,9 @@ MUTATIONS = {
     "wrong-volume": (STORE, "FSMakeFSSpec(volume,", "FSMakeFSSpec(0,"),
     "swap-bytes": (STORE, "      this->units_[this->size_++] = static_cast<UInt16>(scalar);",
         "      this->units_[this->size_++] = static_cast<UInt16>((scalar << 8) | ((scalar >> 8) & 255));"),
-    "reread-source": (STORE, "  OSStatus status = openObject(buffer, object);",
+    "reread-source": (STORE, "  OSStatus status = openObject(buffer, object, frame);",
         "  BirthBuffer second;\n  while (source.next(scalar, separator))\n    second.append(separator ? '\\r' : scalar);\n"
-        "  OSStatus status = openObject(second, object);"),
+        "  OSStatus status = openObject(second, object, frame);"),
     "publish-late-failure": (STORE, "  TXNControlTag tag", "  if (object && status == paramErr)\n"
         "    status = noErr;\n  TXNControlTag tag"),
     "pre13-file-birth": (MARK, "version >= 0x01308000UL", "version > 0x01008000UL"),

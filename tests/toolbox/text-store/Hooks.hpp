@@ -27,6 +27,8 @@ namespace loka
 #define TXNGetChangeCount(obj) STORE_RESULT(TXNGetChangeCount, TXNGetChangeCount(obj))
 #include "text/ToolboxTextStore.hpp"
 #undef TXNGetChangeCount
+class ToolboxScenePlatformController;
+class ToolboxDocumentViewContext;
 class ToolboxUnicodeEditorLedger;
 namespace loka
 {
@@ -82,6 +84,11 @@ namespace loka
       void record(const char *label, bool pass);
       struct TextStoreAccess
       {
+        static void render(::ToolboxScenePlatformController &, ::ToolboxDocumentViewContext &);
+        static bool attach(class ::ToolboxScenePlatformController &,
+                           loka::app::scene::TextStoreRow &,
+                           loka::app::scene::NodeContext &,
+                           const loka::app::TextViewPresentation &);
         static TXNObject object(loka::app::scene::TextStoreRow &row)
         {
           return static_cast<ToolboxTextStore &>(row).object_;
