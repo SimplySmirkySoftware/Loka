@@ -584,6 +584,7 @@ public:
   void drainNativeHandleBuckets();
   void syncNativePoolStats();
   void refreshEditTextBindingForStateChange(EditTextControlBinding &binding);
+  void setTextEditActive(const EditTextControlBinding &row, bool active);
   void syncEditTextFromState(EditTextControlBinding &binding);
   void updateStateFromEdit(EditTextControlBinding &binding, const loka::core::String &before);
   /** Revoke presentation and queue the TE on every native retirement path. */

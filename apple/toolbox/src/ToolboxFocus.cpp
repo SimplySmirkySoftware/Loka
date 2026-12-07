@@ -183,11 +183,8 @@ bool ToolboxScenePlatformController::syncNativeFocus(NativeFocusMode mode)
   {
     if (visible && mode == NATIVE_FOCUS_RELEASE_OUTGOING)
       return true;
-    ToolboxPortScope port(this->window_->window());
-    if (!visible && (**row->te).active)
-      TEDeactivate(row->te);
-    else if (visible && !(**row->te).active)
-      TEActivate(row->te);
+    if (visible != ((**row->te).active != 0))
+      this->setTextEditActive(*row, visible);
     return false;
   }
   if (!row->isMlte())

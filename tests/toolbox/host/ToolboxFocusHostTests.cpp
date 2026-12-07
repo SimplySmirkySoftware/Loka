@@ -645,6 +645,53 @@ namespace
     f.expect(0);
     LOKA_VERIFY(!ToolboxInputDoor::keyDown(f.controller, 'x'));
   }
+  void clippedNativeFocus()
+  {
+    Fixture f;
+    const Rect visible = {0, 0, 20, 20};
+    f.controller.projectionClip = visible;
+    f.native(f.first);
+    f.controller.activateEditControl(0);
+    TEHandle te = f.controller.editControls_.focused()->te;
+    LOKA_VERIFY((**te).viewRect.right == 40 && (**te).active);
+    const Rect enclosing = f.nativeWindow.port.native.clip;
+    const NativeFocusMode modes[] = {
+        NATIVE_FOCUS_SUPPRESSED, NATIVE_FOCUS_NORMAL, NATIVE_FOCUS_RELEASE_OUTGOING, NATIVE_FOCUS_NORMAL};
+    for (int refuse = 0; refuse < 2; ++refuse)
+    {
+      for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i)
+      {
+        const bool activate = modes[i] == NATIVE_FOCUS_NORMAL;
+        toolbox_host::frontWindow = modes[i] == NATIVE_FOCUS_RELEASE_OUTGOING ? 0 : f.nativeWindow.window();
+        (**te).calls.clear();
+        f.controller.observation_.reset();
+        if (refuse)
+          toolbox_host::refuseRegionAttempt = toolbox_host::regions + 1;
+        ToolboxInputDoor::syncNativeFocus(f.controller, modes[i]);
+        toolbox_host::refuseRegionAttempt = 0;
+        LOKA_VERIFY((**te).active == activate && (**te).calls.size() == 1);
+        const HostTECall &call = (**te).calls.front();
+        LOKA_VERIFY(call.operation == (activate ? "activate" : "deactivate") && call.port == f.nativeWindow.window());
+        const Rect &expected = refuse ? enclosing : visible;
+        if (!EqualRect(&call.clip, &expected))
+          std::fprintf(stderr,
+                       "%s clip [%d,%d,%d,%d], expected [%d,%d,%d,%d]\n",
+                       call.operation.c_str(),
+                       call.clip.left,
+                       call.clip.top,
+                       call.clip.right,
+                       call.clip.bottom,
+                       expected.left,
+                       expected.top,
+                       expected.right,
+                       expected.bottom);
+        LOKA_VERIFY(EqualRect(&call.clip, &expected));
+        LOKA_VERIFY(f.controller.observation_.outsideRefusal().reason
+                    == (refuse ? TOOLBOX_PAINT_REFUSAL_CLIP_ALLOCATION : TOOLBOX_PAINT_REFUSAL_NONE));
+        LOKA_VERIFY(EqualRect(&f.nativeWindow.port.native.clip, &enclosing));
+      }
+    }
+  }
   void nativeFocus()
   {
     Fixture f;
@@ -1142,6 +1189,7 @@ int main(int argc, char **argv)
   postedRefusal();
   sharedTextKey();
   parkedFallback();
+  clippedNativeFocus();
   nativeFocus();
   fallback();
   nativeWins();

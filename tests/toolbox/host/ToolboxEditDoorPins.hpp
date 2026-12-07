@@ -333,7 +333,7 @@ namespace edit_door
       if (std::strcmp(mode, "idle") == 0)
       {
         ToolboxInputDoor::idleTextEdits(f.controller);
-        expected = "ToolboxTextEditorBinding.cpp:134";
+        expected = "ToolboxTextEditorBinding.cpp:139";
       }
       else if (std::strcmp(mode, "sync") == 0)
       {
@@ -349,8 +349,7 @@ namespace edit_door
       else if (next)
       {
         f.controller.activateEditControl(1);
-        expected =
-            std::strcmp(mode, "activate") == 0 ? "ToolboxTextEditorBinding.cpp:100" : "ToolboxTextEditorBinding.cpp:76";
+        expected = "ToolboxTextEditorBinding.cpp:78";
       }
       else if (std::strcmp(mode, "click") == 0)
       {
@@ -362,7 +361,7 @@ namespace edit_door
       else
       {
         ToolboxInputDoor::keyDown(f.controller, std::strcmp(mode, "navigate") == 0 ? 28 : 'x');
-        expected = std::strcmp(mode, "navigate") == 0 ? "ToolboxFocus.cpp:272" : "ToolboxFocus.cpp:305";
+        expected = std::strcmp(mode, "navigate") == 0 ? "ToolboxFocus.cpp:269" : "ToolboxFocus.cpp:302";
       }
       toolbox_host::refuseRegionAttempt = 0;
     }

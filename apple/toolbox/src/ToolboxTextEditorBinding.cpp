@@ -53,6 +53,32 @@ TEHandle ToolboxScenePlatformController::ensureTextEditorControl(ToolboxTextEdit
   return te;
 }
 
+namespace
+{
+  void ApplyTextEditActivation(TEHandle te, bool active)
+  {
+    if (active)
+      TEActivate(te);
+    else
+      TEDeactivate(te);
+  }
+} // namespace
+
+void ToolboxScenePlatformController::setTextEditActive(const EditTextControlBinding &row, bool active)
+{
+  if (row.editor || row.unicode)
+  {
+    // TextEditor installs its clipped viewRect when placing the native editor.
+    ToolboxPortScope port(this->window_->window());
+    ApplyTextEditActivation(row.te, active);
+    return;
+  }
+  ToolboxEditDoor door(this->window_->window(), row.placement);
+  if (door.clipAllocationRefused(row.placement))
+    LOKA_PAINT_REFUSE(this->observation_, TOOLBOX_PAINT_REFUSAL_CLIP_ALLOCATION);
+  ApplyTextEditActivation(row.te, active);
+}
+
 /** Activation only. An absent ledger position clears native focus. */
 void ToolboxScenePlatformController::activateEditControl(std::size_t index)
 {
@@ -68,17 +94,7 @@ void ToolboxScenePlatformController::activateEditControl(std::size_t index)
   if (old && (previousTE || old->isMlte()))
   {
     if (previousTE)
-    {
-      if (!old->editor && !old->unicode)
-      {
-        ToolboxEditDoor door(this->window_->window(), old->placement);
-        if (door.clipAllocationRefused(old->placement))
-          LOKA_PAINT_REFUSE(this->observation_, TOOLBOX_PAINT_REFUSAL_CLIP_ALLOCATION);
-        TEDeactivate(previousTE);
-      }
-      else
-        TEDeactivate(previousTE);
-    }
+      this->setTextEditActive(*old, false);
     else if (oldUnicode)
       this->unicodeEditors_.focus(oldUnicode, false);
     else
@@ -91,18 +107,7 @@ void ToolboxScenePlatformController::activateEditControl(std::size_t index)
     this->editControls_.focus(index);
     this->fallbackFocus_.cut();
     if (nextTE)
-    {
-      const EditTextControlBinding &next = this->editControls_[index];
-      if (!next.editor && !next.unicode)
-      {
-        ToolboxEditDoor door(this->window_->window(), next.placement);
-        if (door.clipAllocationRefused(next.placement))
-          LOKA_PAINT_REFUSE(this->observation_, TOOLBOX_PAINT_REFUSAL_CLIP_ALLOCATION);
-        TEActivate(nextTE);
-      }
-      else
-        TEActivate(nextTE);
-    }
+      this->setTextEditActive(this->editControls_[index], true);
     else
       this->syncNativeFocus(NATIVE_FOCUS_NORMAL);
     this->invalidateUnitOverlap(this->editControls_[index].placement.visible());

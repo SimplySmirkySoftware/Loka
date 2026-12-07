@@ -729,6 +729,7 @@ public:
   void retireEditTextBinding(EditTextControlBinding &, loka::app::scene::NativeLifetimeHint);
   void retireEditTextControlAt(std::size_t, loka::app::scene::NativeLifetimeHint);
   void retireEditTextControl(loka::app::scene::NodeContext *, loka::app::scene::NativeLifetimeHint);
+  void setTextEditActive(const EditTextControlBinding &row, bool active);
   void syncEditTextFromState(EditTextControlBinding &);
 #ifdef LOKA_HOST_CONTROL_ORDER
   void refreshContextProps(loka::app::scene::Node *, short = 0);
