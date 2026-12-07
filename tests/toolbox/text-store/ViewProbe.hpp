@@ -21,6 +21,7 @@ namespace view_probe
     SELECTION
   };
   extern Preparation refusal;
+  extern unsigned injections;
   bool controls();
   void begin(Interval);
   bool finish();

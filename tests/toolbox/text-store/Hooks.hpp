@@ -28,6 +28,7 @@ namespace loka
 #include "text/ToolboxTextStore.hpp"
 #undef TXNGetChangeCount
 class ToolboxScenePlatformController;
+class ToolboxWindow;
 class ToolboxDocumentViewContext;
 class ToolboxUnicodeEditorLedger;
 namespace loka
@@ -81,9 +82,11 @@ namespace loka
       extern unsigned deletedObjects, disposedWorlds;
       extern ToolboxUnicodeEditorLedger *exitEditors;
       void bucketDrain();
+      void viewInfo(const char *format, ...);
       void record(const char *label, bool pass);
       struct TextStoreAccess
       {
+        static void mount(::ToolboxWindow &, ::ToolboxScenePlatformController *);
         static void render(::ToolboxScenePlatformController &, ::ToolboxDocumentViewContext &);
         static bool attach(class ::ToolboxScenePlatformController &,
                            loka::app::scene::TextStoreRow &,

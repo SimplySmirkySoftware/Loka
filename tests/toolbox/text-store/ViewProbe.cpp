@@ -235,6 +235,21 @@ namespace
     bool good = entries && rejected == (unsigned)fail && e == (fail ? (int)memFullErr : 0)
                 && (op == Resize ? size == (fail ? 16 : 32) : isNil == fail)
                 && (op != Temp || tempErr == (fail ? (int)memFullErr : 0));
+    if (!good)
+      loka::toolbox::testing::viewInfo("%s entries=%lu expected=>0 denied=%lu expected=%d MemError=%d expected=%d "
+                                       "size=%ld expected=%d nil=%d expected=%d TempErr=%d expected=%d",
+                                       names[op],
+                                       (unsigned long)entries,
+                                       (unsigned long)rejected,
+                                       int(fail),
+                                       int(e),
+                                       fail ? int(memFullErr) : 0,
+                                       size,
+                                       op == Resize ? (fail ? 16 : 32) : -1,
+                                       int(isNil),
+                                       int(fail && op != Resize),
+                                       int(tempErr),
+                                       op == Temp ? (fail ? int(memFullErr) : 0) : 1);
     record(names[op], good);
     if (ptr)
       DisposePtr(ptr);
@@ -301,27 +316,41 @@ namespace
   }
   OSStatus attachWindow(TXNObject object, GWorldPtr port, Boolean window)
   {
-    return window && view_probe::refusal == view_probe::ATTACH_WINDOW ? static_cast<OSStatus>(memFullErr)
-                                                                      : TXNAttachObjectToWindow(object, port, window);
+    if (window && view_probe::refusal == view_probe::ATTACH_WINDOW)
+    {
+      ++view_probe::injections;
+      return memFullErr;
+    }
+    return TXNAttachObjectToWindow(object, port, window);
   }
   OSStatus applyControls(TXNObject object, Boolean clear, ItemCount count, TXNControlTag *tags, TXNControlData *data)
   {
     using namespace view_probe;
     if ((refusal == WRAP && tags[0] == kTXNWordWrapStateTag)
         || (refusal == PRIVILEGES && tags[0] == kTXNIOPrivilegesTag))
+    {
+      ++injections;
       return memFullErr;
+    }
     return TXNSetTXNObjectControls(object, clear, count, tags, data);
   }
   void readFrame(TXNObject object, Rect *rect)
   {
     TXNGetViewRect(object, rect);
     if (view_probe::refusal == view_probe::FRAME)
+    {
+      ++view_probe::injections;
       ++rect->left;
+    }
   }
   OSStatus finalSelection(TXNObject object, TXNOffset a, TXNOffset b)
   {
-    return view_probe::refusal == view_probe::SELECTION ? static_cast<OSStatus>(memFullErr)
-                                                        : TXNSetSelection(object, a, b);
+    if (view_probe::refusal == view_probe::SELECTION)
+    {
+      ++view_probe::injections;
+      return memFullErr;
+    }
+    return TXNSetSelection(object, a, b);
   }
 } // namespace
 namespace view_probe
@@ -329,6 +358,7 @@ namespace view_probe
   Interval measuring = DISARMED;
   TXNObject oldObject;
   Preparation refusal = ACCEPT;
+  unsigned injections = 0;
   void forbid()
   {
     fencing = true;
@@ -352,6 +382,9 @@ namespace view_probe
     bool refused = !storage && allocations == before + 1;
     if (storage)
       loka::core::LokaFreeRaw(storage, loka::core::LokaAllocationSite("TextView", "Probe"));
+    if (!refused)
+      loka::toolbox::testing::viewInfo(
+          "Loka probe storage=%p expected=nil attempts=%lu expected=1", storage, (unsigned long)(allocations - before));
     record("Loka allocation refusal positive control", refused);
     if (!refused)
       return false;
@@ -368,6 +401,7 @@ namespace view_probe
   }
   bool finish()
   {
+    const unsigned expectedDraws = measuring == COMMIT ? 1 : 0;
     const bool drew = measuring != COMMIT || draws == 1;
     budget = -1;
     unpatch();
@@ -380,6 +414,15 @@ namespace view_probe
                  drawDenials,
                  allocations);
     const bool ok = drew && ordered && measured == 1 && rejected > 0 && allocations == 0;
+    if (!ok)
+      loka::toolbox::testing::viewInfo("ordered=%d expected=1 focus calls=%u expected=1 focus denials=%u expected=>0 "
+                                       "draws=%u expected=%u Loka attempts=%u expected=0",
+                                       int(ordered),
+                                       measured,
+                                       rejected,
+                                       draws,
+                                       expectedDraws,
+                                       allocations);
     record(label, ok);
     return ok;
   }

@@ -16,6 +16,16 @@ class App;
 class ToolboxApp;
 class ToolboxScenePlatformController;
 class ToolboxWindowContext;
+namespace loka
+{
+  namespace toolbox
+  {
+    namespace testing
+    {
+      struct TextStoreAccess;
+    }
+  } // namespace toolbox
+} // namespace loka
 
 /** Native definition-procedure insets, measured once for a created window. */
 class ToolboxWindowChrome
@@ -137,6 +147,7 @@ private:
   loka::app::DialogResultTransport dialogResults_;
   static void TitleChangedThunk(void *userData);
   static void FrameChangedThunk(void *userData);
+  friend struct loka::toolbox::testing::TextStoreAccess;
   App *app_;
   WindowPtr window_;
   ToolboxScenePlatformController *scenePlatformController_;

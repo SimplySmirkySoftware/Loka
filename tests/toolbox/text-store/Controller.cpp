@@ -24,3 +24,10 @@ void loka::toolbox::testing::TextStoreAccess::render(ToolboxScenePlatformControl
   view.render(&controller);
   controller.pressLedger_.commit();
 }
+
+void loka::toolbox::testing::TextStoreAccess::mount(ToolboxWindow &window, ToolboxScenePlatformController *controller)
+{
+  // The window owns the injected controller exactly as in mountReplacementScene.
+  assert(!window.scenePlatformController_);
+  window.scenePlatformController_ = controller;
+}

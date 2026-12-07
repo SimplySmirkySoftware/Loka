@@ -14,12 +14,16 @@
 #include "app/text/TextStoreSource.hpp"
 #include "support/WindowAdmissionTestApp.hpp"
 #include "support/TestVerify.hpp"
+#include "app/nodes/nestable/Box.hpp"
+#include "app/nodes/nestable/Show.hpp"
+#include "core/util/StateTrackerGuard.hpp"
 #include <MacMemory.h>
 #include <Fonts.h>
 #include <Menus.h>
 #include <Dialogs.h>
 #include <cstring>
 #include <cstdio>
+#include <cstdarg>
 
 // Route each shared conformance verdict to the Classic transcript.
 #undef LOKA_VERIFY
@@ -42,6 +46,15 @@ void loka::toolbox::testing::trace(const char *step)
     std::fprintf(transcript, "TRACE %s ticks=%lu\r", step, static_cast<unsigned long>(TickCount()));
     std::fflush(transcript);
   }
+}
+void loka::toolbox::testing::viewInfo(const char *format, ...)
+{
+  std::va_list args;
+  va_start(args, format);
+  std::fputs("INFO ", transcript);
+  std::vfprintf(transcript, format, args);
+  std::fputs("\r", transcript);
+  va_end(args);
 }
 void loka::toolbox::testing::record(const char *label, bool pass)
 {
@@ -221,6 +234,107 @@ namespace
   };
 
   bool nativeBody(TXNObject, const UInt16 *, unsigned long);
+  /** Report each component independently while retaining one verdict per acceptance row. */
+  class ViewCheck
+  {
+  public:
+    explicit ViewCheck(const char *label)
+        : label_(label),
+          ok_(true)
+    {
+    }
+    ViewCheck &positive(const char *field, long observed)
+    {
+      if (observed <= 0)
+      {
+        viewInfo("%s %s observed=%ld expected=>0", this->label_, field, observed);
+        this->ok_ = false;
+      }
+      return *this;
+    }
+    ViewCheck &value(const char *field, long observed, long expected)
+    {
+      if (observed != expected)
+      {
+        viewInfo("%s %s observed=%ld expected=%ld", this->label_, field, observed, expected);
+        this->ok_ = false;
+      }
+      return *this;
+    }
+    bool finish() const
+    {
+      record(this->label_, this->ok_);
+      return this->ok_;
+    }
+
+  private:
+    const char *label_;
+    bool ok_;
+  };
+  bool viewFlag(const char *label, bool observed, bool expected = true)
+  {
+    return ViewCheck(label).value("result", observed, expected).finish();
+  }
+  EventRecord keyEvent(char ch, unsigned code, unsigned short modifiers = 0)
+  {
+    EventRecord event = EventRecord();
+    event.what = keyDown;
+    event.message = (code << 8) | static_cast<unsigned char>(ch);
+    event.when = TickCount();
+    event.modifiers = modifiers;
+    GetMouse(&event.where);
+    LocalToGlobal(&event.where);
+    return event;
+  }
+  bool offer(ToolboxScenePlatformController &controller, char ch, unsigned code, unsigned short modifiers = 0)
+  {
+    return ToolboxInputDoor::offerKeyEvent(controller, keyEvent(ch, code, modifiers));
+  }
+  class BodySnapshot
+  {
+  public:
+    BodySnapshot()
+        : data_(0),
+          size_(0),
+          changeCount_(0)
+    {
+    }
+    ~BodySnapshot()
+    {
+      if (this->data_)
+        DisposeHandle(this->data_);
+    }
+    void read(TXNObject object)
+    {
+      this->changeCount_ = TXNGetChangeCount(object);
+      this->size_ = TXNDataSize(object);
+      ViewCheck result("outgoing snapshot before transfer");
+      result.value("fetch", TXNGetData(object, 0, kTXNEndOffset, &this->data_), noErr);
+      result.value("bytes", this->data_ ? GetHandleSize(this->data_) : -1, this->size_).finish();
+    }
+    void compare(TXNObject object) const
+    {
+      ViewCheck result("outgoing body and count unchanged after key");
+      result.value("change count", TXNGetChangeCount(object), this->changeCount_);
+      if (this->data_ && GetHandleSize(this->data_) == static_cast<long>(this->size_) && this->size_ % 2 == 0)
+      {
+        HLock(this->data_);
+        result.value(
+            "bytes match", nativeBody(object, reinterpret_cast<const UInt16 *>(*this->data_), this->size_ / 2), true);
+        HUnlock(this->data_);
+      }
+      else
+        result.value("valid snapshot", false, true);
+      result.finish();
+    }
+
+  private:
+    BodySnapshot(const BodySnapshot &);
+    BodySnapshot &operator=(const BodySnapshot &);
+    Handle data_;
+    ByteCount size_;
+    ItemCount changeCount_;
+  };
   bool checkOldMark;
   class Controller : public ToolboxScenePlatformController
   {
@@ -260,19 +374,18 @@ namespace
       samplingBirth = traceLarge;
       trace("before createTextStore");
       const unsigned long start = TickCount();
+      BodySnapshot outgoing;
+      if (view_probe::measuring == view_probe::COMMIT && old)
+        outgoing.read(TextStoreAccess::object(*old));
       const TextStoreBirth result = ToolboxScenePlatformController::createTextStore(source, old, out, reading);
       if (view_probe::measuring == view_probe::COMMIT && result == TEXT_STORE_BORN && old)
       {
         // The kernel still owns both rows until this birth door returns.
-        const UInt16 expected[] = {'0', '1', 'z', '8', '9', 9, 9};
-        const ItemCount before = TXNGetChangeCount(TextStoreAccess::object(*old));
-        EventRecord key = EventRecord();
-        key.what = keyDown;
-        key.message = 'q';
-        record("post-transfer key handled", ToolboxInputDoor::offerKeyEvent(*this, key));
-        record("outgoing body and count unchanged after key",
-               nativeBody(TextStoreAccess::object(*old), expected, 7)
-                   && TXNGetChangeCount(TextStoreAccess::object(*old)) == before);
+        TXNOffset start, end;
+        TXNGetSelection(TextStoreAccess::object(*out), &start, &end);
+        ViewCheck("fresh requested end caret before key").value("start", start, 10).value("end", end, 10).finish();
+        viewFlag("post-transfer key handled", offer(*this, 'q', 12));
+        outgoing.compare(TextStoreAccess::object(*old));
       }
       const unsigned long ticks = static_cast<unsigned long>(TickCount()) - start;
       trace("after createTextStore");
@@ -358,6 +471,40 @@ namespace
   };
   TextDocument *Root::documentUnderTest = 0;
 
+  class ViewRoot : public BoundaryNodeFor<ViewRoot>
+  {
+  public:
+    static ViewRoot *mounted;
+    TextDocument text;
+    NodeState<bool> shown;
+    explicit ViewRoot(const BoundaryPropsFor<ViewRoot> &p)
+        : BoundaryNodeFor<ViewRoot>(p)
+    {
+      mounted = this;
+      this->document(this->text);
+      this->state(this->shown, false);
+    }
+    virtual ~ViewRoot()
+    {
+      mounted = 0;
+    }
+    virtual void composeNode(NodeComposition &c)
+    {
+      c.declare(Show(*this->shown.state()) << (Box().width(240).height(72) << TextDocumentEditor(this->text)));
+    }
+  };
+  ViewRoot *ViewRoot::mounted = 0;
+  TextDocumentEditorNode *editorIn(Node &node)
+  {
+    if (node.nodeTypeKey() == NodeTypeToken<TextDocumentEditorNode>())
+      return static_cast<TextDocumentEditorNode *>(&node);
+    INestable *parent = node.asNestable();
+    for (Node *child = parent ? parent->childrenHead() : 0; child; child = child->nextInComposition)
+      if (TextDocumentEditorNode *editor = editorIn(*child))
+        return editor;
+    return 0;
+  }
+
   class MountedWindow : public Window
   {
   public:
@@ -407,11 +554,29 @@ namespace
   bool nativeBody(TXNObject object, const UInt16 *units, unsigned long count)
   {
     Handle data = 0;
+    const OSStatus status = STORE_RESULT(TXNGetData, TXNGetData(object, 0, kTXNEndOffset, &data));
     const bool ok =
-        STORE_RESULT(TXNGetData, TXNGetData(object, 0, kTXNEndOffset, &data)) == noErr
-        && STORE_RESULT(TXNDataSize, TXNDataSize(object)) == 2 * count
+        status == noErr && STORE_RESULT(TXNDataSize, TXNDataSize(object)) == 2 * count
         && (data ? STORE_RESULT(GetHandleSize, GetHandleSize(data)) == static_cast<long>(2 * count) : count == 0)
-        && (!count || !std::memcmp(*data, units, 2 * count));
+        && (!count || (data && *data && !std::memcmp(*data, units, 2 * count)));
+    if (!ok)
+    {
+      const long size = data ? GetHandleSize(data) : 0;
+      viewInfo("native body status=%ld expected=0 data=%p observed bytes=%ld reported=%lu expected=%lu",
+               (long)status,
+               (void *)data,
+               size,
+               (unsigned long)TXNDataSize(object),
+               2 * count);
+      for (unsigned long i = 0; i < count && i < 32; ++i)
+      {
+        const long observed =
+            data && *data && size >= (long)(2 * i + 2) ? reinterpret_cast<const UInt16 *>(*data)[i] : -1;
+        viewInfo("unit[%lu] observed=%ld expected=%u", i, observed, (unsigned)units[i]);
+      }
+      if (data && *data && size >= (long)(2 * count + 2))
+        viewInfo("first extra unit observed=%u expected=end", (unsigned)reinterpret_cast<const UInt16 *>(*data)[count]);
+    }
     if (data)
       STORE_VOID(DisposeHandle, DisposeHandle(data));
     return ok;
@@ -420,7 +585,10 @@ namespace
   bool atWindow(TXNObject object, WindowPtr window, bool expected)
   {
     Boolean attached = !expected;
-    return TXNIsObjectAttachedToSpecificWindow(object, window, &attached) == noErr && !!attached == expected;
+    const OSStatus status = TXNIsObjectAttachedToSpecificWindow(object, window, &attached);
+    if (status || !!attached != expected)
+      viewInfo("attached status=%ld expected=0 observed=%d expected=%d", (long)status, int(attached), int(expected));
+    return status == noErr && !!attached == expected;
   }
   ToolboxDocumentViewContext *installView(Controller &controller, Scene &scene, TextDocumentEditorNode &node)
   {
@@ -437,14 +605,6 @@ namespace
       return 0;
     TextStoreAccess::render(controller, *view);
     return view;
-  }
-  bool offer(Controller &controller, char ch, unsigned short modifiers = 0)
-  {
-    EventRecord event = EventRecord();
-    event.what = keyDown;
-    event.message = static_cast<unsigned char>(ch);
-    event.modifiers = modifiers;
-    return ToolboxInputDoor::offerKeyEvent(controller, event);
   }
   /** The operator supplies real bottom-line composition. Stop on a click or the two committed Shift-JIS characters. */
   bool compositionPhase(Controller &controller, WindowPtr window, bool parked)
@@ -487,12 +647,12 @@ namespace
   class PixelSample
   {
   public:
-    void capture(WindowPtr window)
+    void capture(WindowPtr window, short left = 8, short top = 8)
     {
       ToolboxPortScope port(window);
       for (short y = 0; y < 24; ++y)
         for (short x = 0; x < 96; ++x)
-          GetCPixel(8 + x, 8 + y, &this->pixels_[y][x]);
+          GetCPixel(left + x, top + y, &this->pixels_[y][x]);
     }
     unsigned difference(const PixelSample &other) const
     {
@@ -518,28 +678,41 @@ namespace
   private:
     RGBColor pixels_[24][96];
   };
-  void documentView(ToolboxWindow &native, ToolboxPlatformContext &platform, WindowPtr sentinel)
+  void documentView(ToolboxPlatformContext &platform, WindowPtr sentinel)
   {
     if (!view_probe::controls())
     {
-      record("trap positive controls", false);
+      viewFlag("trap positive controls", false);
       return;
     }
-    Controller controller(&native);
+
     WindowProps props;
-    props.scene(new Scene(Boundary<Root>()));
-    MountedWindow window(platform, props, controller);
-    WindowAdmissionTestApp app(window);
+    props.title("Document view").frame(60, 60, 410, 160).scene(new Scene(Boundary<ViewRoot>()));
+    ToolboxWindow native(&platform, props);
+    native.open();
+    if (!viewFlag("view window open", native.window() != 0))
+      return;
+    ToolboxPortScope port(native.window());
+    Controller *owned = new (std::nothrow) Controller(&native);
+    if (!viewFlag("view controller allocated", owned != 0))
+      return;
+    TextStoreAccess::mount(native, owned);
+    Controller &controller = *owned;
+    if (!viewFlag("view scene mounted", native.scene()->mount(&controller)))
+      return;
+    WindowAdmissionTestApp app(native);
     app.flush();
     app.reconcileAtCompletion();
-    TextDocument &document = *Root::documentUnderTest;
+    if (!viewFlag("view root mounted", ViewRoot::mounted != 0))
+      return;
+    TextDocument &document = ViewRoot::mounted->text;
     const TextReplacement seed = replacement("0123456789", 10);
-    record("file-born document", document.replace(seed) == POST_ACCEPTED);
+    viewFlag("file-born document", document.replace(seed) == POST_ACCEPTED);
     app.reconcileAtCompletion();
     TextStoreRow *row = controller.fresh;
     if (!row)
     {
-      record("ready store", false);
+      viewFlag("ready store", false);
       return;
     }
     TextDocumentEditorNode node((TextDocumentEditorProps(document)));
@@ -547,48 +720,79 @@ namespace
     native.requestInvalidate();
     native.flushInvalidate();
     blank.capture(native.window());
-    ToolboxDocumentViewContext *view = installView(controller, *window.scene(), node);
-    record("private production attach", view != 0);
+    ToolboxDocumentViewContext *view = installView(controller, *native.scene(), node);
+    viewFlag("private production attach", view != 0);
     if (!view)
       return;
     TXNObject object = TextStoreAccess::object(*row);
     Point hit = {18, 18};
-    record("attached to the named window", atWindow(object, native.window(), true));
-    record("document receives hits", controller.isPointInEdit(hit));
-    record("document omitted from field traversal", !ToolboxInputDoor::tabKey(controller, TAB_FORWARD));
+    viewFlag("attached to the named window", atWindow(object, native.window(), true));
+    viewFlag("document receives hits", controller.isPointInEdit(hit));
+    viewFlag("document omitted from field traversal", !ToolboxInputDoor::tabKey(controller, TAB_FORWARD));
     {
       loka::core::MutableState<loka::core::String> value(loka::core::String::Literal("Field"));
       EditTextNode field((EditTextProps()));
       ToolboxEditTextContext *context = new ToolboxEditTextContext(&field, &controller);
       field.setContext(context);
       Rect frame = {90, 8, 115, 100};
-      record("neighboring TE installed", controller.ensureEditTextControl(context, frame, &value).te != 0);
-      record("field focus", controller.applyNativeFocus(*context));
+      viewFlag("neighboring TE installed", controller.ensureEditTextControl(context, frame, &value).te != 0);
+      viewFlag("field focus", controller.applyNativeFocus(*context));
       NodeContext *landing = 0;
-      record("field Tab skips document",
-             ToolboxInputDoor::tabKey(controller, TAB_FORWARD) && controller.readNativeFocus(landing)
-                 && landing == context);
-      record("field Shift-Tab skips document",
-             ToolboxInputDoor::tabKey(controller, TAB_BACKWARD) && controller.readNativeFocus(landing)
-                 && landing == context);
+      for (unsigned direction = 0; direction < 2; ++direction)
+      {
+        ViewCheck trial(direction ? "field Shift-Tab skips document" : "field Tab skips document");
+        trial.value("handled", ToolboxInputDoor::tabKey(controller, direction ? TAB_BACKWARD : TAB_FORWARD), true);
+        trial.value("focus readable", controller.readNativeFocus(landing), true);
+        trial.value("landed context", (long)landing, (long)context).finish();
+      }
       controller.retireTextEditorControl(context, NATIVE_HINT_EAGER_RELEASE);
       field.setContext(0);
     }
-    record("document accepted focus", controller.applyNativeFocus(*view));
-    unsigned appDeliveries = 0;
-    if (!offer(controller, 9))
-      ++appDeliveries;
-    const UInt16 typed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 9, 9};
-    record("Tab goes to body once", !appDeliveries && nativeBody(object, typed, 11));
-    if (!offer(controller, 9, shiftKey))
-      ++appDeliveries;
-    record("Shift-Tab goes to body once", !appDeliveries && nativeBody(object, typed, 12));
-    ToolboxInputDoor::editCommand(controller, EDIT_UNDO);
-    const ByteCount undoneBytes = TXNDataSize(object);
-    record("entry undo witness",
-           undoneBytes >= 20 && undoneBytes < sizeof typed && nativeBody(object, typed, undoneBytes / 2));
-    record("entry redo witness", view->editNative(TOOLBOX_DOCUMENT_REDO) && nativeBody(object, typed, 12));
+    viewFlag("document accepted focus", controller.applyNativeFocus(*view));
+    const UInt16 typed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'x'};
+    const UInt16 tabbed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 9};
+    for (int reverse = 0; reverse <= 1; ++reverse)
+    {
+      // Give each direction the same body and insertion point.
+      if (!viewFlag("Tab trial seed",
+                    TXNSetData(object, kTXNUnicodeTextData, (void *)typed, 20, 0, kTXNEndOffset) == noErr)
+          || !viewFlag("Tab trial caret", TXNSetSelection(object, 10, 10) == noErr))
+        return;
+      viewFlag("Tab trial starts with seed", nativeBody(object, typed, 10));
+      const bool handled = offer(controller, 9, 0x30, reverse ? shiftKey : 0);
+      ViewCheck(reverse ? "Shift-Tab goes to body once" : "Tab goes to body once")
+          .value("unhandled deliveries", !handled, 0)
+          .value("bytes match", nativeBody(object, tabbed, 11), true)
+          .finish();
+    }
+    // Start the history trial with a new file-born store. No Tab contributes to its undo stack.
+    node.setContext(0);
+    if (!viewFlag("history trial seed posted", document.replace(seed) == POST_ACCEPTED))
+      return;
+    app.reconcileAtCompletion();
+    if (!viewFlag("history trial fresh store", controller.fresh && controller.fresh != row))
+      return;
+    row = controller.fresh;
+    object = TextStoreAccess::object(*row);
     native.flushInvalidate();
+    view = installView(controller, *native.scene(), node);
+    if (!viewFlag("history trial view", view != 0)
+        || !viewFlag("history trial focus", controller.applyNativeFocus(*view)))
+      return;
+    ViewCheck("history trial entry")
+        .value("bytes match", nativeBody(object, typed, 10), true)
+        .value("set end caret", TXNSetSelection(object, 10, 10), noErr)
+        .finish();
+    viewFlag("history trial x handled", offer(controller, 'x', 7));
+    viewFlag("history trial x appended", nativeBody(object, typed, 11));
+    ViewCheck entryUndo("entry undo witness");
+    entryUndo.value("handled", ToolboxInputDoor::editCommand(controller, EDIT_UNDO), true);
+    entryUndo.value("bytes match", nativeBody(object, typed, 10), true).finish();
+
+    ViewCheck entryRedo("entry redo witness");
+    entryRedo.value("handled", view->editNative(TOOLBOX_DOCUMENT_REDO), true);
+    entryRedo.value("bytes match", nativeBody(object, typed, 11), true).finish();
+
     {
       ToolboxPortScope port(sentinel);
       Rect pattern = {9, 9, 19, 19};
@@ -597,118 +801,216 @@ namespace
     second.capture(sentinel);
     view->repaintNative();
     plain.capture(native.window());
-    TXNSetSelection(object, 2, 8);
+    ViewCheck("select visible range").value("status", TXNSetSelection(object, 2, 8), noErr).finish();
     view->repaintNative();
     selected.capture(native.window());
-    record("visible range positive control", selected.highlighted(blank, plain, selected) > 0);
+    ViewCheck("visible range positive control")
+        .positive("highlight pixels", selected.highlighted(blank, plain, selected))
+        .finish();
     const ItemCount count = TXNGetChangeCount(object);
     TXNActionKey action;
-    record("entry has history and unpublished edit", TXNCanUndo(object, &action) && controller.peekTextStore(*row));
+    ViewCheck("entry has history and unpublished edit")
+        .value("can undo", TXNCanUndo(object, &action), true)
+        .value("pending", controller.peekTextStore(*row), true)
+        .finish();
     view_probe::oldObject = object;
     if (interactiveIME)
       compositionPhase(controller, native.window(), false);
+    viewFlag("no pending full damage before detach", native.hasPendingFullInvalidate(), false);
     view_probe::begin(view_probe::DETACH);
     node.setContext(0);
     view_probe::finish();
     if (interactiveIME)
-      record("parked Kotoeri confirm came back as unhandled Shift-JIS bytes",
-             compositionPhase(controller, native.window(), true));
+      viewFlag("parked Kotoeri confirm came back as unhandled Shift-JIS bytes",
+               compositionPhase(controller, native.window(), true));
     else
       std::fputs("SKIP real Kotoeri confirm (hold Option at launch)\r", transcript);
     TXNOffset start, end;
     TXNGetSelection(object, &start, &end);
-    record("detached from the same live window", atWindow(object, native.window(), false));
-    record("parked store preserves bytes endpoints count and mark",
-           nativeBody(object, typed, 12) && start == 2 && end == 8 && TXNGetChangeCount(object) == count
-               && controller.peekTextStore(*row));
+    viewFlag("detached from the same live window", atWindow(object, native.window(), false));
+    ViewCheck("parked store preserves bytes endpoints count and mark")
+        .value("bytes match", nativeBody(object, typed, 11), true)
+        .value("start", start, 2)
+        .value("end", end, 8)
+        .value("change count", TXNGetChangeCount(object), count)
+        .value("pending", controller.peekTextStore(*row), true)
+        .finish();
     EventRecord consumed = EventRecord();
     consumed.what = nullEvent;
     consumed.message = 'p';
-    record("parked receives no hit or consumed TSM event",
-           !controller.isPointInEdit(hit) && !ToolboxInputDoor::offerKeyEvent(controller, consumed)
-               && nativeBody(object, typed, 12));
+    ViewCheck parked("parked receives no hit or consumed TSM event");
+    parked.value("hit", controller.isPointInEdit(hit), false);
+    parked.value("TSM handled", ToolboxInputDoor::offerKeyEvent(controller, consumed), false);
+    parked.value("bytes match", nativeBody(object, typed, 11), true).finish();
     sampled.capture(native.window());
-    record("without paint selected ink survives", sampled.highlighted(blank, plain, selected) > 0);
+    ViewCheck("without paint selected ink survives")
+        .positive("highlight pixels", sampled.highlighted(blank, plain, selected))
+        .finish();
     sampled.capture(sentinel);
-    record("second window before paint", !sampled.difference(second));
-    record("full damage posted", native.hasPendingFullInvalidate());
+    ViewCheck("second window before paint").value("pixels", sampled.difference(second), 0).finish();
+    viewFlag("full damage posted", native.hasPendingFullInvalidate());
     native.flushInvalidate();
     sampled.capture(native.window());
-    record("full paint erased old ink", !sampled.highlighted(blank, plain, selected));
+    ViewCheck("full paint erased old ink").value("pixels", sampled.highlighted(blank, plain, selected), 0).finish();
     sampled.capture(sentinel);
-    record("second window after paint", !sampled.difference(second));
-    view = installView(controller, *window.scene(), node);
-    if (!view)
+    ViewCheck("second window after paint").value("pixels", sampled.difference(second), 0).finish();
     {
-      record("same-controller reattach", false);
-      return;
+      loka::core::StateTrackerGuard guard(ViewRoot::mounted->tracker());
+      ViewRoot::mounted->shown.set(true);
     }
-    record("reattached focus", controller.applyNativeFocus(*view));
-    record("reattached Undo handled", ToolboxInputDoor::editCommand(controller, EDIT_UNDO));
-    const ByteCount undone = TXNDataSize(object);
-    record("Undo changed body",
-           undone == undoneBytes && nativeBody(object, typed, undone / 2) && TXNCanRedo(object, &action));
-    record("Redo restores all bytes", view->editNative(TOOLBOX_DOCUMENT_REDO) && nativeBody(object, typed, 12));
+    app.flush();
+    app.reconcileAtCompletion();
+    native.requestInvalidate();
+    native.flushInvalidate();
+    TextDocumentEditorNode *placed = editorIn(*ViewRoot::mounted);
+    view = placed ? static_cast<ToolboxDocumentViewContext *>(placed->getContext()) : 0;
+    ViewCheck reattach("same-controller reattach");
+    reattach.value("editor exists", placed != 0, true);
+    reattach.value("context exists", view != 0, true);
+    reattach.value("claimed", view && view->hasNativeHandle(), true);
+    if (view && !view->hasNativeHandle())
+    {
+      const Rect frame = view->chromeRect();
+      viewInfo("reattach frame=(%d,%d,%d,%d) expected inside window=(%d,%d,%d,%d)",
+               frame.left,
+               frame.top,
+               frame.right,
+               frame.bottom,
+               native.window()->portRect.left,
+               native.window()->portRect.top,
+               native.window()->portRect.right,
+               native.window()->portRect.bottom);
+    }
+    if (!reattach.finish())
+      return;
+    const Rect placedRect = view->chromeRect();
+    hit.h = placedRect.left + 4;
+    hit.v = placedRect.top + 4;
+    viewFlag("reattached focus", controller.applyNativeFocus(*view));
+    viewFlag("reattached Undo handled", ToolboxInputDoor::editCommand(controller, EDIT_UNDO));
+    ViewCheck("Undo changed body")
+        .value("bytes match", nativeBody(object, typed, 10), true)
+        .value("can redo", TXNCanRedo(object, &action), true)
+        .finish();
+    ViewCheck redo("Redo restores all bytes");
+    redo.value("handled", view->editNative(TOOLBOX_DOCUMENT_REDO), true);
+    redo.value("bytes match", nativeBody(object, typed, 11), true).finish();
+    viewFlag("privilege trial begins with a hit", controller.isPointInEdit(hit));
+    view_probe::injections = 0;
     view_probe::refusal = view_probe::PRIVILEGES;
-    node.props.presentation(TextViewPresentation(loka::app::TextStyle(), 0, true, true));
+    placed->props.presentation(TextViewPresentation(loka::app::TextStyle(), 0, true, true));
     view->onPropsApplied();
-    record("failed RO privilege update removes native hit, key and confirm routes",
-           !controller.isPointInEdit(hit) && !offer(controller, 'w')
-               && !ToolboxInputDoor::offerKeyEvent(controller, consumed)
-               && !ToolboxInputDoor::editCommand(controller, EDIT_UNDO) && nativeBody(object, typed, 12));
+    ViewCheck revoked("failed RO privilege update removes native hit, key and confirm routes");
+    revoked.value("injected refusals", view_probe::injections, 1);
+    revoked.value("hit", controller.isPointInEdit(hit), false);
+    revoked.value("key handled", offer(controller, 'w', 13), false);
+    revoked.value("TSM handled", ToolboxInputDoor::offerKeyEvent(controller, consumed), false);
+    revoked.value("undo handled", ToolboxInputDoor::editCommand(controller, EDIT_UNDO), false);
+    revoked.value("bytes match", nativeBody(object, typed, 11), true).finish();
     view_probe::refusal = view_probe::ACCEPT;
-    TextStoreAccess::render(controller, *view);
-    record("RO route readmitted after privileges succeed", controller.applyNativeFocus(*view));
+    native.requestInvalidate();
+    native.flushInvalidate();
+    viewFlag("RO route readmitted after privileges succeed", controller.applyNativeFocus(*view));
     view->onPropsApplied();
-    record("RO consumes Undo", ToolboxInputDoor::editCommand(controller, EDIT_UNDO) && nativeBody(object, typed, 12));
-    record("RO Select All", ToolboxInputDoor::editCommand(controller, EDIT_SELECT_ALL));
+    ViewCheck roUndo("RO consumes Undo");
+    roUndo.value("handled", ToolboxInputDoor::editCommand(controller, EDIT_UNDO), true);
+    roUndo.value("bytes match", nativeBody(object, typed, 11), true).finish();
+    viewFlag("RO Select All", ToolboxInputDoor::editCommand(controller, EDIT_SELECT_ALL));
     TXNGetSelection(object, &start, &end);
-    record("selected range and bytes", start == 0 && end == 12 && nativeBody(object, typed, 12));
-    record("RO Copy", ToolboxInputDoor::editCommand(controller, EDIT_COPY));
-    node.props.presentation(TextViewPresentation());
+    ViewCheck("selected range and bytes")
+        .value("start", start, 0)
+        .value("end", end, 11)
+        .value("bytes match", nativeBody(object, typed, 11), true)
+        .finish();
+    viewFlag("RO Copy", ToolboxInputDoor::editCommand(controller, EDIT_COPY));
+    placed->props.presentation(TextViewPresentation());
     view->onPropsApplied();
     ToolboxInputDoor::editCommand(controller, EDIT_UNDO);
-    node.props.presentation(TextViewPresentation(loka::app::TextStyle(), 0, true, true));
+    placed->props.presentation(TextViewPresentation(loka::app::TextStyle(), 0, true, true));
     view->onPropsApplied();
-    record("RO consumes available Redo",
-           TXNCanRedo(object, &action) && view->editNative(TOOLBOX_DOCUMENT_REDO) && TXNDataSize(object) == undone);
-    node.props.presentation(TextViewPresentation());
+    ViewCheck roRedo("RO consumes available Redo");
+    roRedo.value("can redo", TXNCanRedo(object, &action), true);
+    roRedo.value("handled", view->editNative(TOOLBOX_DOCUMENT_REDO), true);
+    roRedo.value("bytes match", nativeBody(object, typed, 10), true).finish();
+    placed->props.presentation(TextViewPresentation());
     view->onPropsApplied();
-    view->editNative(TOOLBOX_DOCUMENT_REDO);
-    TXNSetSelection(object, 2, 8);
-    view->repaintNative();
-    selected.capture(native.window());
-    const ItemCount rollbackCount = TXNGetChangeCount(object);
+    // A separate file-born baseline keeps RO and Tab results out of rollback/transfer.
+    if (!viewFlag("rollback seed posted", document.replace(seed) == POST_ACCEPTED))
+      return;
+    app.reconcileAtCompletion();
+    if (!viewFlag("rollback seed granted", document.replaceReply()->get().kind() == Reply<TextReplacement>::GRANTED))
+      return;
+    row = controller.fresh;
+    object = TextStoreAccess::object(*row);
+    view_probe::oldObject = object;
+    viewFlag("rollback setup focus", controller.applyNativeFocus(*view));
+    viewFlag("rollback setup end", TXNSetSelection(object, 10, 10) == noErr);
+    viewFlag("rollback setup typing", offer(controller, 'x', 7));
     for (int stage = view_probe::ATTACH_WINDOW; stage <= view_probe::SELECTION; ++stage)
     {
+      static const char *const stages[] = {"attach", "wrap", "privileges", "frame", "selection"};
+      viewInfo("rollback stage=%s", stages[stage - view_probe::ATTACH_WINDOW]);
+      ViewCheck pre("rollback baseline");
+      pre.value("bytes match", nativeBody(object, typed, 11), true);
+      pre.value("can undo", TXNCanUndo(object, &action), true);
+      pre.value("set caret", TXNSetSelection(object, 11, 11), noErr);
+      native.requestInvalidate();
+      native.flushInvalidate();
+      plain.capture(native.window(), placedRect.left, placedRect.top);
+      pre.value("select range", TXNSetSelection(object, 2, 8), noErr);
+      native.requestInvalidate();
+      native.flushInvalidate();
+      selected.capture(native.window(), placedRect.left, placedRect.top);
+      pre.positive("selected pixels", selected.difference(plain)).finish();
+      const ItemCount rollbackCount = TXNGetChangeCount(object);
       view_probe::refusal = static_cast<view_probe::Preparation>(stage);
-      record("rollback replacement posted", document.replace(seed) == POST_ACCEPTED);
+      view_probe::injections = 0;
+      viewFlag("rollback replacement posted", document.replace(seed) == POST_ACCEPTED);
       app.reconcileAtCompletion();
       view_probe::refusal = view_probe::ACCEPT;
-      sampled.capture(native.window());
-      record("rollback before paint preserves pixels", !sampled.difference(selected));
+      ViewCheck refused("rollback kept original store");
+      refused.value("injected refusals", view_probe::injections, 1);
+      refused.value("reply", document.replaceReply()->get().kind(), Reply<TextReplacement>::REFUSED);
+      refused.value("row", (long)controller.fresh, (long)row);
+      if (!refused.finish())
+        return;
+      sampled.capture(native.window(), placedRect.left, placedRect.top);
+      ViewCheck("rollback before paint preserves pixels")
+          .value("changed pixels", sampled.difference(selected), 0)
+          .finish();
+      native.requestInvalidate();
       native.flushInvalidate();
-      sampled.capture(native.window());
+      sampled.capture(native.window(), placedRect.left, placedRect.top);
       TXNGetSelection(object, &start, &end);
-      record("rollback preserves old range, pixels, count and undo",
-             !sampled.difference(selected) && start == 2 && end == 8 && TXNGetChangeCount(object) == rollbackCount
-                 && TXNCanUndo(object, &action));
+      ViewCheck("rollback preserves old range, pixels, count and undo")
+          .value("changed pixels", sampled.difference(selected), 0)
+          .value("start", start, 2)
+          .value("end", end, 8)
+          .value("change count", TXNGetChangeCount(object), rollbackCount)
+          .value("can undo", TXNCanUndo(object, &action), true)
+          .value("bytes match", nativeBody(object, typed, 11), true)
+          .finish();
     }
-    record("rollback preserves focused old",
-           controller.fresh == row && atWindow(object, native.window(), true) && nativeBody(object, typed, 12)
-               && offer(controller, 'z') && TXNDataSize(object) == sizeof typed - 10);
+    ViewCheck oldFocus("rollback preserves focused old");
+    oldFocus.value("attached", atWindow(object, native.window(), true), true);
+    oldFocus.value("handled", offer(controller, 'z', 6), true);
+    const UInt16 afterZ[] = {'0', '1', 'z', '8', '9', 'x'};
+    oldFocus.value("bytes match", nativeBody(object, afterZ, 6), true).finish();
     view_probe::begin(view_probe::COMMIT);
-    record("replacement posted", document.replace(seed) == POST_ACCEPTED);
+    viewFlag("replacement posted", document.replace(seed) == POST_ACCEPTED);
     app.reconcileAtCompletion();
     view_probe::finish();
     TextStoreRow *fresh = controller.fresh;
-    record("committed claim and routed key", fresh && fresh != row);
+    viewFlag("committed claim and routed key", fresh && fresh != row);
     if (fresh && fresh != row)
     {
       const UInt16 changed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'q'};
-      record("fresh alone owns input", nativeBody(TextStoreAccess::object(*fresh), changed, 11));
+      viewFlag("fresh alone owns input", nativeBody(TextStoreAccess::object(*fresh), changed, 11));
       fresh->retire();
-      record("store-first retirement revokes seat", !view->hasNativeHandle() && !controller.isPointInEdit(hit));
+      ViewCheck("store-first retirement revokes seat")
+          .value("handle", view->hasNativeHandle(), false)
+          .value("hit", controller.isPointInEdit(hit), false)
+          .finish();
     }
   }
   void checkOpening(Controller &controller,
@@ -1193,7 +1495,7 @@ int main()
       MoveWindow(caller, 490, 60, false);
       ShowWindow(caller);
       SelectWindow(window.window());
-      documentView(window, platform, caller);
+      documentView(platform, caller);
       SetPort(window.window());
       DisposeWindow(caller);
     }
