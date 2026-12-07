@@ -643,7 +643,11 @@ namespace
       EventRecord event = EventRecord();
       const bool got = WaitNextEvent(everyEvent, &event, 1, 0);
       if (got && event.what == mouseDown)
+      {
+        if (parked)
+          viewInfo("Kotoeri click after %u matching bytes expected=4 (93 fa 96 7b)", received);
         return !parked;
+      }
       const EventRecord original = event;
       const bool active = ToolboxInputDoor::syncNativeFocus(controller, NATIVE_FOCUS_NORMAL);
       const bool serviced = (!got || !active) && loka::toolbox::UnicodeText::serviceEvent(event);

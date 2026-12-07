@@ -177,7 +177,12 @@ namespace
     static const int slots[] = {NH, NH, NH, NP, NP, NP, SH, NewRgnSlot, TempSelector};
     Handle h = op == Resize ? NewHandle(16) : NULL;
     if (op == Resize && !h)
+    {
+      loka::toolbox::testing::viewInfo(
+          "%s deny=%d scratch=nil expected=16 byte handle MemError=%d", names[op], int(fail), int(MemError()));
+      record(names[op], false);
       return false;
+    }
     Ptr ptr = NULL;
     RgnHandle r = NULL;
     OSErr tempErr = 1;
@@ -186,6 +191,8 @@ namespace
 
     if (!install())
     {
+      loka::toolbox::testing::viewInfo("%s deny=%d trap installation observed=0 expected=1", names[op], int(fail));
+      record(names[op], false);
       if (h)
         DisposeHandle(h);
       return false;
