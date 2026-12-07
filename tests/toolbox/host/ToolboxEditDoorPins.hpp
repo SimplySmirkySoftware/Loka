@@ -333,7 +333,7 @@ namespace edit_door
       if (std::strcmp(mode, "idle") == 0)
       {
         ToolboxInputDoor::idleTextEdits(f.controller);
-        expected = "ToolboxTextEditorBinding.cpp:133";
+        expected = "ToolboxTextEditorBinding.cpp:134";
       }
       else if (std::strcmp(mode, "sync") == 0)
       {

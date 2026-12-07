@@ -120,8 +120,9 @@ void ToolboxScenePlatformController::idleTextEdits()
       if (editControls_[i].editor)
       {
         const EditTextControlBinding &focused = this->editControls_[i];
-        if (focused.usedThisFrame && !ParkedContext(focused.ownerContext) && this->window_->isHilited()
-            && this->window_->window() == FrontWindow())
+        if (focused.te
+            || (focused.usedThisFrame && !ParkedContext(focused.ownerContext) && this->window_->isHilited()
+                && this->window_->window() == FrontWindow()))
           focused.editor->idleTick();
       }
       else

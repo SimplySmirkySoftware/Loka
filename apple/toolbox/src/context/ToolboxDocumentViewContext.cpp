@@ -178,13 +178,16 @@ scene::PaintAnswer ToolboxDocumentViewContext::queryPaintDamage(const scene::Pai
   {
     ToolboxScenePlatformController &controller =
         static_cast<ToolboxScenePlatformController &>(this->store()->controller());
-    std::size_t index;
-    if (controller.editControls_.find(this->store()->attachedView(), index)
-        && controller.editControls_[index].usedThisFrame
-        && EqualRect(&this->rect_, &controller.editControls_[index].placement.visible()))
+    if (controller.documentFramePlaced(*this->store(), this->rect_))
       return scene::PaintAnswer::nativeScheduled();
   }
   return scene::PaintAnswer::refused(scene::PAINT_REFUSED_PLACEMENT_UNSETTLED);
+}
+bool ToolboxScenePlatformController::documentFramePlaced(const ToolboxTextStore &store, const Rect &rect) const
+{
+  std::size_t index;
+  return this->editControls_.find(store.attachedView(), index) && this->editControls_[index].usedThisFrame
+         && EqualRect(&rect, &this->editControls_[index].placement.visible());
 }
 void ToolboxScenePlatformController::commitDocumentReplacement(ToolboxTextStore &old,
                                                                ToolboxTextStore &replacement,

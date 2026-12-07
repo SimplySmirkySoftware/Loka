@@ -171,6 +171,8 @@ private:
                            const loka::app::TextViewPresentation &);
 
   /** Render visits this controller's edit rows for one claimed place. */
+  /** Once per document damage query, look up its placement in this controller's edit rows. */
+  bool documentFramePlaced(const ToolboxTextStore &, const Rect &) const;
   bool placeDocumentView(ToolboxDocumentViewContext &);
 
 public:
