@@ -11,6 +11,10 @@ namespace loka
       {
       public:
         static ::loka::app::scene::Node *returning(const ::loka::app::scene::detail::SeatBuildRequest &request) { return request.outgoing_; }
+        static bool idle(const ::loka::app::scene::detail::SeatBuildRequest &request)
+        {
+          return request.phase_ == ::loka::app::scene::detail::SeatBuildRequest::IDLE;
+        }
         static core::StateBase *firstCondition(::loka::app::scene::BoundaryNode &owner)
         { return owner.branchSeats_.plans()[0].seat()->branchCondition(); }
         static void holdRetirement(::loka::app::scene::BoundaryNode &owner, bool hold)
@@ -22,6 +26,15 @@ namespace loka
         static const ::loka::app::scene::detail::SeatReservation *nestedReservation(::loka::app::scene::BoundaryNode &owner)
         {
           return owner.branchSeats_.plans()[0].seat()->declaredBranchSeats()->plans()[0].seat()->seatReservation();
+        }
+        static unsigned requestsObserving(::loka::app::scene::BoundaryNode &owner, const core::StateBase *source)
+        {
+          unsigned count = 0;
+          for (const ::loka::app::scene::detail::SeatReservation *seat = owner.seatReservations_.head_; seat;
+               seat = seat->next_)
+            if (seat->request().source_ == source)
+              ++count;
+          return count;
         }
         static unsigned scopeReferences(const ::loka::app::scene::detail::SeatReservation &seat)
         {
