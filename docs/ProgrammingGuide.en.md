@@ -2509,7 +2509,8 @@ catalog for every window. A refused pack, a missing name, or a failed decode
 leaves an initial picture empty. An app with no registered pack reads the
 source like `ImageView().file(...)`: one file name, or one folder and a file
 name, relative to the application's shipped files. Either source keeps the
-previous picture if a replacement fails. When the authored width and height
+previous picture if a replacement fails. The Web target does not show document
+images yet. When the authored width and height
 are both in the range 1 through 32767, the view keeps that size even if empty.
 Otherwise it uses the decoded picture's own size. Supply alternative text for the
 exports, or pass `""` for a decorative image. An image cannot be a list item.
