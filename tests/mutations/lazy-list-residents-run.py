@@ -15,7 +15,11 @@ OPEN = "pass.open(this->active_, scene, this->slice_, this->base_, placement, co
 PLACEMENT = "Family::placement(*this->props.inputs, this->props.window.first, this->props.viewport->get())"
 SCOPE = "          ResidentPass scope;\n          const ResidentPass &pass = variable ? canvas->prepareResidents(placement, scope) : scope;"
 READ = "ResidentPass scope; const ResidentPass &pass = canvas->prepareResidents(placement, scope);"
-APPLY = "const bool applied = value.applyPropsToNode(row);"
+APPLY = """const bool applied = Family::apply(row,
+                                             Family::live(*this->props.inputs),
+                                             this->key_,
+                                             local,
+                                             list.at(static_cast<unsigned short>(window.first + local)).value);"""
 PUBLIC_PASS = (CANVAS, "      ResidentPass()", "    public:\n      ResidentPass()")
 MUTATIONS = [
     ("prepare-in-placement", VIEW, "return " + PLACEMENT + ";",
@@ -54,18 +58,16 @@ MUTATIONS = [
     ("adopt-on-first-apply", VIEW, APPLY,
      "changes.applied(this->reconcile(*this->props.inputs, this->key_, true)); " + APPLY,
      "testLazyListAdoptsSourceAfterReplay", POSITION),
-    ("measure-refused-from-list", LIST, "ItemHeight<T>::read(row->props, width)",
-     "ItemHeight<T>::read(live_->at(static_cast<unsigned short>(placement.firstIndex + i)).value, width)",
+    ("measure-refused-from-list", LIST, "Rows::residentHeight(this->at(i), key, i, width)",
+     "Rows::sourceHeight(inputs.liveProps(), inputs.liveProps().list->at(static_cast<unsigned short>(key.window.first + i)).value, width)",
      INVALID, "invalid.run(*f.canvas(), 2) == 17 && invalid.visited == 0",
-     ("this->adopted_ = inputs.liveProps().list;", "live_ = inputs.liveProps().list; this->adopted_ = live_;"),
-     ("if (source != this->adopted_)", "live_ = source; if (source != this->adopted_)"),
-     ("const core::ObservableList<T> *adopted_;", "const core::ObservableList<T> *live_; const core::ObservableList<T> *adopted_;"),
-     ("if (!this->slice_.append", "(void)row; if (!this->slice_.append")),
-    ("partial-local-invalid", LIST, "if (!this->slice_.append(ItemHeight<T>::read(row->props, width)))\n                  break;",
-     "if (!this->slice_.append(ItemHeight<T>::read(row->props, width))) { count = i; this->slice_.begin(i); "
-     "for (unsigned j = 0; j < i; ++j) this->slice_.append(ItemHeight<T>::read("
-     "static_cast<typename T::NodeType *>(this->at(j))->props, width)); break; }",
-     INVALID, "invalid.run(*f.canvas(), 2) == 17 && invalid.visited == 0"),
+     ("const Key &key, scene::Scene *scene", "const Key &key, const Inputs &inputs, scene::Scene *scene"),
+     ("this->root_->stateOwner_.scene(),", "*this->root_->props.inputs, this->root_->stateOwner_.scene(),")),
+    ("partial-local-invalid", LIST, "if (!this->slice_.append(Rows::residentHeight(this->at(i), key, i, width)))\n                  break;",
+     "if (!this->slice_.append(Rows::residentHeight(this->at(i), key, i, width))) { count = i; this->slice_.begin(i); "
+     "for (unsigned j = 0; j < i; ++j) this->slice_.append(Rows::residentHeight(this->at(j), key, j, width)); break; }",
+     INVALID, "invalid.run(*f.canvas(), 2) == 17 && invalid.visited == 0",
+     ("const unsigned count = key.window.count;", "unsigned count = key.window.count;")),
     ("fixed-slice-tail", VIEW, "this->allocate(count, 0);",
      "layout::LazySlice slice; this->allocate(count, &slice);", "testLazyListRecipeAndFixedGridControls",
      "lastMatchingAllocationBytes() == fixed.canvas()->childrenCount() * sizeof(IndexRow)"),

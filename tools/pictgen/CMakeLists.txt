@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.15)
+project(LokaPictGen LANGUAGES CXX)
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|Linux)$" OR CMAKE_CROSSCOMPILING)
+  message(FATAL_ERROR "LokaPictGen requires a native Linux or macOS host build")
+endif()
+add_executable(LokaPictGen main.cpp PngReader.cpp Inflate.cpp Transform.cpp PictWriter.cpp Publisher.cpp)
+target_include_directories(LokaPictGen PRIVATE ../../common)
+set_target_properties(LokaPictGen PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_options(LokaPictGen PRIVATE -fno-exceptions)
+if(COMMAND loka_enable_warnings)
+  loka_enable_warnings(LokaPictGen)
+endif()

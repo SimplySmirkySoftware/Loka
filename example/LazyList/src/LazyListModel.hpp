@@ -111,7 +111,13 @@ namespace lazylist
     LazyListModel &operator=(const LazyListModel &);
     static loka::core::String cardLabel(int number)
     {
+#ifdef LAZYLIST_VARIABLE_ROWS
+      if (number % 6 == 0)
+        return loka::core::String::Literal("Day ") + loka::core::String::FromInt(number / 6 + 1);
+      return loka::core::String::Literal(number % 2 ? "You: Ready to start?" : "Bot: Ready when you are.");
+#else
       return loka::core::String::Literal("Card ") + loka::core::String::FromInt(number);
+#endif
     }
     loka::core::ListEditResult publishViewport(int y)
     {
