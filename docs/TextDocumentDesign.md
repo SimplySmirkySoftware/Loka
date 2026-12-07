@@ -235,7 +235,9 @@ The obligations are:
   - Queries refuse while a native change is unreconciled.
 - **Replacing and releasing a store**
   - Open builds the new store completely before swapping it in.
-  - Detaching a view allocates nothing.
+  - Detaching a view allocates nothing. On Toolbox this covers all Loka allocations.
+    MLTE may request temporary storage during blur. Denial must leave the store parked
+    with its post-settle bytes, selection, change count, history and pending mark intact.
   - Reclaim happens at the owning clock's boundary and fires nothing.
 
   Retired store rows make their window eligible for the next admission that passes
@@ -345,7 +347,7 @@ command entrance is expected to disable Open while pending and commit compositio
 before opening. Native command API details belong to a later rally.
 
 Initial projection and replacement use the same store-birth door. The rail builds
-completely, transfers any views without allocation, places the selection, and
+completely, transfers any views without allocation (on Toolbox, without Loka allocation), places the selection, and
 consumes construction marks and baselines before returning BORN. The kernel then
 connects the fresh row and retires the old row. Refusal retires any partial row
 through its owner and leaves the old row untouched. As clarified after the page 3
@@ -436,7 +438,9 @@ and sealed-Blob overloads are also outside this page.
 
 `TextDocumentEditor` borrows a root-owned document and an optional ancestor-owned
 `NodeState<TextViewAttachment>` result. The store row owns the editable body;
-the view context supplies its place. Detach returns the body to the store's
+the view context supplies its place. On Toolbox the transfer and detach promises require
+zero Loka allocations and no Loka-visible failure. Native allocation denial during blur,
+fresh focus acquisition or drawing must preserve the required result and input recipient. Detach returns the body to the store's
 parking place without allocation. Attach, detach and presentation preserve the
 body, selection, undo and marks measured after any preceding settle. Parked
 stores continue to accept app requests. Read-only views restrict user input
