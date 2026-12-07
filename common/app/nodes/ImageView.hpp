@@ -297,6 +297,11 @@ namespace loka
       return result;
     }
 
+    namespace detail
+    {
+      template <class Node> struct ImageProjection;
+    }
+
     class FileImageViewNode;
 
     /** A file declaration owns its source and the presentation of one image. */
@@ -332,9 +337,9 @@ namespace loka
     private:
       scene::NodeState<core::resource::Image> image_;
       ImageViewDefinition leaf() const;
-      void projectLeaf();
-      void load();
-      void drop();
+      typedef detail::ImageProjection<FileImageViewNode> Projection;
+      friend struct detail::ImageProjection<FileImageViewNode>;
+      bool readImage(PlatformContext *context, Window &, core::resource::Image &out) const;
       virtual void composeChildren(scene::NodeComposition &composition);
       virtual void attachNode(scene::NodeComposition &composition);
       virtual void detachNode(scene::NodeComposition &composition);
