@@ -474,7 +474,7 @@ namespace
   };
   Fixture *during;
   Fixture *independent;
-  Visits *nested;
+  Visits *nestedVisits;
   void setView(Fixture &f, const Frame &frame)
   {
     StateTrackerGuard guard(&f.tracker);
@@ -862,8 +862,8 @@ namespace
   {
     verifyPass(*independent, 0, independent->list);
     LOKA_VERIFY(!independent->scene.hasPendingInvalidation());
-    LOKA_VERIFY(nested->run(*during->canvas()) == 15);
-    LOKA_VERIFY(nested->run(*during->canvas(), SHRT_MAX - 7) == SHRT_MAX - 7);
+    LOKA_VERIFY(nestedVisits->run(*during->canvas()) == 15);
+    LOKA_VERIFY(nestedVisits->run(*during->canvas(), SHRT_MAX - 7) == SHRT_MAX - 7);
     LOKA_VERIFY(during->canvas()->layoutStatus() == CANVAS_LAYOUT_SHORT_RANGE_REFUSED);
   }
   void reenter()
@@ -872,8 +872,8 @@ namespace
     LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(4)) == EDIT_OK);
     setView(f, Frame(0, 8, 11, 6));
     const int before = residentCalls;
-    LOKA_VERIFY(nested->run(*f.canvas()) == 15);
-    LOKA_VERIFY(residentCalls == before && nested->visited == nested->count);
+    LOKA_VERIFY(nestedVisits->run(*f.canvas()) == 15);
+    LOKA_VERIFY(residentCalls == before && nestedVisits->visited == nestedVisits->count);
   }
 } // namespace
 namespace
@@ -981,7 +981,7 @@ namespace
   void projectOuterInsideApplier()
   {
     afterAssign = 0;
-    LOKA_VERIFY(nested->run(*during->canvas()) == 16 && nested->visited == 5);
+    LOKA_VERIFY(nestedVisits->run(*during->canvas()) == 16 && nestedVisits->visited == 5);
   }
   void applyDuringOuter()
   {
@@ -1051,7 +1051,7 @@ void testLazyListCustomApplierProjectsInstalledHeight()
   LOKA_VERIFY(residentCalls == afterApply + 5);
 
   Visits outer(*f.canvas(), 0, 10), inner(*f.canvas(), 0, 10);
-  nested = &inner;
+  nestedVisits = &inner;
   outer.afterFirst = applyDuringOuter;
   LOKA_VERIFY(outer.run(*f.canvas()) == 16 && outer.visited == 5);
   verifyPass(f, 0, f.list);
@@ -1089,7 +1089,7 @@ void testLazyListNestedLayoutBorrowsOuterFrames()
   f.window(2, 3);
   during = &f;
   Visits original(*f.canvas(), 6, 10), inner(*f.canvas(), 6, 10);
-  nested = &inner;
+  nestedVisits = &inner;
   Fixture other;
   independent = &other;
   original.afterFirst = quietReentry;
