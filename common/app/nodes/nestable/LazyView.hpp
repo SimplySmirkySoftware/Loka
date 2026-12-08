@@ -453,8 +453,11 @@ namespace loka
         {
           return p;
         }
-        static LazyViewKey
-        select(const Props &p, const core::Frame &viewport, EntryChanges &, const core::State<LazyViewKey> &)
+        static LazyViewKey select(const Props &p,
+                                  const core::Frame &viewport,
+                                  EntryChanges &,
+                                  const core::State<LazyViewKey> &,
+                                  const scene::Scene * = 0)
         {
           layout::LazyLayout policy = p.layout;
           policy.itemCount = p.list->size();
@@ -843,7 +846,8 @@ namespace loka
           scene::IBranchSeatDefinition *seat = this->generationSeat();
           const bool wasPending = seat && seat->needsBranchDeclaration();
           const core::Frame viewport = this->props.viewport ? this->props.viewport->get() : core::Frame();
-          const typename Family::Key key = this->select(this->props, viewport, changes, *this->selection_.state());
+          const typename Family::Key key =
+              this->select(this->props, viewport, changes, *this->selection_.state(), this->getScene());
           this->reconcileInstalled(changes);
           loka::core::StateTrackerGuard guard(this->asStateOwner()->tracker());
           this->viewport_.set(viewport);

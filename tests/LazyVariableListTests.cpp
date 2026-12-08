@@ -1,4 +1,7 @@
 #include "LazyVariableListTests.hpp"
+#include "app/doc/Render.hpp"
+#include "app/doc/Paragraph.hpp"
+#include "platform/null/context/NullTextMetrics.hpp"
 #include "app/layout/CanvasLayout.hpp"
 #include "app/nodes/Text.hpp"
 #include "app/nodes/nestable/LazyList.hpp"
@@ -27,13 +30,33 @@ namespace
   using namespace loka::core;
   using loka::dsl::testing::SceneTestAccess;
   int calls, residentCalls, binds;
-  bool includeText, refuseNextApply;
+  bool includeText, refuseNextApply, documentRows;
   void (*beforeAssign)() = 0;
   void (*afterAssign)() = 0;
   void (*onBind)() = 0;
   void (*onConstruct)() = 0;
   void (*onAttach)() = 0;
   void (*onDetach)() = 0;
+  enum MeasuredHeight
+  {
+    MEASURE_TEXT = -4,
+    BAD_WIDTH = -5
+  };
+  enum QuerySequence
+  {
+    NORMAL,
+    REFUSE_THEN_INVALID,
+    INVALID_THEN_REFUSE,
+    INVALID_ONLY
+  };
+  QuerySequence nextSequence = NORMAL;
+  void checkInvalidQueries(const LazyItemOffer &offer, const String &label)
+  {
+    int out = -77;
+    LOKA_VERIFY(!offer.queryTextHeight(label, TextStyle(), BlockStyle(), INT_MAX, out) && out == -77);
+    // The fixture controller answers this legal width with an oversized height.
+    LOKA_VERIFY(!offer.queryTextHeight(label, TextStyle(), BlockStyle(), SHRT_MAX, out) && out == -77);
+  }
   class RowNode;
   struct RowProps : NodePropsBase<RowProps>
   {
@@ -75,6 +98,33 @@ namespace
         ++residentCalls;
       else
         ++calls;
+      if (height == MEASURE_TEXT || height == BAD_WIDTH)
+      {
+        int measured = -77;
+        const String label("a\nb");
+        if (nextSequence != NORMAL)
+        {
+          const QuerySequence sequence = nextSequence;
+          nextSequence = NORMAL;
+          if (sequence != REFUSE_THEN_INVALID)
+            checkInvalidQueries(offer, label);
+          if (sequence != INVALID_ONLY)
+          {
+            LOKA_VERIFY(!offer.queryTextHeight(label, TextStyle(), BlockStyle(), 0, measured) && measured == -77);
+          }
+          if (sequence == REFUSE_THEN_INVALID)
+            checkInvalidQueries(offer, label);
+          LOKA_VERIFY(offer.queryTextHeight(label, TextStyle(), BlockStyle(), 0, measured) && measured == 24);
+          return measured;
+        }
+        const int width = height == BAD_WIDTH ? INT_MAX : offer.width - 16;
+        if (offer.queryTextHeight(label, TextStyle(), BlockStyle(), width, measured))
+          return measured;
+        LOKA_VERIFY(measured == -77);
+        // A later successful query and a valid fallback cannot undo the first failure.
+        offer.queryTextHeight(label, TextStyle(), BlockStyle(), 0, measured);
+        return 1;
+      }
       return pixels(offer.width);
     }
     int height;
@@ -103,7 +153,9 @@ namespace
     }
     virtual void composeChildren(NodeComposition &c)
     {
-      if (includeText)
+      if (documentRows)
+        c.declare(doc::Paragraph(this->props.height == MEASURE_TEXT ? "measured" : "fixed"));
+      else if (includeText)
         c.declare(Text("row"));
     }
     virtual void declareBindings(BindingToken &)
@@ -212,6 +264,16 @@ namespace
     Projection()
         : textVisit(0)
     {
+    }
+    virtual bool
+    queryTextHeight(const String &text, const TextStyle &style, const BlockStyle &block, int width, int &out) const
+    {
+      if (width == SHRT_MAX)
+      {
+        out = INT_MAX;
+        return true;
+      }
+      return NullScenePlatformController::queryTextHeight(text, style, block, width, out);
     }
     void (*textVisit)(const LayoutState &);
     virtual bool prepareProjectedLayout(Node *node, LayoutState &state)
@@ -412,7 +474,7 @@ namespace
   };
   Fixture *during;
   Fixture *independent;
-  Visits *nested;
+  Visits *nestedVisits;
   void setView(Fixture &f, const Frame &frame)
   {
     StateTrackerGuard guard(&f.tracker);
@@ -800,8 +862,8 @@ namespace
   {
     verifyPass(*independent, 0, independent->list);
     LOKA_VERIFY(!independent->scene.hasPendingInvalidation());
-    LOKA_VERIFY(nested->run(*during->canvas()) == 15);
-    LOKA_VERIFY(nested->run(*during->canvas(), SHRT_MAX - 7) == SHRT_MAX - 7);
+    LOKA_VERIFY(nestedVisits->run(*during->canvas()) == 15);
+    LOKA_VERIFY(nestedVisits->run(*during->canvas(), SHRT_MAX - 7) == SHRT_MAX - 7);
     LOKA_VERIFY(during->canvas()->layoutStatus() == CANVAS_LAYOUT_SHORT_RANGE_REFUSED);
   }
   void reenter()
@@ -810,8 +872,8 @@ namespace
     LOKA_VERIFY(f.list.update(f.list.at(0).id, RowProps(4)) == EDIT_OK);
     setView(f, Frame(0, 8, 11, 6));
     const int before = residentCalls;
-    LOKA_VERIFY(nested->run(*f.canvas()) == 15);
-    LOKA_VERIFY(residentCalls == before && nested->visited == nested->count);
+    LOKA_VERIFY(nestedVisits->run(*f.canvas()) == 15);
+    LOKA_VERIFY(residentCalls == before && nestedVisits->visited == nestedVisits->count);
   }
 } // namespace
 namespace
@@ -919,7 +981,7 @@ namespace
   void projectOuterInsideApplier()
   {
     afterAssign = 0;
-    LOKA_VERIFY(nested->run(*during->canvas()) == 16 && nested->visited == 5);
+    LOKA_VERIFY(nestedVisits->run(*during->canvas()) == 16 && nestedVisits->visited == 5);
   }
   void applyDuringOuter()
   {
@@ -989,7 +1051,7 @@ void testLazyListCustomApplierProjectsInstalledHeight()
   LOKA_VERIFY(residentCalls == afterApply + 5);
 
   Visits outer(*f.canvas(), 0, 10), inner(*f.canvas(), 0, 10);
-  nested = &inner;
+  nestedVisits = &inner;
   outer.afterFirst = applyDuringOuter;
   LOKA_VERIFY(outer.run(*f.canvas()) == 16 && outer.visited == 5);
   verifyPass(f, 0, f.list);
@@ -1027,7 +1089,7 @@ void testLazyListNestedLayoutBorrowsOuterFrames()
   f.window(2, 3);
   during = &f;
   Visits original(*f.canvas(), 6, 10), inner(*f.canvas(), 6, 10);
-  nested = &inner;
+  nestedVisits = &inner;
   Fixture other;
   independent = &other;
   original.afterFirst = quietReentry;
@@ -1699,4 +1761,268 @@ void testLazyScopeDiscardedNestedRequests()
 {
   checkDiscardedNestedRequests(false);
   checkDiscardedNestedRequests(true);
+}
+
+namespace
+{
+  class DocumentRows : public BoundaryNodeFor<DocumentRows>
+  {
+  public:
+    explicit DocumentRows(const BoundaryPropsFor<DocumentRows> &p)
+        : BoundaryNodeFor<DocumentRows>(p)
+    {
+    }
+    virtual void composeNode(NodeComposition &c)
+    {
+      typedef reservation::SeatNodes<
+          reservation::Nodes<RowNode,
+                             1,
+                             reservation::Nodes<doc::ParagraphNode, 1, reservation::Nodes<AttributedTextNode, 1> > > >
+          Seats;
+      c.declare(Column() << LazyList(*model->source, Seats(), 4).viewport(*model->viewport)
+                         << LazyList(*model->other, Seats(), 4).viewport(*model->viewport));
+    }
+  };
+} // namespace
+
+void testLazyTextDocumentRender()
+{
+  PushStateTracker tracker;
+  List measured, fixed;
+  LOKA_VERIFY(measured.attach(&tracker, 1) == ATTACH_OK && fixed.attach(&tracker, 1) == ATTACH_OK);
+  LOKA_VERIFY(measured.insert(0, RowProps(MEASURE_TEXT)) == EDIT_OK && fixed.insert(0, RowProps(3)) == EDIT_OK);
+  MutableState<Frame> view(Frame(0, 0, 32, 20));
+  Model page = {&measured, &fixed, &view, 0, false, false};
+  model = &page;
+  documentRows = true;
+  std::string markdown;
+  LOKA_VERIFY(doc::RenderMarkdown(Boundary<DocumentRows>(), markdown));
+  LOKA_VERIFY(markdown == "fixed\n");
+  documentRows = false;
+  model = 0;
+}
+
+void testLazyTextOwnerRefusal()
+{
+  using loka::app::testing::NullTextMeasurementAccess;
+  Fixture f(12, false, false, 10, 5, false, false, MEASURE_TEXT);
+  LOKA_VERIFY(f.canvas()->placement().extent.frame.height == 120);
+  NullTextMeasurementAccess::failMeasure(3);
+  calls = 0;
+  f.scroll(Frame(0, 0, 11, 5));
+  LOKA_VERIFY(calls == 3 && f.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+  f.window(0, 0);
+  f.rebind(f.list);
+  f.drain();
+  f.drain();
+  LOKA_VERIFY(calls == 3);
+  f.scroll(Frame(0, 1, 11, 5));
+  LOKA_VERIFY(calls == 8 && f.canvas()->placement().extent.frame.height == 120);
+  for (unsigned i = 0; i < 5; ++i)
+  {
+    f.scroll(Frame(0, 24 * i, 11, 1));
+    f.window(i, 1);
+  }
+  LOKA_VERIFY(calls == 8);
+}
+
+void testLazyTextDeltaRefusal()
+{
+  for (int insert = 0; insert <= 1; ++insert)
+  {
+    Fixture f;
+    const ObservedOwner &owner = *static_cast<ObservedOwner *>(f.node());
+    const unsigned wake = owner.layoutOnlyRequests;
+    loka::app::testing::NullTextMeasurementAccess::failMeasure(1);
+    calls = 0;
+    LOKA_VERIFY(
+        (insert ? f.list.insert(2, RowProps(MEASURE_TEXT)) : f.list.update(f.list.at(2).id, RowProps(MEASURE_TEXT)))
+        == EDIT_OK);
+    LOKA_VERIFY(owner.layoutOnlyRequests == wake + 1);
+    f.drain();
+    LOKA_VERIFY(calls == 1 && f.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+    f.scroll(Frame(0, 6, 10, 1));
+    LOKA_VERIFY(f.canvas()->placement().extent.frame.height == (insert ? 39 : 36));
+    f.window(2, 1);
+  }
+}
+
+void testLazyTextMissingPredecessor()
+{
+  Fixture f;
+  Props p(f.other, Nodes(), 16);
+  lazy_view_detail::ListGeometry<RowProps> geometry(p);
+  lazy_view_detail::EntryChanges changes;
+  MutableState<LazyViewKey> prior;
+  Frame view(0, 0, 10, 5);
+  geometry.select(view, changes, prior);
+  LOKA_VERIFY(geometry.extent().frame.height == 20);
+  LOKA_VERIFY(f.other.update(f.other.at(1).id, RowProps(7)) == EDIT_OK);
+  LOKA_VERIFY(f.other.update(f.other.at(3).id, RowProps(MEASURE_TEXT)) == EDIT_OK);
+  calls = 0;
+  geometry.select(view, changes, prior);
+  LOKA_VERIFY(calls == 1 && geometry.extent().status == layout::LAZY_EXTENT_INVALID_INPUT);
+  geometry.select(view, changes, prior);
+  LOKA_VERIFY(calls == 1);
+  ++view.y;
+  geometry.select(view, changes, prior, &f.scene);
+  LOKA_VERIFY(calls == 6 && geometry.extent().frame.height == 43);
+  int end = 0;
+  for (unsigned short i = 0; i < f.other.size(); ++i)
+  {
+    const layout::LazyWindow one = {i, 1};
+    int base = -1;
+    LOKA_VERIFY(geometry.currentBase(LazyViewKey(one, f.other.revision().get().structure), base) && base == end);
+    const RowProps &row = f.other.at(i).value;
+    end += row.height == MEASURE_TEXT ? 24 : row.pixels(view.width);
+  }
+  LOKA_VERIFY(geometry.extent().frame.height == end);
+  // A successful delta sample also survives fallback to a full rebuild.
+  LOKA_VERIFY(f.other.update(f.other.at(0).id, RowProps(6)) == EDIT_OK);
+  LOKA_VERIFY(f.other.update(f.other.at(4).id, RowProps(MEASURE_TEXT)) == EDIT_OK);
+  calls = 0;
+  geometry.select(view, changes, prior, &f.scene);
+  LOKA_VERIFY(calls == 5 && geometry.extent().frame.height == 65);
+  calls = 0;
+  LOKA_VERIFY(f.other.update(f.other.at(2).id, RowProps(BAD_WIDTH)) == EDIT_OK);
+  geometry.select(view, changes, prior, &f.scene);
+  LOKA_VERIFY(geometry.extent().status == layout::LAZY_EXTENT_INVALID_INPUT);
+  ++view.y;
+  geometry.select(view, changes, prior, &f.scene);
+  LOKA_VERIFY(calls == 1);
+}
+
+void testLazyTextResidentRefusal()
+{
+  Fixture f(12, false, false, 10, 5, false, false, MEASURE_TEXT);
+  setView(f, Frame(0, 2, 11, 5));
+  CountVisits visits(*f.canvas());
+  loka::app::testing::NullTextMeasurementAccess::failMeasure(1);
+  LOKA_VERIFY(visits.run(*f.canvas()) == 120 && visits.visited == 0);
+  LOKA_VERIFY(f.canvas()->placement().extent.status == layout::LAZY_EXTENT_READY);
+  LOKA_VERIFY(visits.run(*f.canvas()) == 120 && visits.visited == 1);
+  const int previous = residentCalls;
+  LOKA_VERIFY(visits.run(*f.canvas()) == 120 && residentCalls == previous);
+}
+
+namespace
+{
+  struct HookMeasurement
+  {
+    int lazyHeight(const LazyItemOffer &offer) const
+    {
+      int out = -77;
+      const bool answered = offer.queryTextHeight(String("x"), TextStyle(), BlockStyle(), 10, out);
+      LOKA_VERIFY(!answered && out == -77);
+      return 1;
+    }
+  };
+  void checkDetachedMeasurement()
+  {
+    onDetach = 0;
+    int height = -77;
+    LOKA_VERIFY(!lazy_view_detail::ItemHeight<HookMeasurement>::read(HookMeasurement(), 10, &during->scene, height));
+  }
+  struct PaddedLabel
+  {
+    const char *label;
+    loka::app::TextStyle style;
+    loka::app::BlockStyle block;
+    int lazyHeight(const loka::app::LazyItemOffer &offer) const
+    {
+      int leaf = -1;
+      LOKA_VERIFY(
+          offer.queryTextHeight(loka::core::String(this->label), this->style, this->block, offer.width - 16, leaf));
+      return leaf + 16;
+    }
+  };
+} // namespace
+void testLazyTextSceneLifetime()
+{
+  Fixture f(12, false, false, 10, 1, false, false, MEASURE_TEXT);
+  LOKA_VERIFY(f.canvas()->placement().extent.frame.height == 24);
+  during = &f;
+  onDetach = checkDetachedMeasurement;
+  SceneTestAccess::updateAttached(f.scene, false);
+  LOKA_VERIFY(!onDetach);
+  checkDetachedMeasurement();
+  SceneTestAccess::updateAttached(f.scene, true);
+  f.drain();
+  LOKA_VERIFY(f.canvas()->placement().extent.frame.height == 24);
+  onDetach = checkDetachedMeasurement;
+  SceneTestAccess::unmount(f.scene);
+  LOKA_VERIFY(!onDetach);
+  during = 0;
+}
+
+void testLazyTextMixedOutcomes()
+{
+  const QuerySequence cases[] = {REFUSE_THEN_INVALID, INVALID_THEN_REFUSE, INVALID_ONLY};
+  for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+  {
+    const bool retry = cases[i] != INVALID_ONLY;
+    Fixture f(12, false, false, 10, 1, false, false, MEASURE_TEXT);
+    nextSequence = cases[i];
+    if (retry)
+      loka::app::testing::NullTextMeasurementAccess::failMeasure(1);
+    f.scroll(Frame(0, 0, 11, 5));
+    LOKA_VERIFY(f.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+    const int before = calls;
+    f.scroll(Frame(0, 1, 11, 5));
+    if (retry)
+      LOKA_VERIFY(calls == before + 1 && f.canvas()->placement().extent.frame.height == 24);
+    else
+      LOKA_VERIFY(calls == before && f.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+
+    setView(f, Frame(0, 1, 12, 5));
+    f.drain();
+    setView(f, Frame(0, 1, 13, 5));
+    CountVisits visits(*f.canvas());
+    nextSequence = cases[i];
+    if (retry)
+      loka::app::testing::NullTextMeasurementAccess::failMeasure(1);
+    LOKA_VERIFY(visits.run(*f.canvas()) == 24 && visits.visited == 0);
+    const int prepared = residentCalls;
+    LOKA_VERIFY(visits.run(*f.canvas()) == 24);
+    LOKA_VERIFY(visits.visited == (retry ? 1u : 0u) && residentCalls == prepared + (retry ? 1 : 0));
+  }
+}
+
+void testLazyTextNullParity()
+{
+  using namespace loka::app;
+  struct Example
+  {
+    const char *label;
+    int width;
+    TextWrap wrap;
+    int advance;
+    int points;
+  };
+  const Example cases[] = {{"abcd", 31, TEXT_WRAP_CHAR, 24, 0},
+                           {"abcd", 33, TEXT_WRAP_CHAR, 12, 0},
+                           {"", 20, TEXT_WRAP_WORD, 12, 0},
+                           {"a\nb", 40, TEXT_WRAP_NONE, 24, 0},
+                           {"a\nb", 16, TEXT_WRAP_WORD, 24, 0},
+                           {"a\nb", 10, TEXT_WRAP_WORD, 24, 0},
+                           {"a\n", 16, TEXT_WRAP_NONE, 36, 18}};
+  Fixture fixture;
+  for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+  {
+    const Example &e = cases[i];
+    const PaddedLabel row = {
+        e.label, e.points ? TextStyle(TextSizeValue::points(e.points)) : TextStyle(), BlockStyle().wrap(e.wrap)};
+    int answer;
+    LOKA_VERIFY(lazy_view_detail::ItemHeight<PaddedLabel>::read(row, e.width, &fixture.scene, answer));
+    BoxNode box(Box().padding(8).props);
+    TextProps text(e.label);
+    text.textStyle_ = row.style;
+    text.blockStyle_ = row.block;
+    box.addChild(new TextNode(text));
+    scene::LayoutState state;
+    state.y = 7;
+    state.width = static_cast<short>(e.width);
+    const int advance = fixture.platform.projectLayoutForTesting(&box, state) - state.y;
+    LOKA_VERIFY(advance == answer && advance == 16 + e.advance);
+  }
 }

@@ -1,4 +1,5 @@
 #include "LazyMatchTests.hpp"
+#include "platform/null/context/NullTextMetrics.hpp"
 #include "app/nodes/nestable/LazyMatch.hpp"
 #include "app/layout/CanvasLayout.hpp"
 #include "platform/null/NullScenePlatformController.hpp"
@@ -65,6 +66,7 @@ namespace
     Kind kind;
     int text, height;
   };
+  bool queryInstalledArm;
   template <int I> class Line;
   template <int I> struct Bubble : NodePropsBase<Bubble<I> >
   {
@@ -98,12 +100,21 @@ namespace
     {
       return text != other.text || height != other.height;
     }
+    int lazyHeight(const LazyItemOffer &)
+    {
+      return 19;
+    }
     int lazyHeight(const LazyItemOffer &offer) const
     {
       if (resident)
         ++residentReads;
       else
         ++measurements;
+      if (queryInstalledArm && resident && I == 0)
+      {
+        int ignored = 0;
+        offer.queryTextHeight(String("old arm"), TextStyle(), BlockStyle(), offer.width, ignored);
+      }
       return height < 0 ? (offer.width == 10 ? 3 : I) : height;
     }
     int text, height;
@@ -379,6 +390,13 @@ void testLazyMatchInstalledOnlyReturn()
 
 void testLazyMatchEqualHeightIdentity()
 {
+  {
+    Data d(1, 3);
+    Mount m(d.definition());
+    Walk walk;
+    const int extent = m.canvas()->placement().extent.frame.height;
+    LOKA_VERIFY(extent == 3 && walk.run(*m.canvas()) == extent && walk.count == 1 && walk.frames[0].height == extent);
+  }
   Data d(4, 6);
   Mount m(d.definition());
   m.line<0>()->local.set(42);
@@ -1011,7 +1029,11 @@ void testLazyMatchRefusedCandidateMeasuresA()
   LOKA_VERIFY(m.line<0>()->instance == original && m.line<0>()->local.get() == 42);
   d.scroll(0, 3, 11);
   Walk walk;
+  queryInstalledArm = true;
+  loka::app::testing::NullTextMeasurementAccess::failMeasure(1);
+  LOKA_VERIFY(walk.run(*m.canvas()) == 13 && walk.count == 0);
   LOKA_VERIFY(walk.run(*m.canvas()) == 13 && walk.count == 1 && walk.frames[0].height == 5);
+  queryInstalledArm = false;
   d.edit(0, USER, 3, 6);
   m.drain();
   LOKA_VERIFY(m.line<0>()->instance == original && m.line<0>()->props.text == 3);
@@ -1145,7 +1167,10 @@ namespace
     if (apply)
       LOKA_VERIFY(!Rows::apply(m.at(), definition.props, user, 0, d.rows.at(0).value));
     else
-      LOKA_VERIFY(Rows::residentHeight(m.at(), user, 0, 11) == 0);
+    {
+      int height = -1;
+      LOKA_VERIFY(Rows::residentHeight(m.at(), user, 0, 11, 0, height) && height == 0);
+    }
     LOKA_VERIFY(conversions == before && !m.scene.hasPendingInvalidation());
   }
   void wrongApply()
