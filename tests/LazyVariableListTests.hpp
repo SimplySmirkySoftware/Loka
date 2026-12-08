@@ -1,6 +1,14 @@
 #ifndef LOKA_TESTS_LAZY_VARIABLE_LIST_TESTS_HPP
 #define LOKA_TESTS_LAZY_VARIABLE_LIST_TESTS_HPP
 
+void testLazyTextDocumentRender();
+void testLazyTextNullParity();
+void testLazyTextOwnerRefusal();
+void testLazyTextDeltaRefusal();
+void testLazyTextMissingPredecessor();
+void testLazyTextResidentRefusal();
+void testLazyTextMixedOutcomes();
+void testLazyTextSceneLifetime();
 void testLazyListOwnerEntryCosts();
 void testLazyListPublicationAndLayoutRequests();
 void testLazyListAllocRetryPerDistinctInput();
@@ -20,6 +28,8 @@ void testLazyListAdoptsSourceAfterReplay();
 void testLazyListResizeDuringInstallAndReattach();
 void testLazyListComposeTailOwnsItsWake();
 void testLazyListCaptureAndCancelReplay();
+void testLazyWindowSuccessfulAttachRedirects();
+void testLazyScopeDiscardedNestedRequests();
 void testLazyListInvalidResidentPreservesReadyBottom();
 void testLazyListSavedTailMeasuresActualResidents();
 

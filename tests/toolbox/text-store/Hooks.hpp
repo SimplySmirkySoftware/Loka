@@ -27,6 +27,9 @@ namespace loka
 #define TXNGetChangeCount(obj) STORE_RESULT(TXNGetChangeCount, TXNGetChangeCount(obj))
 #include "text/ToolboxTextStore.hpp"
 #undef TXNGetChangeCount
+class ToolboxScenePlatformController;
+class ToolboxWindow;
+class ToolboxDocumentViewContext;
 class ToolboxUnicodeEditorLedger;
 namespace loka
 {
@@ -38,6 +41,7 @@ namespace loka
       {
         NONE,
         PARKING,
+        PARKING_PIXELS,
         OBJECT,
         FOLDER,
         SPEC,
@@ -72,16 +76,23 @@ namespace loka
                              TXNFileType fileType,
                              TXNPermanentTextEncodingType encoding,
                              TXNObjectRefcon ref);
-      void afterBirthImport();
+      void afterBirthImport(OSStatus status);
       void observeBirthWrite(const void *bytes, long count);
       void beginBirth();
       void checkBirthFiles(loka::app::scene::TextStoreBirth result);
       extern unsigned deletedObjects, disposedWorlds;
       extern ToolboxUnicodeEditorLedger *exitEditors;
       void bucketDrain();
+      void viewInfo(const char *format, ...);
       void record(const char *label, bool pass);
       struct TextStoreAccess
       {
+        static void mount(::ToolboxWindow &, ::ToolboxScenePlatformController *);
+        static void render(::ToolboxScenePlatformController &, ::ToolboxDocumentViewContext &);
+        static bool attach(class ::ToolboxScenePlatformController &,
+                           loka::app::scene::TextStoreRow &,
+                           loka::app::scene::NodeContext &,
+                           const loka::app::TextViewPresentation &);
         static TXNObject object(loka::app::scene::TextStoreRow &row)
         {
           return static_cast<ToolboxTextStore &>(row).object_;

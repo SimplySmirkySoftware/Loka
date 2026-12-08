@@ -1226,6 +1226,28 @@ c.declare(ScrollView(this->viewport_)
                  .margin(1).viewport(*this->viewport_.state()));
 ```
 
+For plain Text, call `offer.queryTextHeight(text, style, block, leafWidth, out)`
+inside `lazyHeight`. Share the functions that produce the text and style values
+with the component's composition. Subtract horizontal padding from
+`offer.width` to get the leaf width. A negative leaf width clamps to zero.
+On success, `out` holds the logical vertical advance of that Text leaf at that
+width, including any rail-specific minimum or inset. Add the row's own
+vertical padding, siblings and gaps to obtain the row height. Keep both widths
+within SHRT_MAX and the final height in 1..SHRT_MAX.
+
+The offer and its address are borrowed only for the callback. A refused query
+leaves `out` untouched. Later successful queries still write their own answers. Even if the
+row returns a fallback or another query has invalid dimensions, a source refusal empties the selection until the next distinct input
+change, including a scroll. A resident-only refusal skips child placement until
+another Canvas traversal. An eligible immediate delta from a READY predecessor
+reads one source row for UPDATE or INSERT and zero for REMOVE. A rebuild reads
+up to N rows and reuses any delta sample.
+
+Null supports this query. Its multiline line frames use `std::vector::reserve`,
+whose allocation failure cannot be reported as a refusal. Other rails currently
+decline it. The planned Win32 measurement uses origin zero, so even at default
+scaling its height will be an estimate near wrap thresholds.
+
 The seat recipe covers one complete component. Size its positive maximum for the
 largest window you intend to display. For viewport height H ≥ 1, minimum row
 height h, margin m and N items, the window contains at most
@@ -1243,6 +1265,43 @@ still show its old components and base. Refused retained Props assert in
 assertion-enabled builds. In Release the component keeps its old Props and
 height. If it cannot supply a valid height at the new width, layout skips that
 generation's children and preserves the full bottom.
+
+### A chat list with several component types
+
+Include `app/nodes/nestable/LazyMatch.hpp`. Give each message a
+`Kind lazyKind() const` member. It returns a copyable, assignable value whose
+`<` result works as a condition (an enum is the usual choice), and it must be a
+pure function of the row value. Include the kind, text and other rendering and
+height inputs in the row's equality. Each arm supplies component Props with
+an allocation-free, callback-free `explicit UserBubble(const Message &)`
+constructor (substitute the arm's Props type) and the same `lazyHeight`
+contract as LazyList.
+
+```cpp
+c.declare(ScrollView(this->viewport_)
+          << LazyMatch(messages, ChatSeats(), 35)
+                 .arm<UserBubble>(Message::USER)
+                 .arm<BotBubble>(Message::BOT)
+                 .otherwise<DayHeader>()
+                 .margin(2).viewport(*this->viewport_.state()));
+```
+
+The first matching arm wins. Use the discriminator's exact type for case
+values. You can declare up to eight arms including the optional, terminal
+`otherwise`. Without a fallback, an unmatched row anywhere in the source
+makes the list extent invalid. Edit a message through the ordinary list
+update. A switch between two visible arms replaces the entire window, even
+when both arms use the same Props type and height. Every row in that window
+loses its local state and focus. Keep anything that must survive in the model.
+
+Declare each arm's component and all its outer-bank descendants in
+`ChatSeats`, including multiplicities. The reservation scales their **sum**
+by M. There is room for 29 authored leaf descriptors before grouping equal
+slot classes. M must be in 1..64 and cover the largest supported viewport
+including both margins. At 480 pixels with margin two, rows at least 16 pixels
+tall need at most 35 slots. Eight-pixel rows can demand 65 at an unaligned
+origin. Increase the minimum height or reduce the supported viewport or margin
+to fit. Release preserves the installed window when demand exceeds M.
 
 ### `LazyView()` / `LazyColumn()` / `LazyRow()`
 
@@ -2472,13 +2531,21 @@ catalog for every window. A refused pack, a missing name, or a failed decode
 leaves an initial picture empty. An app with no registered pack reads the
 source like `ImageView().file(...)`: one file name, or one folder and a file
 name, relative to the application's shipped files. Either source keeps the
-previous picture if a replacement fails. When the authored width and height
+previous picture if a replacement fails. The Web target does not show document
+images yet. When the authored width and height
 are both in the range 1 through 32767, the view keeps that size even if empty.
 Otherwise it uses the decoded picture's own size. Supply alternative text for the
 exports, or pass `""` for a decorative image. An image cannot be a list item.
 Pass `doc::ImageSize(480, 320)` as the third argument to supply a positive
 width and height in CSS pixels. HTML adds both attributes to the image, and
 Markdown emits the same raw HTML image tag as its own block.
+
+A Classic application draws PICT files, not PNG. The host tool
+`LokaPictGen map.png map.pict --size 480 320` turns a PNG into a 1-bit PICT
+that `ImageView().file("map.pict")` can show. At 480 x 320 the picture is at
+most 20,436 bytes and is held in memory while it is shown, so keep Classic
+pictures within the application's memory partition. The tool's output has been
+checked on a Mac II class machine only.
 
 Include `app/doc/List.hpp` and `app/doc/Quote.hpp` to group document blocks.
 

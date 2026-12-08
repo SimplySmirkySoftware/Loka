@@ -1242,3 +1242,123 @@ loka_compile_pin(lazylist-component
 loka_compile_pin(lazylist-handler-owned-pass
   REFUSES pins/refuses_lazylist_saved_pass.cpp
   ACCEPTS pins/accepts_lazylist_missing_fixed.cpp)
+
+loka_compile_pin(lazymatch-kind-missing
+  REFUSES pins/refuses_lazymatch_kind_missing.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_missing.cpp)
+
+loka_compile_pin(lazymatch-kind-const
+  REFUSES pins/refuses_lazymatch_kind_const.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_const.cpp)
+
+loka_compile_pin(lazymatch-kind-value
+  REFUSES pins/refuses_lazymatch_kind_value.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_value.cpp)
+
+loka_compile_pin(lazymatch-kind-void
+  REFUSES pins/refuses_lazymatch_kind_void.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_void.cpp)
+
+loka_compile_pin(lazymatch-kind-order
+  REFUSES pins/refuses_lazymatch_kind_order.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_order.cpp)
+
+loka_compile_pin(lazymatch-kind-member-otherwise
+  REFUSES pins/refuses_lazymatch_kind_member_otherwise.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_member_otherwise.cpp)
+
+loka_compile_pin(lazymatch-kind-member-case
+  REFUSES pins/refuses_lazymatch_kind_member_case.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_member_case.cpp)
+
+loka_compile_pin(lazymatch-kind-safe-bool-case
+  REFUSES pins/refuses_lazymatch_kind_safe_bool_case.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_safe_bool_case.cpp)
+
+loka_compile_pin(lazymatch-kind-assign
+  REFUSES pins/refuses_lazymatch_kind_assign.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_assign.cpp)
+
+loka_compile_pin(lazymatch-kind-copy
+  REFUSES pins/refuses_lazymatch_kind_copy.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_copy.cpp)
+
+loka_compile_pin(lazymatch-component
+  REFUSES pins/refuses_lazymatch_component.cpp
+  ACCEPTS pins/accepts_lazymatch_component.cpp)
+
+loka_compile_pin(lazymatch-projection
+  REFUSES pins/refuses_lazymatch_projection.cpp
+  ACCEPTS pins/accepts_lazymatch_projection.cpp)
+
+loka_compile_pin(lazymatch-height-missing
+  REFUSES pins/refuses_lazymatch_height_missing.cpp
+  ACCEPTS pins/accepts_lazymatch_height_missing.cpp)
+
+loka_compile_pin(lazymatch-height-signature
+  REFUSES pins/refuses_lazymatch_height_signature.cpp
+  ACCEPTS pins/accepts_lazymatch_height_signature.cpp)
+
+loka_compile_pin(lazymatch-height-nonconst
+  REFUSES pins/refuses_lazymatch_height_nonconst.cpp
+  ACCEPTS pins/accepts_lazymatch_height_nonconst.cpp)
+
+loka_compile_pin(lazymatch-height-byvalue
+  REFUSES pins/refuses_lazymatch_height_byvalue.cpp
+  ACCEPTS pins/accepts_lazymatch_height_byvalue.cpp)
+
+loka_compile_pin(lazymatch-kind-case
+  REFUSES pins/refuses_lazymatch_kind_case.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_case.cpp)
+
+loka_compile_pin(lazymatch-ninth-case
+  REFUSES pins/refuses_lazymatch_ninth_case.cpp
+  ACCEPTS pins/accepts_lazymatch_ninth_case.cpp)
+
+loka_compile_pin(lazymatch-ninth-otherwise
+  REFUSES pins/refuses_lazymatch_ninth_otherwise.cpp
+  ACCEPTS pins/accepts_lazymatch_ninth_otherwise.cpp)
+
+loka_compile_pin(lazymatch-after-otherwise
+  REFUSES pins/refuses_lazymatch_after_otherwise.cpp
+  ACCEPTS pins/accepts_lazymatch_after_otherwise.cpp)
+
+loka_compile_pin(lazymatch-second-otherwise
+  REFUSES pins/refuses_lazymatch_second_otherwise.cpp
+  ACCEPTS pins/accepts_lazymatch_second_otherwise.cpp)
+
+loka_compile_pin(lazymatch-empty
+  REFUSES pins/refuses_lazymatch_empty.cpp
+  ACCEPTS pins/accepts_lazymatch_empty.cpp)
+
+loka_compile_pin(lazymatch-wrap
+  REFUSES pins/refuses_lazymatch_wrap.cpp
+  ACCEPTS pins/accepts_lazymatch_wrap.cpp)
+
+loka_compile_pin(lazymatch-cells
+  REFUSES pins/refuses_lazymatch_cells.cpp
+  ACCEPTS pins/accepts_lazymatch_cells.cpp)
+
+loka_compile_pin(lazymatch-dependent
+  REFUSES pins/refuses_lazymatch_dependent.cpp
+  ACCEPTS pins/accepts_lazymatch_dependent.cpp)
+
+loka_compile_pin(lazymatch-seat-descriptor-budget
+  REFUSES pins/refuses_lazymatch_seat_descriptor_budget.cpp
+  ACCEPTS pins/accepts_lazymatch_seat_descriptor_budget.cpp)
+
+loka_compile_pin(lazymatch-props-identity
+  REFUSES pins/refuses_lazymatch_props_identity.cpp
+  ACCEPTS pins/accepts_lazymatch_props_identity.cpp)
+
+loka_compile_pin(lazy-offer-copy
+  REFUSES pins/refuses_lazy_offer_copy.cpp
+  ACCEPTS pins/accepts_lazy_offer_copy.cpp)
+
+loka_compile_pin(lazy-offer-assign
+  REFUSES pins/refuses_lazy_offer_assign.cpp
+  ACCEPTS pins/accepts_lazy_offer_assign.cpp)
+
+loka_compile_pin(lazy-offer-construct
+  REFUSES pins/refuses_lazy_offer_construct.cpp
+  ACCEPTS pins/accepts_lazy_offer_construct.cpp)

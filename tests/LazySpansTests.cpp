@@ -451,3 +451,21 @@ void testLazySliceFrames()
   LOKA_VERIFY(tall.append(INT_MAX % SHRT_MAX));
   LOKA_VERIFY(!tall.append(1) && tall.finish() == LazySlice::REFUSED && !tall.offset(0, out));
 }
+
+void testLazyTextDamagedBaseline()
+{
+  LazySpans table;
+  Stamp before = stamp(3), next = before;
+  ++next.width;
+  build(table, before, threes, 3);
+  LOKA_VERIFY(table.begin(next, 3, 8).action == LazySpans::BUILDING);
+  LOKA_VERIFY(table.append(9) && table.append(7));
+  const LazySpans::Result failed = table.measurementRefused(next, 8);
+  LOKA_VERIFY(failed.extentChanged && failed.prefixChanged && table.status() == LazySpans::INVALID);
+  LOKA_VERIFY(table.begin(next, 3, 8).action == LazySpans::REFUSED);
+  LOKA_VERIFY(table.begin(before, 3, 9).action == LazySpans::BUILDING);
+  for (unsigned i = 0; i < before.length; ++i)
+    LOKA_VERIFY(table.append(threes[i]));
+  LOKA_VERIFY(table.finish().action == LazySpans::APPLIED);
+  check(table, before, threes);
+}

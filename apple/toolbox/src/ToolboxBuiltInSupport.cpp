@@ -11,6 +11,7 @@
 #endif
 #include "app/nodes/controls/TextEditor.hpp"
 #include "ToolboxBuiltInSupport.hpp"
+#include "context/ToolboxDocumentViewContext.hpp"
 #include "context/ToolboxAttributedTextContext.hpp"
 #include <cassert>
 #include "ToolboxScenePlatformController.hpp"
@@ -42,6 +43,7 @@ bool RegisterToolboxBuiltInSupport(ToolboxScenePlatformController &controller)
   assert(controller.window_ && controller.window_->context());
   const int capabilities = controller.window_->context()->capabilities();
   bool ok = RegisterToolboxClipBoxNodeHandlers(controller.nodeHandlerRegistry_);
+  ok = RegisterToolboxDocumentViewNodeHandler(controller.nodeHandlerRegistry_) && ok;
   ok = RegisterToolboxAttributedTextNodeHandler(controller.nodeHandlerRegistry_) && ok;
   ok = RegisterToolboxRibbonGroupEdgeNodeHandler(controller.nodeHandlerRegistry_) && ok;
   ok = RegisterToolboxCardBandNodeHandler(controller.nodeHandlerRegistry_) && ok;

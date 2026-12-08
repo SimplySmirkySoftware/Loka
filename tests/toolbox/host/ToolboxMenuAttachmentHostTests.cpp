@@ -616,6 +616,29 @@ void testToolboxEditMenuDefaultsAndFallback()
     LOKA_VERIFY(app.menuAttachment().dispatch(129, row));
     LOKA_VERIFY(calls == i + 1);
   }
+  struct Recipient : Window
+  {
+    unsigned undos;
+    Recipient(PlatformContext &platform)
+        : Window(&platform, WindowProps()),
+          undos(0)
+    {
+    }
+    virtual bool handleEditCommand(EditVerb verb)
+    {
+      if (verb != EDIT_UNDO)
+        return false;
+      ++this->undos;
+      return true;
+    }
+  };
+  loka::testing::StandaloneMountTestPlatformContext platform;
+  Recipient outgoing(platform), incoming(platform);
+  app.setActiveWindow(&outgoing);
+  app.nativeFront = &incoming;
+  LOKA_VERIFY(app.menuAttachment().dispatch(129, 1));
+  LOKA_VERIFY(incoming.undos == 1 && outgoing.undos == 0 && calls == 5);
+  app.setActiveWindow(0);
   binding.unbind(&countEditBinding, &calls);
 }
 void testToolboxQuitDefaultsToCommandQ()

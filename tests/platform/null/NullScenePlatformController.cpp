@@ -1,3 +1,4 @@
+#include "platform/null/context/NullTextMetrics.hpp"
 #include "support/TextStoreConformance.hpp"
 #include "support/TextDocumentAccess.hpp"
 #include "app/nodes/nestable/ScrollViewSettlement.hpp"
@@ -1390,4 +1391,21 @@ void NullScenePlatformController::retireTextStore(loka::app::scene::TextStoreRow
 {
   this->textViewCalls.push_back(TextViewCall(
       TextViewCall::RETIRE, row, this->borrowPhase().open(), loka::app::testing::TextStoreTestAccess::links(row)));
+}
+
+bool NullScenePlatformController::queryTextHeight(const loka::core::String &text,
+                                                  const loka::app::TextStyle &style,
+                                                  const loka::app::BlockStyle &block,
+                                                  int width,
+                                                  int &out) const
+{
+  if (width < 0 || width > SHRT_MAX)
+    return false;
+  loka::app::scene::LayoutState state;
+  state.width = static_cast<short>(width);
+  NullTextMeasurement measured;
+  if (!MeasureNullText(style, block, &text, state, measured))
+    return false;
+  out = measured.height();
+  return true;
 }

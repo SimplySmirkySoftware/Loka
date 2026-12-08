@@ -452,6 +452,42 @@ for another run. A terminal warm declaration refusal settles until a key change.
 A stale key or range detected before capture requests layout after the run so a
 cold reset can recover. Genuine cold allocation refusal waits for an external update.
 
+### LazyMatch window identity
+
+LazyMatch extends the variable-height window key with the selected **arm
+ordinal** of each row, in declaration order. Range, structure revision and
+all 32 ordinal bytes participate in equality. Local row zero occupies the
+low nibble of byte zero. Unused nibbles are zero. Empty and over-M windows
+keep the actual range and structure with an empty payload. Each declaration
+and generation captures the complete value. During warm replacement, a candidate that
+becomes stale during ATTACH is cancelled before commit. Returning to the
+installed sequence preserves that generation and replays its compatible Props
+debt. A cold first install publishes its candidate after ATTACH and converges
+on the current selection on the next flush.
+
+The prefix table measures projected Props from the source. Its scan classifies
+each measured row once. A matched full build measures N rows, an eligible immediate
+UPDATE or INSERT from a READY predecessor measures one, and an eligible REMOVE
+measures none. A rebuild reuses any row already sampled. After binary range
+selection the owner classifies W admissible window rows without projecting
+them. With the same completed measurement stamp and range it reuses the last
+desired sequence. A scroll to a new range costs W classifications, an
+off-window text update costs 1+W, and a cold or width rebuild costs N+W.
+One classification tests up to eight arms. Packing an empty or over-M range
+reads zero rows. FixedGrid and homogeneous LazyList retain their scalar key.
+
+Capture and compatible delivery dispatch through each generation's own key.
+Each captured or delivered row constructs its selected Props once. A settled
+full delivery checks the root's key W+3 times across the callback boundaries.
+At W=64 this compares up to 2,144 payload bytes, in addition to seat queries.
+The owner's State and the two snapshot/root pairs during warm overlap hold
+160 bytes of additional ordinal payload. The individual State registration also
+retains its empty key initializer. The Canvas height reader uses the
+**installed** component Props and current width. Extent queries and clean
+layout passes read zero rows. A dirty preparation measures up to R residents
+of that generation and keeps its slice lent through the last child. These
+costs apply even when a refused replacement leaves an older arm on screen.
+
 ### LazyView reserved generations (#704)
 
 `LazyColumn`, `LazyRow`, direct `LazyView`, and `LazyViewProps` require a typed
@@ -513,9 +549,26 @@ contract tests for exact surfaces and evidence.
 `LazyList` shares LazyView's key, reservation, bounded value capture and
 saved-tail delivery. Each owner maintains one prefix table of capacity+1 ints.
 Cold mount, width/source changes and missed publications cost up to N height
-queries. Immediate UPDATE and INSERT sample one source row and repair the
-suffix. REMOVE samples none. Scrolling a completed table needs two binary
+queries. For eligible immediate deltas from a READY predecessor, UPDATE and
+INSERT sample one source row and repair the suffix, and REMOVE samples none.
+A fallback rebuild reuses any sampled row. Scrolling a completed table needs two binary
 searches and no height queries.
+
+Each source or resident height evaluation borrows a fresh stack offer. Within
+one evaluation the app can issue zero or more plain Text queries. Scene forwards
+each query in constant time from mount, including the first composition. The
+loan closes before the detach or unmount walk and opens again on attach. The rail measures one
+string, synchronously, without pumping or walking rows. A missing Scene or
+unsupported controller declines. LazyMatch classifies a source value before
+projecting it and measures a resident through its installed arm ordinal.
+
+A refused query in a source scan aborts before committing the sampled row.
+The prefix owner discards its completed stamp (earlier ends may already have
+changed), records the attempted stamp and admission, and publishes INVALID.
+Equal notifications and clean drains perform no work. The next distinct
+admission, including position-only scrolling, can retry that stamp. Invalid
+dimensions and sum overflow retain their permanent per-stamp failure. Within
+one row, any rail refusal takes precedence over invalid inputs and later successes.
 
 Each generation allocates K index rows and K+1 aligned integer ends in one
 block (zero bytes for an empty window). Replacement can hold both blocks
@@ -535,7 +588,12 @@ replacement.
 Canvas preflight reads the current owner extent in O(1). Only an admitted
 nonempty pass prepares local ends. A new width, attempted Props application or
 reattach costs up to K measurements of actual resident Props. Equal clean
-offers reuse the completed result, including local refusal. During traversal the generation
+offers reuse completed results and permanent bad-input failures. A transient
+measurement refusal leaves the local slice incomplete and the preparation key
+empty. Canvas visits zero children and reports the full owner bottom even when
+the owner is READY. Its next actual traversal retries at the same width.
+Previously placed native children can remain visible. Neither failure path
+schedules its own retry. During traversal the generation
 lends its ends and snapshots its base, width and extent. Nested admission of
 the same Canvas borrows the outer pass by reference and queues one later layout
 on release, including when delivery is in progress. After current-extent

@@ -8,10 +8,68 @@ namespace loka
 {
   namespace app
   {
-    /** Width available to one vertical list item, in layout coordinates. */
-    struct LazyItemOffer
+    namespace lazy_view_detail
     {
-      int width;
+      template <class T> struct ItemHeight;
+    } // namespace lazy_view_detail
+
+    /** Stack loan for one lazyHeight call. Never store the offer or a pointer to it. */
+    class LazyItemOffer
+    {
+    public:
+      const int width;
+      /** A row may measure zero or more plain Text leaves. Each call measures one string.
+          Success writes the leaf's logical layout advance. Failure preserves out. */
+      bool queryTextHeight(
+          const core::String &text, const TextStyle &style, const BlockStyle &block, int leafWidth, int &out) const
+      {
+        if (leafWidth <= SHRT_MAX)
+        {
+          int measured;
+          if (!this->scene_
+              || !this->scene_->queryTextHeight(text, style, block, leafWidth < 0 ? 0 : leafWidth, measured))
+          {
+            this->outcome_ = REFUSED;
+            return false;
+          }
+          if (layout::span_detail::dimension(measured))
+          {
+            out = measured;
+            return true;
+          }
+        }
+        if (this->outcome_ == AVAILABLE)
+          this->outcome_ = INVALID_INPUT;
+        return false;
+      }
+
+    private:
+      template <class T> friend struct lazy_view_detail::ItemHeight;
+      LazyItemOffer(int width, const scene::Scene *scene)
+          : width(width),
+            scene_(scene),
+            outcome_(AVAILABLE)
+      {
+      }
+      LazyItemOffer(const LazyItemOffer &);
+      LazyItemOffer &operator=(const LazyItemOffer &);
+      /** One callback per sampled row. Only a completed evaluation supplies a height. */
+      template <class T> bool evaluate(const T &row, int &height) const
+      {
+        const int answer = row.lazyHeight(*this);
+        if (this->outcome_ == REFUSED)
+          return false;
+        height = this->outcome_ == INVALID_INPUT ? 0 : answer;
+        return true;
+      }
+      const scene::Scene *const scene_;
+      enum Outcome
+      {
+        AVAILABLE,
+        REFUSED,
+        INVALID_INPUT
+      };
+      mutable Outcome outcome_;
     };
     template <class T> class LazyListNode;
     namespace lazy_view_detail
@@ -25,10 +83,11 @@ namespace loka
           int (T::*member)(const LazyItemOffer &) const = &T::lazyHeight;
           (void)member;
         }
-        static int read(const T &value, int width)
+        /** Evaluate one source or installed row on the caller's stack. No row walk. */
+        static bool read(const T &value, int width, const scene::Scene *scene, int &height)
         {
-          const LazyItemOffer offer = {width};
-          return value.lazyHeight(offer);
+          const LazyItemOffer offer(width, scene);
+          return offer.evaluate(value, height);
         }
       };
     } // namespace lazy_view_detail
@@ -100,12 +159,31 @@ namespace loka
         PropsDelivery delivery_;
       };
 
+      template <class T> struct ListRows : HomogeneousRows<T>
+      {
+        typedef LazyViewKey Key;
+        static bool
+        sourceHeight(const LazyListProps<T> &, const T &row, int width, const scene::Scene *scene, int &height)
+        {
+          return ItemHeight<T>::read(row, width, scene, height);
+        }
+        static bool residentHeight(
+            const scene::Node *node, const Key &, unsigned, int width, const scene::Scene *scene, int &height)
+        {
+          const scene::ComponentNodeWithProps<T> *row = static_cast<const typename T::NodeType *>(node);
+          return ItemHeight<T>::read(row->props, width, scene, height);
+        }
+        static Key selection(const LazyListProps<T> &, const LazyViewKey &prefix, bool, const core::State<Key> &)
+        {
+          return prefix;
+        }
+      };
+
       /** One prefix allocation and external admission sequence per mounted owner. */
-      template <class T> class ListGeometry
+      template <class T, class Props = LazyListProps<T>, class Rows = ListRows<T> > class ListGeometry
       {
         typedef layout::LazySpans Spans;
         typedef Spans::Stamp Stamp;
-        typedef LazyListProps<T> Props;
         static Stamp stamp(const Props &p, int width)
         {
           const core::ListRevision &r = p.list->revision().get();
@@ -157,10 +235,15 @@ namespace loka
                  && key.window.count <= s->length - key.window.first
                  && (!key.window.count || this->spans_.base(*s, key.window.first, base));
         }
-        layout::LazyWindow select(const core::Frame &view, EntryChanges &changes)
+        typename Rows::Key select(const core::Frame &view,
+                                  EntryChanges &changes,
+                                  const core::State<typename Rows::Key> &prior,
+                                  const scene::Scene *scene = 0)
         {
           const Props &p = this->props_;
           const Input sample = {stamp(p, view.width), p.list->capacity(), p.viewport, view, p.margin};
+          const Stamp *completed = this->spans_.completedStamp();
+          const bool unchanged = completed && *completed == sample.measurement;
           if (!(sample == this->last_))
           {
             changes.setDelivery(
@@ -168,9 +251,10 @@ namespace loka
             changes.applied(this->last_.measurement.width != view.width);
             this->last_ = sample;
             ++this->serial_;
-            this->syncSpans(sample, changes);
+            this->syncSpans(sample, changes, scene);
           }
-          return this->spans_.indicesIn(view, p.margin);
+          const LazyViewKey prefix(this->spans_.indicesIn(view, p.margin), sample.measurement.structure);
+          return Rows::selection(p, prefix, unchanged, prior);
         }
 
       private:
@@ -189,12 +273,15 @@ namespace loka
           return DELIVER_WINDOW;
         }
 
-        int height(unsigned index, int width) const
+        bool height(unsigned index, int width, const scene::Scene *scene, int &height) const
         {
-          return ItemHeight<T>::read(this->props_.list->at(static_cast<unsigned short>(index)).value, width);
+          return Rows::sourceHeight(
+              this->props_, this->props_.list->at(static_cast<unsigned short>(index)).value, width, scene, height);
         }
 
-        void syncSpans(const Input &input, EntryChanges &changes)
+        /** Eligible immediate deltas from a READY predecessor sample one row on UPDATE or INSERT, zero on REMOVE.
+            A rebuild samples up to N rows, reusing any delta sample. */
+        void syncSpans(const Input &input, EntryChanges &changes, const scene::Scene *scene)
         {
           Stamp next = input.measurement;
           if (input.capacity > LOKA_LAZYFLEX_MAX_ITEMS)
@@ -207,20 +294,21 @@ namespace loka
           // Spans checks the exact predecessor. If it asks for a rebuild, reuse
           // the sampled row there so a missed publication still costs at most N.
           unsigned sampled = next.length;
-          int height = 0;
+          int sampledHeight = 0;
           if (previous.list && previous.list == next.list && previous.width == next.width && change.count == 1)
           {
             if ((change.kind == core::LIST_INSERT || change.kind == core::LIST_UPDATE) && change.first < next.length)
             {
               sampled = change.first;
-              height = this->height(sampled, next.width);
-              if (change.kind == core::LIST_INSERT)
-                result = this->spans_.insert(previous, next, sampled, height);
+              if (!this->height(sampled, next.width, scene, sampledHeight))
+                result = this->spans_.measurementRefused(next, this->serial_);
+              else if (change.kind == core::LIST_INSERT)
+                result = this->spans_.insert(previous, next, sampled, sampledHeight, this->serial_);
               else
-                result = this->spans_.update(previous, next, sampled, height);
+                result = this->spans_.update(previous, next, sampled, sampledHeight, this->serial_);
             }
             else if (change.kind == core::LIST_REMOVE)
-              result = this->spans_.remove(previous, next, change.first);
+              result = this->spans_.remove(previous, next, change.first, this->serial_);
           }
           if (result.action == Spans::REBUILD)
           {
@@ -228,9 +316,18 @@ namespace loka
             if (result.action == Spans::BUILDING)
             {
               for (unsigned i = 0; i < next.length; ++i)
-                if (!this->spans_.append(i == sampled ? height : this->height(i, next.width)))
+              {
+                int height = sampledHeight;
+                if (i != sampled && !this->height(i, next.width, scene, height))
+                {
+                  result = this->spans_.measurementRefused(next, this->serial_);
                   break;
-              result = this->spans_.finish();
+                }
+                if (!this->spans_.append(height))
+                  break;
+              }
+              if (result.action == Spans::BUILDING)
+                result = this->spans_.finish();
             }
           }
           changes.applied(result.extentChanged);
@@ -241,11 +338,13 @@ namespace loka
         unsigned long serial_;
       };
 
-      template <class T> class ListFamily : public ListGeometry<T>
+      template <class T, class P, class Rows, class Family>
+      class VariableFamily : public ListGeometry<T, P, Rows>, public Rows
       {
       public:
-        typedef LazyListProps<T> Props;
-        typedef ListGeometry<T> Inputs;
+        typedef P Props;
+        typedef ListGeometry<T, P, Rows> Inputs;
+        typedef typename Rows::Key Key;
         typedef lazy_view_detail::EntryChanges EntryChanges;
         /** The index owns the backing block until after the local slice dies. */
         class ResidentGeometry : public ItemIndex
@@ -255,7 +354,7 @@ namespace loka
               : adopted_(0),
                 replaying_(false),
                 base_(0),
-                preparedWidth_(0),
+                prepared_(),
                 active_(0)
           {
           }
@@ -291,27 +390,35 @@ namespace loka
           }
           void invalidate()
           {
-            this->preparedWidth_ = 0;
+            this->prepared_ = Preparation();
           }
+          /** One Canvas traversal samples up to K installed rows when dirty, zero for a clean or borrowed pass. */
           const ResidentPass &prepare(
-              const CanvasPlacement &placement, ResidentPass &pass, unsigned count, scene::Scene *scene, bool reusable)
+              const CanvasPlacement &placement, ResidentPass &pass, const Key &key, scene::Scene *scene, bool reusable)
           {
+            const unsigned count = key.window.count;
             if (this->active_)
               return this->active_->borrow();
             const int width = placement.viewport.width;
             if (!layout::span_detail::dimension(width))
               return pass;
-            if (this->preparedWidth_ != width)
+            const Preparation offered(width);
+            if (!(this->prepared_ == offered))
             {
               this->slice_.begin(count);
               for (unsigned i = 0; i < count; ++i)
               {
-                const scene::ComponentNodeWithProps<T> *row = static_cast<typename T::NodeType *>(this->at(i));
-                if (!this->slice_.append(ItemHeight<T>::read(row->props, width)))
+                int height;
+                if (!Rows::residentHeight(this->at(i), key, i, width, scene, height))
+                {
+                  reusable = false;
+                  break;
+                }
+                if (!this->slice_.append(height))
                   break;
               }
               this->slice_.finish();
-              this->preparedWidth_ = reusable ? width : 0;
+              this->prepared_ = reusable ? offered : Preparation();
             }
             pass.open(this->active_, scene, this->slice_, this->base_, placement, count);
             return pass;
@@ -322,12 +429,26 @@ namespace loka
           bool replaying_;
           int base_;
           layout::LazySlice slice_;
-          int preparedWidth_;
+          struct Preparation
+          {
+            explicit Preparation(int width = 0)
+                : width_(width)
+            {
+            }
+            bool operator==(const Preparation &other) const
+            {
+              return this->width_ == other.width_;
+            }
+
+          private:
+            int width_;
+          };
+          Preparation prepared_;
           ResidentPass *active_;
         };
         struct CanvasResidents
         {
-          typedef LazyGenerationNode<T, ListFamily> Generation;
+          typedef LazyGenerationNode<T, Family> Generation;
           explicit CanvasResidents(Generation *root = 0)
               : root_(root)
           {
@@ -336,7 +457,7 @@ namespace loka
           {
             return this->root_ ? this->root_->prepare(placement,
                                                       pass,
-                                                      this->root_->key_.window.count,
+                                                      this->root_->key_,
                                                       this->root_->stateOwner_.scene(),
                                                       this->root_->delivery_ != Generation::WALKING)
                                : pass;
@@ -345,17 +466,21 @@ namespace loka
         private:
           Generation *root_;
         };
-        explicit ListFamily(const Props &p)
-            : ListGeometry<T>(p)
+        explicit VariableFamily(const Props &p)
+            : Inputs(p)
         {
         }
         const Inputs &inputs(const Props &) const
         {
           return *this;
         }
-        layout::LazyWindow select(const Props &, const core::Frame &view, EntryChanges &changes)
+        Key select(const Props &p,
+                   const core::Frame &view,
+                   EntryChanges &changes,
+                   const core::State<Key> &prior,
+                   const scene::Scene *scene = 0)
         {
-          return Inputs::select(view, changes);
+          return p.recipe.admitted() ? Inputs::select(view, changes, prior, scene) : Key();
         }
         static const Props &live(const Inputs &inputs)
         {
@@ -371,6 +496,20 @@ namespace loka
           return result;
         }
       };
+      template <class Props> bool acceptsVariableRecipe(const Props &current, const Props &p, bool declared)
+      {
+        return current.recipe == p.recipe
+               && (current.list->capacity() <= LOKA_LAZYFLEX_MAX_ITEMS || declared
+                   || p.list->capacity() > LOKA_LAZYFLEX_MAX_ITEMS);
+      }
+      template <class T> class ListFamily : public VariableFamily<T, LazyListProps<T>, ListRows<T>, ListFamily<T> >
+      {
+      public:
+        explicit ListFamily(const LazyListProps<T> &p)
+            : VariableFamily<T, LazyListProps<T>, ListRows<T>, ListFamily<T> >(p)
+        {
+        }
+      };
     } // namespace lazy_view_detail
 
     template <class T> class LazyListNode : public lazy_view_detail::WindowOwner<T, lazy_view_detail::ListFamily<T> >
@@ -382,9 +521,7 @@ namespace loka
       }
       bool accepts(const LazyListProps<T> &p) const
       {
-        return this->props.recipe == p.recipe
-               && (this->props.list->capacity() <= LOKA_LAZYFLEX_MAX_ITEMS || this->composition().root()
-                   || p.list->capacity() > LOKA_LAZYFLEX_MAX_ITEMS);
+        return lazy_view_detail::acceptsVariableRecipe(this->props, p, this->composition().root() != 0);
       }
     };
     namespace scene

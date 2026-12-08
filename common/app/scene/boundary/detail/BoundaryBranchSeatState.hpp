@@ -252,6 +252,8 @@ namespace loka
         {
         }
 
+        void cancelReservationRequests() const;
+
         void capture(NodeDefinitionBase *root)
         {
           this->plans_.clear();

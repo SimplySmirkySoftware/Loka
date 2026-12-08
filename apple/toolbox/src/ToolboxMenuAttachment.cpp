@@ -562,7 +562,7 @@ bool ToolboxMenuAttachment::dispatch(short menuId, short item)
     {
       loka::app::EditVerb verb;
       if (loka::app::menuEditVerb(command.action, verb))
-        loka::app::dispatchEditMenuCommand(this->app_.activeWindow(), verb, command.emitter);
+        loka::app::dispatchEditMenuCommand(this->app_.nativeFrontWindow(), verb, command.emitter);
       return true;
     }
     case loka::app::MENU_ACTION_COUNT:
