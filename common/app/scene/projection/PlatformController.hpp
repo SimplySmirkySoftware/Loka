@@ -13,6 +13,8 @@ namespace loka
 {
   namespace app
   {
+    struct TextStyle;
+    struct BlockStyle;
     namespace scene
     {
 
@@ -150,6 +152,12 @@ namespace loka
         IPlatformController()
             : textStoreAdmission_(0)
         {
+        }
+        /** Measure one plain Text leaf synchronously per offer query. No row walk or callbacks.
+            Width is in [0, SHRT_MAX]. Leave out untouched on refusal. */
+        virtual bool queryTextHeight(const core::String &, const TextStyle &, const BlockStyle &, int, int &) const
+        {
+          return false;
         }
         virtual ~IPlatformController()
         {

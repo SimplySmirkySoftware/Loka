@@ -1350,3 +1350,15 @@ loka_compile_pin(lazymatch-seat-descriptor-budget
 loka_compile_pin(lazymatch-props-identity
   REFUSES pins/refuses_lazymatch_props_identity.cpp
   ACCEPTS pins/accepts_lazymatch_props_identity.cpp)
+
+loka_compile_pin(lazy-offer-copy
+  REFUSES pins/refuses_lazy_offer_copy.cpp
+  ACCEPTS pins/accepts_lazy_offer_copy.cpp)
+
+loka_compile_pin(lazy-offer-assign
+  REFUSES pins/refuses_lazy_offer_assign.cpp
+  ACCEPTS pins/accepts_lazy_offer_assign.cpp)
+
+loka_compile_pin(lazy-offer-construct
+  REFUSES pins/refuses_lazy_offer_construct.cpp
+  ACCEPTS pins/accepts_lazy_offer_construct.cpp)

@@ -1,6 +1,12 @@
 #ifndef LOKA_TESTS_LAZY_VARIABLE_LIST_TESTS_HPP
 #define LOKA_TESTS_LAZY_VARIABLE_LIST_TESTS_HPP
 
+void testLazyTextDocumentRender();
+void testLazyTextNullParity();
+void testLazyTextOwnerRefusal();
+void testLazyTextDeltaRefusal();
+void testLazyTextMissingPredecessor();
+void testLazyTextResidentRefusal();
 void testLazyListOwnerEntryCosts();
 void testLazyListPublicationAndLayoutRequests();
 void testLazyListAllocRetryPerDistinctInput();

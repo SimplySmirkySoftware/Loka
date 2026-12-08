@@ -46,7 +46,7 @@ MUTATIONS = [
           return earlier < 8 ? earlier : (id == U::staticTypeId() ? Previous::count : 8);
         }
         Previous previous;"""),
-     ("struct Measure", "struct TypeOrdinal { template <class U> int run() const { return Arms::firstType(U::staticTypeId()); } };\n        struct Measure")),
+     ("struct SourceHeight", "struct TypeOrdinal { template <class U> int run() const { return Arms::firstType(U::staticTypeId()); } };\n        struct SourceHeight")),
     ("omit-second-batch-ordinal", MATCH, PACK, "key.pack(j, j == 1 ? 0 : ordinal);",
      "testLazyMatchFinalBatchOrdinals", "m.line<0>()->instance != a"),
     alias_payload("alias-payload", PACKED, COMPARE),
@@ -56,9 +56,9 @@ MUTATIONS = [
      "if (value < this->kind)\n            return this->previous.classify(value, ordinal);\n"
      "          if (this->kind < value)\n            return this->previous.classify(value, ordinal);",
      "testLazyMatchMappingAndClones", "node && node->propsTypeId() == Bubble<I>::staticTypeId()"),
-    ("measure-installed-via-source", LIST, "Rows::residentHeight(this->at(i), key, i, width)",
-     "Rows::sourceHeight(inputs.liveProps(), inputs.liveProps().list->at(static_cast<unsigned short>(key.window.first+i)).value, width)",
-     "testLazyMatchRefusedCandidateMeasuresA", "walk.run(*m.canvas()) == 13 && walk.count == 1 && walk.frames[0].height == 5",
+    ("measure-installed-via-source", LIST, "Rows::residentHeight(this->at(i), key, i, width, scene, height)",
+     "Rows::sourceHeight(inputs.liveProps(), inputs.liveProps().list->at(static_cast<unsigned short>(key.window.first+i)).value, width, scene, height)",
+     "testLazyMatchRefusedCandidateMeasuresA", "walk.run(*m.canvas()) == 13 && walk.count == 0",
      ("const Key &key, scene::Scene *scene", "const Key &key, const Inputs &inputs, scene::Scene *scene"),
      ("this->root_->stateOwner_.scene(),", "*this->root_->props.inputs, this->root_->stateOwner_.scene(),")),
     ("drop-M-release-check", MATCH, "maximum >= 1 && maximum <= 64", "maximum >= 1", MAXIMUM,

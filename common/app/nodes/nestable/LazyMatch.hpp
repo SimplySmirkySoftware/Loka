@@ -275,20 +275,44 @@ namespace loka
           }
           return key;
         }
-        struct Measure
+        /** One arm dispatch per evaluated row, using the classified source or installed ordinal. */
+        template <class Reader> struct ArmMeasurement
         {
-          const Row &row;
-          int width;
-          template <class U> int run() const
+          Reader reader;
+          unsigned ordinal;
+          struct Dispatch
           {
-            return ItemHeight<U>::read(U(this->row), this->width);
+            const Reader &reader;
+            const LazyItemOffer &offer;
+            template <class U> int run() const
+            {
+              return this->reader.template height<U>(this->offer);
+            }
+          };
+          int lazyHeight(const LazyItemOffer &offer) const
+          {
+            const Dispatch call = {this->reader, offer};
+            return Arms::dispatch(this->ordinal, call);
           }
         };
-        static int sourceHeight(const Props &p, const Row &row, int width)
+        struct SourceHeight
+        {
+          const Row &row;
+          template <class U> int height(const LazyItemOffer &offer) const
+          {
+            return U(this->row).lazyHeight(offer);
+          }
+        };
+        static bool sourceHeight(const Props &p, const Row &row, int width, const scene::Scene *scene, int &height)
         {
           unsigned ordinal;
-          const Measure measure = {row, width};
-          return classify(p.arms, row, ordinal) ? Arms::dispatch(ordinal, measure) : 0;
+          if (!classify(p.arms, row, ordinal))
+          {
+            height = 0;
+            return true;
+          }
+          const ArmMeasurement<SourceHeight> measure = {{row}, ordinal};
+          return ItemHeight<ArmMeasurement<SourceHeight> >::read(measure, width, scene, height);
         }
         template <class Canvas> struct Append
         {
@@ -329,19 +353,19 @@ namespace loka
         struct ResidentHeight
         {
           const scene::Node *node;
-          int width;
-          template <class U> int run() const
+          template <class U> int height(const LazyItemOffer &offer) const
           {
             if (!acceptsType<U>(this->node))
               return 0;
             const scene::ComponentNodeWithProps<U> *resident = static_cast<const typename U::NodeType *>(this->node);
-            return ItemHeight<U>::read(resident->props, this->width);
+            return resident->props.lazyHeight(offer);
           }
         };
-        static int residentHeight(const scene::Node *node, const Key &key, unsigned local, int width)
+        static bool residentHeight(
+            const scene::Node *node, const Key &key, unsigned local, int width, const scene::Scene *scene, int &height)
         {
-          const ResidentHeight measure = {node, width};
-          return Arms::dispatch(key.ordinal(local), measure);
+          const ArmMeasurement<ResidentHeight> measure = {{node}, key.ordinal(local)};
+          return ItemHeight<ArmMeasurement<ResidentHeight> >::read(measure, width, scene, height);
         }
       };
       template <class Row, class Arms>

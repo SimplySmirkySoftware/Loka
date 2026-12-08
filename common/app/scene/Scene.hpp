@@ -467,6 +467,14 @@ namespace loka
           return this->mounted_ && !this->composed_ && this->whiteFlagFullRebuildPending_;
         }
 
+        /** Forward one synchronous leaf query to the mounted controller. O(1), no row walk. */
+        bool queryTextHeight(
+            const core::String &text, const TextStyle &style, const BlockStyle &block, int width, int &out) const
+        {
+          return this->platformController_
+                 && this->platformController_->queryTextHeight(text, style, block, width, out);
+        }
+
         bool mount(IPlatformController *platformController)
         {
           assert(platformController && "Scene::mount requires a platform controller");
