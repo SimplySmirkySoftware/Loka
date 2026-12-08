@@ -1226,6 +1226,23 @@ c.declare(ScrollView(this->viewport_)
                  .margin(1).viewport(*this->viewport_.state()));
 ```
 
+For plain Text, call `offer.queryTextHeight(text, style, block, leafWidth, out)`
+inside `lazyHeight`. Share the functions that produce the text and style values
+with the component's composition. Subtract horizontal padding from
+`offer.width` to get the leaf width. A negative leaf width clamps to zero.
+On success, `out` holds the logical vertical advance of that Text leaf at that
+width, including any rail-specific minimum or inset. Add the row's own
+vertical padding, siblings and gaps to obtain the row height. Keep both widths
+within SHRT_MAX and the final height in 1..SHRT_MAX.
+
+The offer and its address are borrowed only for the callback. A refused query
+leaves `out` untouched. Even if the row returns a fallback or a later query
+succeeds, a source refusal empties the selection until the next distinct input
+change, including a scroll. A resident-only refusal skips child placement until
+another Canvas traversal. Null supports this query. Other rails currently
+decline it. The planned Win32 measurement uses origin zero, so even at default
+scaling its height will be an estimate near wrap thresholds.
+
 The seat recipe covers one complete component. Size its positive maximum for the
 largest window you intend to display. For viewport height H ≥ 1, minimum row
 height h, margin m and N items, the window contains at most

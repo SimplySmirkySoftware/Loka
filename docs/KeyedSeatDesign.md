@@ -552,6 +552,21 @@ queries. Immediate UPDATE and INSERT sample one source row and repair the
 suffix. REMOVE samples none. Scrolling a completed table needs two binary
 searches and no height queries.
 
+Each source or resident height evaluation borrows a fresh stack offer. Within
+one evaluation the app can issue zero or more plain Text queries. Scene forwards
+each query to the mounted controller in constant time. The rail measures one
+string, synchronously, without pumping or walking rows. A missing Scene or
+unsupported controller declines. LazyMatch classifies a source value before
+projecting it and measures a resident through its installed arm ordinal.
+
+A refused query in a source scan aborts before committing the sampled row.
+The prefix owner discards its completed stamp (earlier ends may already have
+changed), records the attempted stamp and admission, and publishes INVALID.
+Equal notifications and clean drains perform no work. The next distinct
+admission, including position-only scrolling, can retry that stamp. Invalid
+dimensions and sum overflow retain their permanent per-stamp failure. Eligible
+UPDATE and INSERT sample once even on fallback to a full build.
+
 Each generation allocates K index rows and K+1 aligned integer ends in one
 block (zero bytes for an empty window). Replacement can hold both blocks
 until retirement. Capture seeds the absolute origin from the same checked
@@ -570,7 +585,12 @@ replacement.
 Canvas preflight reads the current owner extent in O(1). Only an admitted
 nonempty pass prepares local ends. A new width, attempted Props application or
 reattach costs up to K measurements of actual resident Props. Equal clean
-offers reuse the completed result, including local refusal. During traversal the generation
+offers reuse completed results and permanent bad-input failures. A transient
+measurement refusal leaves the local slice incomplete and the preparation key
+empty. Canvas visits zero children and reports the full owner bottom even when
+the owner is READY. Its next actual traversal retries at the same width.
+Previously placed native children can remain visible. Neither failure path
+schedules its own retry. During traversal the generation
 lends its ends and snapshots its base, width and extent. Nested admission of
 the same Canvas borrows the outer pass by reference and queues one later layout
 on release, including when delivery is in progress. After current-extent
