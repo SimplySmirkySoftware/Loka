@@ -2,6 +2,6 @@
 using loka::app::LazyItemOffer;
 void pin(const LazyItemOffer &source)
 {
-  const LazyItemOffer &copy = source;
+  const int copy = source.width;
   (void)copy;
 }

@@ -83,8 +83,7 @@ bool SceneManager::applyPendingWork()
   }
   // A refused fresh composition still owes this seat a renewal. Preserve any
   // newer observer intent; retry only at the following App admission.
-  if (request == REQUEST_REARM && current->mounted_ && !current->composed_
-      && this->request_ == REQUEST_NONE)
+  if (request == REQUEST_REARM && current->isMounted() && !current->composed_ && this->request_ == REQUEST_NONE)
     this->request(request);
   this->applying_ = 0;
   return true;
@@ -110,12 +109,11 @@ bool SceneManager::applyReplacement()
   this->applying_ = next;
   next->setWindow(this->window_);
   const bool mounted = this->window_->mountReplacementScene(next);
-  if (mounted && next->mounted_)
+  if (mounted && next->isMounted())
     next->composeIfNeeded(loka::app::scene::COMPOSE_EVENT_ATTACH, false);
   // Validate the owner after ATTACH callbacks before installing through the
   // candidate's borrow; rails not yet using deferred visibility can lose it.
-  if (!mounted || (next->mounted_ &&
-                   (!this->window_->hasLiveScenePlatform() || !next->composed_)))
+  if (!mounted || (next->isMounted() && (!this->window_->hasLiveScenePlatform() || !next->composed_)))
   {
     // Preparation has not projected native contexts. Drop the borrowed rail
     // before this candidate can outlive the concrete Window's controller.

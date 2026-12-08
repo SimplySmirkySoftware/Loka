@@ -1236,10 +1236,15 @@ vertical padding, siblings and gaps to obtain the row height. Keep both widths
 within SHRT_MAX and the final height in 1..SHRT_MAX.
 
 The offer and its address are borrowed only for the callback. A refused query
-leaves `out` untouched. Even if the row returns a fallback or a later query
-succeeds, a source refusal empties the selection until the next distinct input
+leaves `out` untouched. Later successful queries still write their own answers. Even if the
+row returns a fallback or another query has invalid dimensions, a source refusal empties the selection until the next distinct input
 change, including a scroll. A resident-only refusal skips child placement until
-another Canvas traversal. Null supports this query. Other rails currently
+another Canvas traversal. An eligible immediate delta from a READY predecessor
+reads one source row for UPDATE or INSERT and zero for REMOVE. A rebuild reads
+up to N rows and reuses any delta sample.
+
+Null supports this query. Its multiline line frames use `std::vector::reserve`,
+whose allocation failure cannot be reported as a refusal. Other rails currently
 decline it. The planned Win32 measurement uses origin zero, so even at default
 scaling its height will be an estimate near wrap thresholds.
 

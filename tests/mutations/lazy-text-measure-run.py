@@ -30,6 +30,15 @@ MUTATIONS = [
      (UPDATE, UPDATE + "\n              if (!measured) result = this->spans_.measurementRefused(next, this->serial_);")),
     ("drop-scene-loan", LIST, "offer(width, scene);", "offer(width, 0); (void)scene;", OWNER,
      "f.canvas()->placement().extent.frame.height == 120"),
+    ("invalid-overrides-refusal", LIST, "if (this->outcome_ == AVAILABLE)", "",
+     "testLazyTextMixedOutcomes", "calls == before + 1 && f.canvas()->placement().extent.frame.height == 24"),
+    ("non-const-source-binding", Path("common/app/nodes/nestable/LazyMatch.hpp"),
+     "const U projected(this->row);", "U projected(this->row);", "testLazyMatchEqualHeightIdentity",
+     "extent == 3 && walk.run(*m.canvas()) == extent && walk.count == 1 && walk.frames[0].height == extent"),
+    ("scene-ignores-unmount", Path("common/app/scene/Scene.hpp"),
+     "this->mountPhase_ == PROJECTION_AVAILABLE && this->platformController_",
+     "(this->mountPhase_ == PROJECTION_AVAILABLE || this->attached_.get()) && this->platformController_",
+     "testLazyTextSceneLifetime", "!answered && out == -77"),
 ]
 
 if __name__ == "__main__":

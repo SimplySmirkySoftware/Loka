@@ -466,8 +466,9 @@ debt. A cold first install publishes its candidate after ATTACH and converges
 on the current selection on the next flush.
 
 The prefix table measures projected Props from the source. Its scan classifies
-each measured row once. A matched full build measures N rows, a predecessor
-UPDATE or INSERT measures one, and REMOVE measures none. After binary range
+each measured row once. A matched full build measures N rows, an eligible immediate
+UPDATE or INSERT from a READY predecessor measures one, and an eligible REMOVE
+measures none. A rebuild reuses any row already sampled. After binary range
 selection the owner classifies W admissible window rows without projecting
 them. With the same completed measurement stamp and range it reuses the last
 desired sequence. A scroll to a new range costs W classifications, an
@@ -548,13 +549,15 @@ contract tests for exact surfaces and evidence.
 `LazyList` shares LazyView's key, reservation, bounded value capture and
 saved-tail delivery. Each owner maintains one prefix table of capacity+1 ints.
 Cold mount, width/source changes and missed publications cost up to N height
-queries. Immediate UPDATE and INSERT sample one source row and repair the
-suffix. REMOVE samples none. Scrolling a completed table needs two binary
+queries. For eligible immediate deltas from a READY predecessor, UPDATE and
+INSERT sample one source row and repair the suffix, and REMOVE samples none.
+A fallback rebuild reuses any sampled row. Scrolling a completed table needs two binary
 searches and no height queries.
 
 Each source or resident height evaluation borrows a fresh stack offer. Within
 one evaluation the app can issue zero or more plain Text queries. Scene forwards
-each query to the mounted controller in constant time. The rail measures one
+each query in constant time from mount, including the first composition. The
+loan closes before the detach or unmount walk and opens again on attach. The rail measures one
 string, synchronously, without pumping or walking rows. A missing Scene or
 unsupported controller declines. LazyMatch classifies a source value before
 projecting it and measures a resident through its installed arm ordinal.
@@ -564,8 +567,8 @@ The prefix owner discards its completed stamp (earlier ends may already have
 changed), records the attempted stamp and admission, and publishes INVALID.
 Equal notifications and clean drains perform no work. The next distinct
 admission, including position-only scrolling, can retry that stamp. Invalid
-dimensions and sum overflow retain their permanent per-stamp failure. Eligible
-UPDATE and INSERT sample once even on fallback to a full build.
+dimensions and sum overflow retain their permanent per-stamp failure. Within
+one row, any rail refusal takes precedence over invalid inputs and later successes.
 
 Each generation allocates K index rows and K+1 aligned integer ends in one
 block (zero bytes for an empty window). Replacement can hold both blocks

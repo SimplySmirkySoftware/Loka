@@ -7,6 +7,8 @@ void testLazyTextOwnerRefusal();
 void testLazyTextDeltaRefusal();
 void testLazyTextMissingPredecessor();
 void testLazyTextResidentRefusal();
+void testLazyTextMixedOutcomes();
+void testLazyTextSceneLifetime();
 void testLazyListOwnerEntryCosts();
 void testLazyListPublicationAndLayoutRequests();
 void testLazyListAllocRetryPerDistinctInput();

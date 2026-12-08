@@ -23,21 +23,23 @@ namespace loka
       bool queryTextHeight(
           const core::String &text, const TextStyle &style, const BlockStyle &block, int leafWidth, int &out) const
       {
-        int measured;
-        if (leafWidth > SHRT_MAX)
-          this->outcome_ = INVALID_INPUT;
-        else if (this->scene_
-                 && this->scene_->queryTextHeight(text, style, block, leafWidth < 0 ? 0 : leafWidth, measured))
+        if (leafWidth <= SHRT_MAX)
         {
+          int measured;
+          if (!this->scene_
+              || !this->scene_->queryTextHeight(text, style, block, leafWidth < 0 ? 0 : leafWidth, measured))
+          {
+            this->outcome_ = REFUSED;
+            return false;
+          }
           if (layout::span_detail::dimension(measured))
           {
             out = measured;
             return true;
           }
-          this->outcome_ = INVALID_INPUT;
         }
-        else if (this->outcome_ == AVAILABLE)
-          this->outcome_ = REFUSED;
+        if (this->outcome_ == AVAILABLE)
+          this->outcome_ = INVALID_INPUT;
         return false;
       }
 
@@ -277,7 +279,8 @@ namespace loka
               this->props_, this->props_.list->at(static_cast<unsigned short>(index)).value, width, scene, height);
         }
 
-        /** One distinct owner admission samples up to N rows on rebuild, one on UPDATE or INSERT, zero on REMOVE. */
+        /** Eligible immediate deltas from a READY predecessor sample one row on UPDATE or INSERT, zero on REMOVE.
+            A rebuild samples up to N rows, reusing any delta sample. */
         void syncSpans(const Input &input, EntryChanges &changes, const scene::Scene *scene)
         {
           Stamp next = input.measurement;

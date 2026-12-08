@@ -100,6 +100,10 @@ namespace
     {
       return text != other.text || height != other.height;
     }
+    int lazyHeight(const LazyItemOffer &)
+    {
+      return 19;
+    }
     int lazyHeight(const LazyItemOffer &offer) const
     {
       if (resident)
@@ -386,6 +390,13 @@ void testLazyMatchInstalledOnlyReturn()
 
 void testLazyMatchEqualHeightIdentity()
 {
+  {
+    Data d(1, 3);
+    Mount m(d.definition());
+    Walk walk;
+    const int extent = m.canvas()->placement().extent.frame.height;
+    LOKA_VERIFY(extent == 3 && walk.run(*m.canvas()) == extent && walk.count == 1 && walk.frames[0].height == extent);
+  }
   Data d(4, 6);
   Mount m(d.definition());
   m.line<0>()->local.set(42);

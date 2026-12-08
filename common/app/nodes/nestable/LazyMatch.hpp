@@ -300,7 +300,8 @@ namespace loka
           const Row &row;
           template <class U> int height(const LazyItemOffer &offer) const
           {
-            return U(this->row).lazyHeight(offer);
+            const U projected(this->row);
+            return projected.lazyHeight(offer);
           }
         };
         static bool sourceHeight(const Props &p, const Row &row, int width, const scene::Scene *scene, int &height)
