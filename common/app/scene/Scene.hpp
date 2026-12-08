@@ -494,12 +494,8 @@ namespace loka
           window_ = window;
         }
         /** Forward one leaf measurement and compare its live inputs with the Window publication. O(1). */
-        bool queryTextHeight(const core::String &text,
-                             const TextStyle &style,
-                             const BlockStyle &block,
-                             int width,
-                             int &out,
-                             bool &stable) const;
+        bool queryTextHeight(
+            const core::String &text, const TextStyle &style, const BlockStyle &block, int width, int &out) const;
 
         void unmount()
         {

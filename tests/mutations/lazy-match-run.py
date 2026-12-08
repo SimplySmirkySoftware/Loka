@@ -56,8 +56,8 @@ MUTATIONS = [
      "if (value < this->kind)\n            return this->previous.classify(value, ordinal);\n"
      "          if (this->kind < value)\n            return this->previous.classify(value, ordinal);",
      "testLazyMatchMappingAndClones", "node && node->propsTypeId() == Bubble<I>::staticTypeId()"),
-    ("measure-installed-via-source", LIST, "Rows::residentHeight(this->at(i), key, i, width, scene, height, reusable)",
-     "Rows::sourceHeight(inputs.liveProps(), inputs.liveProps().list->at(static_cast<unsigned short>(key.window.first+i)).value, width, scene, height, reusable)",
+    ("measure-installed-via-source", LIST, "Rows::residentHeight(this->at(i), key, i, width, scene, height)",
+     "Rows::sourceHeight(inputs.liveProps(), inputs.liveProps().list->at(static_cast<unsigned short>(key.window.first+i)).value, width, scene, height)",
      "testLazyMatchRefusedCandidateMeasuresA", "walk.run(*m.canvas()) == 13 && walk.count == 0",
      ("const Key &key, scene::Scene *scene", "const Key &key, const Inputs &inputs, scene::Scene *scene"),
      ("this->root_->stateOwner_.scene(),", "*this->root_->props.inputs, this->root_->stateOwner_.scene(),")),

@@ -181,7 +181,9 @@ namespace loka
             : textStoreAdmission_(0)
         {
         }
-        /** Read the effective environment once per eligible Window at completion. O(1), no rows. */
+        /** One publication check per eligible Window per outer completion, and one stability check per
+            successful Window-backed text leaf query, including borrowed layout. O(1) each, no row walk.
+            False reports an unreported environment. */
         virtual bool readTextEnvironment(TextEnvironmentStamp &) const
         {
           return false;

@@ -186,14 +186,21 @@ loka::core::State<unsigned long> *loka::app::scene::Scene::textEnvironmentRevisi
 }
 
 bool loka::app::scene::Scene::queryTextHeight(
-    const core::String &text, const TextStyle &style, const BlockStyle &block, int width, int &out, bool &stable) const
+    const core::String &text, const TextStyle &style, const BlockStyle &block, int width, int &out) const
 {
+  int measured;
   if (!(this->mountPhase_ == PROJECTION_AVAILABLE && this->platformController_)
-      || !this->platformController_->queryTextHeight(text, style, block, width, out))
+      || !this->platformController_->queryTextHeight(text, style, block, width, measured))
     return false;
-  TextEnvironmentStamp effective;
-  stable = !this->window_ || !this->platformController_->readTextEnvironment(effective)
-           || effective == this->window_->publishedTextEnvironment_;
+  if (this->window_)
+  {
+    TextEnvironmentStamp effective;
+    if (!this->platformController_->readTextEnvironment(effective))
+      effective = TextEnvironmentStamp();
+    if (!(effective == this->window_->publishedTextEnvironment_))
+      return false;
+  }
+  out = measured;
   return true;
 }
 

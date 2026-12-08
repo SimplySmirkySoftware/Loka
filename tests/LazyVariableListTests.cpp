@@ -46,7 +46,8 @@ namespace
     MEASURE_TEXT = -4,
     BAD_WIDTH = -5,
     GROWING = -6,
-    SHRINKING = -7
+    SHRINKING = -7,
+    PADDED = -8
   };
   enum QuerySequence
   {
@@ -104,11 +105,14 @@ namespace
         ++residentCalls;
       else
         ++calls;
-      if (height == GROWING || height == SHRINKING)
+      if (height == GROWING || height == SHRINKING || height == PADDED)
       {
-        int answer = 0;
-        LOKA_VERIFY(offer.queryTextHeight(String("row"), TextStyle(), BlockStyle(), height == GROWING ? 1 : 2, answer));
-        return answer;
+        int answer = -77;
+        const int width = height == SHRINKING ? 2 : 1;
+        if (offer.queryTextHeight(String("row"), TextStyle(), BlockStyle(), width, answer))
+          return answer + (height == PADDED ? 1 : 0);
+        LOKA_VERIFY(answer == -77);
+        return 1;
       }
       if (height == MEASURE_TEXT || height == BAD_WIDTH)
       {
@@ -1933,9 +1937,7 @@ namespace
   {
     onDetach = 0;
     int height = -77;
-    bool reusable = true;
-    LOKA_VERIFY(
-        !lazy_view_detail::ItemHeight<HookMeasurement>::read(HookMeasurement(), 10, &during->scene, height, reusable));
+    LOKA_VERIFY(!lazy_view_detail::ItemHeight<HookMeasurement>::read(HookMeasurement(), 10, &during->scene, height));
   }
   struct PaddedLabel
   {
@@ -2028,9 +2030,7 @@ void testLazyTextNullParity()
     const PaddedLabel row = {
         e.label, e.points ? TextStyle(TextSizeValue::points(e.points)) : TextStyle(), BlockStyle().wrap(e.wrap)};
     int answer;
-    bool reusable = true;
-    LOKA_VERIFY(lazy_view_detail::ItemHeight<PaddedLabel>::read(row, e.width, &fixture.scene, answer, reusable)
-                && reusable);
+    LOKA_VERIFY(lazy_view_detail::ItemHeight<PaddedLabel>::read(row, e.width, &fixture.scene, answer));
     BoxNode box(Box().padding(8).props);
     TextProps text(e.label);
     text.textStyle_ = row.style;
@@ -2064,7 +2064,7 @@ namespace
     }
     virtual bool queryTextHeight(const String &, const TextStyle &, const BlockStyle &, int width, int &out) const
     {
-      out = this->scale < 2 ? 3 : (width == 1 ? 4 : 2);
+      out = this->scale == 4 ? SHRT_MAX : (this->scale < 2 ? 3 : (width == 1 ? 4 : 2));
       return true;
     }
     unsigned long scale;
@@ -2150,6 +2150,36 @@ namespace
       return state.y + state.height;
     }
     Frame frames[2];
+  };
+  CanvasNode &environmentCanvas(Window &window)
+  {
+    Node *owner = SceneTestAccess::rootBoundary(*window.scene())->childrenHead();
+    Node *generation = owner->asBoundary()->childrenHead();
+    Node *fragment = generation ? generation->asNestable()->childrenHead() : 0;
+    Node *installed = fragment ? fragment->asNestable()->childrenHead() : 0;
+    LOKA_VERIFY(installed && installed->asCanvasNode());
+    return *installed->asCanvasNode();
+  }
+
+  /** Inspects the first admission in the two-admission driver, immediately before publication. */
+  class FirstEnvironmentCompletion : public WindowAdmissionTestApp
+  {
+  public:
+    explicit FirstEnvironmentCompletion(Window &window)
+        : WindowAdmissionTestApp(window),
+          window_(window)
+    {
+    }
+    void reconcileAtCompletion(App::CompletionEntry entry)
+    {
+      LOKA_VERIFY(this->window_.textEnvironmentRevision().get() == 0);
+      CanvasNode &canvas = environmentCanvas(this->window_);
+      LOKA_VERIFY(canvas.placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT && canvas.childrenCount() == 0);
+      WindowAdmissionTestApp::reconcileAtCompletion(entry);
+    }
+
+  private:
+    Window &window_;
   };
 } // namespace
 
@@ -2267,42 +2297,133 @@ void testLazyTextEnvironmentLayout()
   LOKA_VERIFY(calls == 4 && rail.reads == 8);
 }
 
+void testLazyTextEnvironmentFirstAdmission()
+{
+  EnvironmentModel rows;
+  EnvironmentProjection rail;
+  rail.scale = 2;
+  NullWindow window(&rows.context, rows.props(), &rail);
+  FirstEnvironmentCompletion app(window);
+  RunWindowAdmissionOperation(app);
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 1);
+  CanvasNode &canvas = environmentCanvas(window);
+  EnvironmentVisits visits(canvas);
+  LOKA_VERIFY(visits.run(canvas) == 12 && visits.visited == 2 && visits.frames[1] == Frame(0, 4, 10, 2));
+}
+
 void testLazyTextEnvironmentRoundTrip()
 {
   EnvironmentModel rows;
   EnvironmentProjection rail;
+  rail.scale = 1;
   NullWindow window(&rows.context, rows.props(), &rail);
   WindowAdmissionTestApp app(window);
-  app.flush();
-  rail.scale = 1;
-  app.reconcileAtCompletion();
-  ObservedOwner &owner = *static_cast<ObservedOwner *>(SceneTestAccess::rootBoundary(*window.scene())->childrenHead());
-  typedef LazyGenerationNode<RowProps, lazy_view_detail::ListFamily<RowProps> > Generation;
-  Generation &generation = *static_cast<Generation *>(owner.childrenHead());
-  CanvasNode &canvas = *generation.childrenHead()->asNestable()->childrenHead()->asCanvasNode();
+  app.operationLoop();
+  CanvasNode &canvas = environmentCanvas(window);
   EnvironmentVisits visits(canvas);
   LOKA_VERIFY(visits.run(canvas) == 12 && visits.frames[1].y == 3);
-  const layout::LazyWindow second = {1, 1};
-  const LazyViewKey key(second, rows.list.revision().get().structure);
-  int base = -1;
-  const Frame wider(0, 0, 11, 6);
+  calls = 0;
   {
     BorrowScope borrow(rail);
     rail.scale = 2;
-    rows.viewport.set(wider);
-    LOKA_VERIFY(generation.props.inputs->currentBase(key, base) && base == 4);
-    LOKA_VERIFY(visits.run(canvas) == 12 && visits.frames[1].y == 4);
+    rows.viewport.set(Frame(0, 4, 11, 1));
+    LOKA_VERIFY(canvas.placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
     rail.scale = 1;
   }
   app.reconcileAtCompletion();
-  LOKA_VERIFY(window.textEnvironmentRevision().get() == 1);
+  app.flush();
+  CanvasNode &empty = environmentCanvas(window);
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 1 && calls == 1);
+  LOKA_VERIFY(empty.childrenCount() == 0 && empty.placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+  rows.viewport.set(Frame(0, 5, 11, 1));
+  app.flush();
+  CanvasNode &recovered = environmentCanvas(window);
+  EnvironmentVisits second(recovered);
+  LOKA_VERIFY(calls == 5 && recovered.placement().firstIndex == 1 && recovered.childrenCount() == 1);
+  LOKA_VERIFY(second.run(recovered) == 12 && second.visited == 1 && second.frames[0] == Frame(0, 3, 11, 3));
+}
+
+void testLazyTextEnvironmentPaddedRefusal()
+{
+  for (unsigned edit = 0; edit < 3; ++edit)
+  {
+    EnvironmentModel rows;
+    if (edit == 0)
+      LOKA_VERIFY(rows.list.update(rows.list.at(0).id, RowProps(PADDED)) == EDIT_OK);
+    if (edit == 2)
+      LOKA_VERIFY(rows.list.remove(rows.list.at(3).id) == EDIT_OK);
+    EnvironmentProjection rail;
+    rail.scale = 1;
+    NullWindow window(&rows.context, rows.props(), &rail);
+    WindowAdmissionTestApp app(window);
+    app.operationLoop();
+    calls = 0;
+    const int width = edit == 0 ? 11 : 10;
+    {
+      BorrowScope borrow(rail);
+      // This successful native leaf would make the padded row exceed SHRT_MAX.
+      rail.scale = 4;
+      if (edit == 0)
+        rows.viewport.set(Frame(0, 0, width, 6));
+      else if (edit == 1)
+        LOKA_VERIFY(rows.list.update(rows.list.at(0).id, RowProps(PADDED)) == EDIT_OK);
+      else
+        LOKA_VERIFY(rows.list.insert(0, RowProps(PADDED)) == EDIT_OK);
+      LOKA_VERIFY(environmentCanvas(window).placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+      rail.scale = 1;
+    }
+    app.reconcileAtCompletion();
+    app.flush();
+    LOKA_VERIFY(calls == 1 && environmentCanvas(window).childrenCount() == 0);
+    rows.viewport.set(Frame(0, 1, width, 6));
+    app.flush();
+    CanvasNode &recovered = environmentCanvas(window);
+    EnvironmentVisits visits(recovered);
+    LOKA_VERIFY(calls == 5 && recovered.childrenCount() == 2 && visits.run(recovered) == 13 && visits.frames[1].y == 4);
+  }
+}
+
+void testLazyTextEnvironmentMissingReport()
+{
+  EnvironmentModel rows;
+  EnvironmentProjection rail;
+  rail.scale = 2;
+  NullWindow window(&rows.context, rows.props(), &rail);
+  WindowAdmissionTestApp app(window);
+  app.operationLoop();
+  CanvasNode &canvas = environmentCanvas(window);
+  EnvironmentVisits visits(canvas);
+  LOKA_VERIFY(visits.run(canvas) == 12 && visits.frames[1].y == 4);
   residentCalls = 0;
-  LOKA_VERIFY(visits.run(canvas) == 12 && visits.frames[1].y == 3 && residentCalls == 2);
-  calls = 0;
-  rows.viewport.set(wider, true);
-  LOKA_VERIFY(calls == 4 && generation.props.inputs->currentBase(key, base) && base == 3);
-  rows.viewport.set(wider, true);
-  LOKA_VERIFY(calls == 4 && visits.run(canvas) == 12 && residentCalls == 2);
+  {
+    BorrowScope borrow(rail);
+    // The owner has the new width. The first resident measurement at that width loses its report.
+    rows.viewport.set(Frame(0, 0, 11, 6));
+    rail.scale = 0;
+    LOKA_VERIFY(visits.run(canvas) == 12 && visits.visited == 0 && residentCalls == 1);
+    rail.scale = 2;
+  }
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 1);
+  LOKA_VERIFY(visits.run(canvas) == 12 && residentCalls == 3 && visits.frames[1] == Frame(0, 4, 11, 2));
+  LOKA_VERIFY(visits.run(canvas) == 12 && residentCalls == 3);
+
+  {
+    BorrowScope borrow(rail);
+    rail.scale = 0;
+    rows.viewport.set(Frame(0, 0, 12, 6));
+    LOKA_VERIFY(canvas.placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+    LOKA_VERIFY(visits.run(canvas) == 0 && visits.visited == 0);
+    rail.scale = 2;
+  }
+  app.reconcileAtCompletion();
+  app.flush();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 1 && environmentCanvas(window).childrenCount() == 0);
+  rows.viewport.set(Frame(0, 1, 12, 5));
+  app.flush();
+  CanvasNode &recovered = environmentCanvas(window);
+  EnvironmentVisits finalVisits(recovered);
+  LOKA_VERIFY(finalVisits.run(recovered) == 12 && finalVisits.frames[1] == Frame(0, 4, 12, 2));
 }
 
 void testLazyTextEnvironmentGenerationSeed()

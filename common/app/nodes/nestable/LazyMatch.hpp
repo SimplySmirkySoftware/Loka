@@ -304,8 +304,7 @@ namespace loka
             return projected.lazyHeight(offer);
           }
         };
-        static bool
-        sourceHeight(const Props &p, const Row &row, int width, const scene::Scene *scene, int &height, bool &reusable)
+        static bool sourceHeight(const Props &p, const Row &row, int width, const scene::Scene *scene, int &height)
         {
           unsigned ordinal;
           if (!classify(p.arms, row, ordinal))
@@ -314,7 +313,7 @@ namespace loka
             return true;
           }
           const ArmMeasurement<SourceHeight> measure = {{row}, ordinal};
-          return ItemHeight<ArmMeasurement<SourceHeight> >::read(measure, width, scene, height, reusable);
+          return ItemHeight<ArmMeasurement<SourceHeight> >::read(measure, width, scene, height);
         }
         template <class Canvas> struct Append
         {
@@ -363,16 +362,11 @@ namespace loka
             return resident->props.lazyHeight(offer);
           }
         };
-        static bool residentHeight(const scene::Node *node,
-                                   const Key &key,
-                                   unsigned local,
-                                   int width,
-                                   const scene::Scene *scene,
-                                   int &height,
-                                   bool &reusable)
+        static bool residentHeight(
+            const scene::Node *node, const Key &key, unsigned local, int width, const scene::Scene *scene, int &height)
         {
           const ArmMeasurement<ResidentHeight> measure = {{node}, key.ordinal(local)};
-          return ItemHeight<ArmMeasurement<ResidentHeight> >::read(measure, width, scene, height, reusable);
+          return ItemHeight<ArmMeasurement<ResidentHeight> >::read(measure, width, scene, height);
         }
       };
       template <class Row, class Arms>

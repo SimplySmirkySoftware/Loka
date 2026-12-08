@@ -45,6 +45,6 @@ void WebApp::tail(loka::core::Operation &turn, CompletionEntry entry)
   turn.close();
   this->reclaimWindows();
 #ifdef TEST_BUILD
-  loka::web::testing::tailCompleted();
+  loka::web::testing::tailCompleted(entry == COMPLETION_INHERITED_CLOCK);
 #endif
 }

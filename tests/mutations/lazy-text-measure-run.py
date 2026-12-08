@@ -12,14 +12,14 @@ WINDOW = Path("common/app/core/Window.cpp")
 SPANS = Path("common/app/layout/LazySpans.hpp")
 OWNER = "testLazyTextOwnerRefusal"
 REFUSAL = "calls == 3 && f.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT"
-SAMPLE = """if (!this->height(sampled, next.width, scene, sampledHeight, reusable))
+SAMPLE = """if (!this->height(sampled, next.width, scene, sampledHeight))
                 result = this->spans_.measurementRefused(next, this->serial_);
               else if"""
 UPDATE = "result = this->spans_.update(previous, next, sampled, sampledHeight, this->serial_);"
 
 MUTATIONS = [
-    ("skip-live-stability", WINDOW, "|| effective == this->window_->publishedTextEnvironment_", "|| true",
-     "testLazyTextEnvironmentRoundTrip", "visits.run(canvas) == 12 && visits.frames[1].y == 3 && residentCalls == 2"),
+    ("skip-environment-comparison", WINDOW, "if (!(effective == this->window_->publishedTextEnvironment_))\n      return false;",
+     "", "testLazyTextEnvironmentRoundTrip", "canvas.placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT"),
     ("drop-generation-seed-scene", VIEW, "this->content_, this->componentContext()->scene())", "this->content_, 0)",
      "testLazyTextEnvironmentGenerationSeed", "canvas.placement().firstIndex == 1 && canvas.childrenCount() == 1"),
     ("drop-owner-environment", LIST, "p.list->size(), environment(scene)", "p.list->size(), (void(scene), 0UL)",
@@ -54,12 +54,12 @@ MUTATIONS = [
     ("cache-refused-slice", LIST, "reusable = false;\n                  break;", "break;", "testLazyTextResidentRefusal",
      "visits.run(*f.canvas()) == 120 && visits.visited == 1"),
     ("late-delta-check", LIST, SAMPLE,
-     "const bool measured = this->height(sampled, next.width, scene, sampledHeight, reusable);\n              if",
+     "const bool measured = this->height(sampled, next.width, scene, sampledHeight);\n              if",
      "testLazyTextDeltaRefusal", "owner.layoutOnlyRequests == wake + 1",
      (UPDATE, UPDATE + "\n              if (!measured) result = this->spans_.measurementRefused(next, this->serial_);")),
     ("drop-scene-loan", LIST, "offer(width, scene);", "offer(width, 0); (void)scene;", OWNER,
      "f.canvas()->placement().extent.frame.height == 120"),
-    ("invalid-overrides-refusal", LIST, "if (this->outcome_ != REFUSED)", "",
+    ("invalid-overrides-refusal", LIST, "if (this->outcome_ == AVAILABLE)", "",
      "testLazyTextMixedOutcomes", "calls == before + 1 && f.canvas()->placement().extent.frame.height == 24"),
     ("non-const-source-binding", Path("common/app/nodes/nestable/LazyMatch.hpp"),
      "const U projected(this->row);", "U projected(this->row);", "testLazyMatchEqualHeightIdentity",

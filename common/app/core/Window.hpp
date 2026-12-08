@@ -568,12 +568,8 @@ private:
       notifies each subscribed variable owner once (up to N source rows per rebuild), followed by up to
       K installed rows at its next independent dirty Canvas preparation, even for non-text rows. */
   void reconcileTextEnvironment();
-  friend bool loka::app::scene::Scene::queryTextHeight(const loka::core::String &,
-                                                       const loka::app::TextStyle &,
-                                                       const loka::app::BlockStyle &,
-                                                       int,
-                                                       int &,
-                                                       bool &) const;
+  friend bool loka::app::scene::Scene::queryTextHeight(
+      const loka::core::String &, const loka::app::TextStyle &, const loka::app::BlockStyle &, int, int &) const;
   /** App admission probes the mounted controller in O(1), walking no rows. */
   bool hasRetiredTextStores() const;
   loka::app::scene::Scene *completionScene();
