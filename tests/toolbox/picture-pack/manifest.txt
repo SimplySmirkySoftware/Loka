@@ -1,0 +1,8 @@
+# Original monochrome 16 x 8 bitmaps. Each word is one scanline, MSB at left.
+# A: F800 on the top three rows, then 0000 on the bottom five.
+bag First
+asset 1 image Pictures/probe-a.png a.pict
+# B: 003F on the top four rows, then FC00 on the bottom four.
+bag Second
+asset 2 image probe-b.png b.pict
+# The loose probe-b.png is a valid all-white PICT. It is never packed.
