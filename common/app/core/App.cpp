@@ -740,6 +740,8 @@ bool App::reconcileWindow(Window &window)
   window.reconcileFocus();
   if (!this->isWindowClosePending(&window))
     window.reconcileTextDocuments();
+  if (!this->isWindowClosePending(&window))
+    window.reconcileTextEnvironment();
   return true;
 }
 

@@ -10,6 +10,9 @@
 #include "support/TextEditorStateOwner.hpp"
 #include "app/nodes/controls/TextEditor.hpp"
 #include "Win32NodeHandlerEnsureTests.hpp"
+#include "Win32Window.hpp"
+#include "platform/null/NullPlatformContext.hpp"
+#include "support/WindowAdmissionTestApp.hpp"
 #include "app/nodes/controls/Ribbon.hpp"
 #include "testing/scene/SceneTestFlow.hpp"
 #include "platform/Win32String.hpp"
@@ -3631,6 +3634,42 @@ namespace
     return TRUE;
   }
 } // namespace
+
+void testWin32TextEnvironmentCompletion()
+{
+  using namespace loka::app;
+  using namespace loka::app::scene;
+  NullPlatformContext context;
+  WindowProps props;
+  props.frame(40, 40, 320, 240).visible(true).scene(new Scene(Text("environment").clone()));
+  Win32Window window(&context, props);
+  WindowAdmissionTestApp app(window);
+  app.flush();
+  LOKA_VERIFY(window.hwnd() && window.scene());
+  Win32ScenePlatformController *rail = static_cast<Win32ScenePlatformController *>(
+      loka::dsl::testing::SceneTestAccess::platformController(*window.scene()));
+  LOKA_VERIFY(rail && rail->displayFont());
+  app.reconcileAtCompletion();
+  const unsigned long initial = window.textEnvironmentRevision().get();
+  const UINT dpi = rail->displayScale().dpi() == 144 ? 96 : 144;
+  const HFONT first = rail->displayFont();
+  rail->updateDisplayScale(loka::win32::Win32DisplayScale(dpi));
+  const HFONT installed = rail->displayFont();
+  LOKA_VERIFY(installed && installed != first && window.textEnvironmentRevision().get() == initial);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 1);
+  loka::win32::testing::failDisplayFontCreation(1);
+  rail->updateDisplayScale(loka::win32::Win32DisplayScale(192));
+  LOKA_VERIFY(rail->displayScale().dpi() == 192 && rail->displayFont() == installed);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 2);
+  loka::dsl::testing::Win32ScenePlatformTestAccess::performLayout(*rail, 320, 240);
+  LOKA_VERIFY(rail->displayFont() && rail->displayFont() != installed);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 3);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 3);
+}
 
 void testWin32TextFamilyDpiReplacement()
 {

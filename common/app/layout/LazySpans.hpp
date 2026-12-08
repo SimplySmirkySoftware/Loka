@@ -36,9 +36,14 @@ namespace loka
           unsigned long structure, content;
           int width;
           unsigned length;
+          unsigned long environment;
+          bool sameConstraints(const Stamp &s) const
+          {
+            return this->width == s.width && this->environment == s.environment;
+          }
           bool operator==(const Stamp &s) const
           {
-            return list == s.list && structure == s.structure && content == s.content && width == s.width
+            return list == s.list && structure == s.structure && content == s.content && sameConstraints(s)
                    && length == s.length;
           }
         };

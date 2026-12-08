@@ -5,6 +5,10 @@ from pathlib import Path
 from window_mutations import main
 
 LIST = Path("common/app/nodes/nestable/LazyList.hpp")
+VIEW = Path("common/app/nodes/nestable/LazyView.hpp")
+SCENE = Path("common/app/scene/Scene.hpp")
+APP = Path("common/app/core/App.cpp")
+WINDOW = Path("common/app/core/Window.cpp")
 SPANS = Path("common/app/layout/LazySpans.hpp")
 OWNER = "testLazyTextOwnerRefusal"
 REFUSAL = "calls == 3 && f.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT"
@@ -14,6 +18,27 @@ SAMPLE = """if (!this->height(sampled, next.width, scene, sampledHeight))
 UPDATE = "result = this->spans_.update(previous, next, sampled, sampledHeight, this->serial_);"
 
 MUTATIONS = [
+    ("drop-owner-environment", LIST, "p.list->size(), environment(scene)", "p.list->size(), (void(scene), 0UL)",
+     "testLazyTextEnvironmentLayout", "calls == 4 && canvas.placement().extent.frame.height == 12"),
+    ("drop-resident-environment", LIST, " && this->revision_ == other.revision_", "",
+     "testLazyTextEnvironmentLayout", "visits.run(canvas) == 12 && residentCalls == 2"),
+    ("publish-equal-environment", WINDOW, "|| effective == this->publishedTextEnvironment_", "",
+     "testWindowTextEnvironmentCompletion", "first.reads == 3 && second.reads == 4 && observer.writes == 1"),
+    ("skip-environment-layout", LIST, "!this->last_.measurement.sameConstraints(sample.measurement)",
+     "this->last_.measurement.width != view.width", "testLazyTextEnvironmentLayout",
+     "owner.layoutOnlyRequests == wake + 1 && owner.childrenHead() == generation"),
+    ("read-environment-in-layout", APP,
+     "  if (!this->isWindowClosePending(&window))\n    window.reconcileTextEnvironment();", "",
+     "testLazyTextEnvironmentLayout", "rail.reads == 0",
+     (LIST, "const Preparation offered(width, Inputs::environment(scene));",
+      "if (scene) scene->sampleEnvironmentInLayout();\n            const Preparation offered(width, Inputs::environment(scene));"),
+     (SCENE, "core::State<unsigned long> *textEnvironmentRevision() const;",
+      "core::State<unsigned long> *textEnvironmentRevision() const;\n"
+      "        void sampleEnvironmentInLayout() const { TextEnvironmentStamp stamp; "
+      "if (this->platformController_) this->platformController_->readTextEnvironment(stamp); }")),
+    ("skip-environment-watch", VIEW, "if (revision)\n            token.watch(*revision,",
+     "if (revision && false)\n            token.watch(*revision,",
+     "testLazyTextEnvironmentBindingLifetime", "rows.viewport.reads == 1"),
     ("drop-latch", LIST, "this->outcome_ = REFUSED;", "this->outcome_ = AVAILABLE;", OWNER, REFUSAL),
     ("use-fallback", LIST, "if (this->outcome_ == REFUSED)", "if (false)", OWNER, REFUSAL),
     ("keep-damaged-baseline", SPANS,
@@ -35,7 +60,7 @@ MUTATIONS = [
     ("non-const-source-binding", Path("common/app/nodes/nestable/LazyMatch.hpp"),
      "const U projected(this->row);", "U projected(this->row);", "testLazyMatchEqualHeightIdentity",
      "extent == 3 && walk.run(*m.canvas()) == extent && walk.count == 1 && walk.frames[0].height == extent"),
-    ("scene-ignores-unmount", Path("common/app/scene/Scene.hpp"),
+    ("scene-ignores-unmount", SCENE,
      "this->mountPhase_ == PROJECTION_AVAILABLE && this->platformController_",
      "(this->mountPhase_ == PROJECTION_AVAILABLE || this->attached_.get()) && this->platformController_",
      "testLazyTextSceneLifetime", "!answered && out == -77"),

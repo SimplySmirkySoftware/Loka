@@ -226,6 +226,12 @@ public:
   /** Relayout entry for WM_SIZE and other device-pixel client readings. */
   void relayoutNativeClientPixels(int clientWidth, int clientHeight);
   void relayout(int clientWidth, int clientHeight);
+  virtual bool readTextEnvironment(loka::app::scene::TextEnvironmentStamp &out) const
+  {
+    // Rail metrics are fixed for this controller. Font installation may lag DPI.
+    out = loka::app::scene::TextEnvironmentStamp(this->displayScale_.dpi(), this->displayFont_.get());
+    return true;
+  }
   /** Replaces the projection fact and makes the native subtree's DPI-derived
       font retryably converge without exposing an unowned font handle. */
   void updateDisplayScale(const loka::win32::Win32DisplayScale &displayScale);

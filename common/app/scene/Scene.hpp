@@ -390,6 +390,8 @@ namespace loka
         {
           return rootDefinition_.get();
         }
+        /** Borrow the physical Window's revision for one binding or measurement admission. O(1). */
+        core::State<unsigned long> *textEnvironmentRevision() const;
         Window *getWindow() const
         {
           return window_;

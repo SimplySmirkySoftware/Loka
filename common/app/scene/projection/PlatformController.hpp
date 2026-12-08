@@ -18,6 +18,34 @@ namespace loka
     namespace scene
     {
 
+      /** Effective rail inputs at a Window completion. The default is an unreported environment.
+          Scale identifies the rail's active projection and font is an opaque identity, never dereferenced. */
+      class TextEnvironmentStamp
+      {
+      public:
+        TextEnvironmentStamp()
+            : scale_(0),
+              font_(0),
+              reported_(false)
+        {
+        }
+        TextEnvironmentStamp(unsigned long scale, const void *font)
+            : scale_(scale),
+              font_(font),
+              reported_(true)
+        {
+        }
+        bool operator==(const TextEnvironmentStamp &other) const
+        {
+          return this->scale_ == other.scale_ && this->font_ == other.font_ && this->reported_ == other.reported_;
+        }
+
+      private:
+        unsigned long scale_;
+        const void *font_;
+        bool reported_;
+      };
+
       /** Chunk results distinguish completion, a short output buffer, and refusal. */
       enum TextChunkResult
       {
@@ -153,6 +181,12 @@ namespace loka
             : textStoreAdmission_(0)
         {
         }
+        /** Read the effective environment once per eligible Window at completion. O(1), no rows. */
+        virtual bool readTextEnvironment(TextEnvironmentStamp &) const
+        {
+          return false;
+        }
+
         /** Measure one plain Text leaf synchronously per offer query. No row walk or callbacks.
             Width is in [0, SHRT_MAX]. Leave out untouched on refusal. */
         virtual bool queryTextHeight(const core::String &, const TextStyle &, const BlockStyle &, int, int &) const
