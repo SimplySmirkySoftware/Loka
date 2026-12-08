@@ -420,10 +420,17 @@ public:
 #include "context/ToolboxPopupMenuContext.hpp"
 #endif
 #include "ToolboxCharWidthCache.hpp"
+#ifdef LOKA_HOST_DOCUMENT_PLACE
+#include "context/ToolboxDocumentViewContext.hpp"
+#endif
 class ToolboxScenePlatformController : public loka::app::scene::IPlatformController,
                                        public loka::app::layout::INaturalSizeSource
 {
 public:
+#ifdef LOKA_HOST_DOCUMENT_PLACE
+  ToolboxDocumentViewContext *createDocumentView(loka::app::TextDocumentEditorNode &,
+                                                 const loka::app::scene::LayoutState &);
+#endif
   bool applyScrollViewRequest(loka::app::ScrollViewNode &node,
                               const ToolboxScrollViewLayoutResult &result,
                               const loka::core::Frame &target);
@@ -722,6 +729,7 @@ public:
   void retireEditTextBinding(EditTextControlBinding &, loka::app::scene::NativeLifetimeHint);
   void retireEditTextControlAt(std::size_t, loka::app::scene::NativeLifetimeHint);
   void retireEditTextControl(loka::app::scene::NodeContext *, loka::app::scene::NativeLifetimeHint);
+  void setTextEditActive(const EditTextControlBinding &row, bool active);
   void syncEditTextFromState(EditTextControlBinding &);
 #ifdef LOKA_HOST_CONTROL_ORDER
   void refreshContextProps(loka::app::scene::Node *, short = 0);
@@ -1108,6 +1116,9 @@ public:
   {                                                                                                                    \
     return true;                                                                                                       \
   }
+#ifndef LOKA_HOST_DOCUMENT_PLACE
+LOKA_HOST_OTHER_HANDLER(DocumentView)
+#endif
 #ifndef LOKA_HOST_CONTROL_WIDTH
 LOKA_HOST_OTHER_HANDLER(Button)
 #endif

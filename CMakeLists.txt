@@ -285,6 +285,8 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       file(MAKE_DIRECTORY ${docgen_output})
 
       add_executable(LokaDocGen tools/docgen/main.cpp)
+      add_subdirectory(tools/pictgen)
+      add_subdirectory(tests/pictgen)
       add_executable(DocGenLimitedWrite ${docgen_tests}/LimitedWrite.cpp)
       add_executable(DocGenFieldGuideRender ${docgen_tests}/Render.cpp)
       target_include_directories(DocGenFieldGuideRender PRIVATE ${docgen_guide})
@@ -568,6 +570,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     ${PROJECT_SOURCE_DIR}/tests/AllocPinTests.cpp
     ${PROJECT_SOURCE_DIR}/tests/LazyViewTests.cpp
     ${PROJECT_SOURCE_DIR}/tests/LazyVariableListTests.cpp
+    ${PROJECT_SOURCE_DIR}/tests/LazyMatchTests.cpp
     ${PROJECT_SOURCE_DIR}/tests/SmallObjectPoolTests.cpp
     ${PROJECT_SOURCE_DIR}/tests/StateTrackerAllocationTests.cpp
     ${PROJECT_SOURCE_DIR}/example/HelloWorld/src/MainNode.cpp
@@ -1112,7 +1115,9 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   endforeach()
 
   add_executable(LokaToolboxFocusTests tests/toolbox/host/ToolboxFocusHostTests.cpp ${_editor_host_sources})
+  target_compile_definitions(LokaToolboxFocusTests PRIVATE LOKA_HOST_DOCUMENT_PLACE)
   target_sources(LokaToolboxFocusTests PRIVATE
+    apple/toolbox/src/context/ToolboxDocumentViewContext.cpp
     ${_toolbox_null_host_sources})
   target_include_directories(LokaToolboxFocusTests PRIVATE tests/toolbox/host tests apple/toolbox/src)
   target_compile_options(LokaToolboxFocusTests PRIVATE -include ${PROJECT_SOURCE_DIR}/tests/toolbox/host/ToolboxHost.hpp)

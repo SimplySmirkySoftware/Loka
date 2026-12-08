@@ -8,6 +8,7 @@
 #include "text/Win32TextParking.hpp"
 #include "app/layout/TextShaping.hpp"
 #include "app/layout/NaturalSizeSource.hpp"
+#include "Win32NaturalAnswer.hpp"
 #include <vector>
 #include "app/layout/RowLayout.hpp"
 #include "app/RectSurface.hpp"
@@ -116,6 +117,7 @@ public:
   virtual bool applyTextRequest(loka::app::scene::TextStoreRow &, unsigned long);
   virtual loka::app::scene::TextChunkResult readTextChunk(
       loka::app::scene::TextStoreRow &, unsigned long &, unsigned long, char *, unsigned long, unsigned long &);
+  /** Direct probes measure one child per call and leave the layout clock alone. */
   virtual bool queryNaturalHeight(loka::app::scene::Node *child, short &height) const;
   virtual bool queryNaturalWidth(loka::app::scene::Node *child, short &width) const;
   /** Retire door for a RectSurface context: takes back that surface's pending
@@ -235,7 +237,13 @@ public:
   {
     return this->displayFont_.find(style);
   }
-  /** Schedule through the existing WM_SIZE layout path, never reenter layout. */
+  /** Once per refused leaf visit, restore its inputs and arm the root timer. O(1), no rows walked. */
+  void refuseMeasurement(loka::app::scene::Node *node, const loka::app::scene::LayoutState &state);
+  /** Check each root WM_TIMER in O(1). Once per accepted timer the window synchronously
+      enqueues the root projection via SceneProjectionTransaction::enqueue, which searches
+      the Scene's pending targets. The later layout visits the root subtree. */
+  bool consumeMeasurementRetry(HWND hwnd, UINT_PTR id);
+  /** Queue root layout and wake the message loop. */
   void requestRelayout();
   loka::app::TextShaping textShaping() const { return this->textShaping_; }
   /** One construction-time height for Row alignment and Button layout;
@@ -274,11 +282,39 @@ public:
   void queueNativeRetirement(HWND hwnd);
 
 private:
+  /** Owns the first outstanding measurement retry for this root. */
+  class MeasurementRetry
+  {
+  public:
+    MeasurementRetry()
+        : armed_(NULL)
+    {
+    }
+    ~MeasurementRetry()
+    {
+      this->cancel();
+    }
+    void arm(HWND hwnd);
+    bool consume(HWND hwnd, UINT_PTR id);
+    void cancel();
+
+  private:
+    HWND armed_;
+    MeasurementRetry(const MeasurementRetry &);
+    MeasurementRetry &operator=(const MeasurementRetry &);
+  };
+  MeasurementRetry measurementRetry_;
   Win32TextParking textParking_;
   // A rail declares one binding after its ledger.
   TextStoreAdmissionBinding textStoreBinding_;
-  /** Display-font text extent plus title insets, returned in logical layout units. */
-  bool measurePushButtonNaturalWidth(const loka::core::String &label, short &width) const;
+  /** One Button width probe measures one label plus title insets, with no row walk. */
+  Win32NaturalAnswer measurePushButtonNaturalWidth(const loka::core::String &label, short &width) const;
+
+  Win32NaturalAnswer measureNaturalWidth(loka::app::scene::Node *child, short &width) const;
+  Win32NaturalAnswer measureNaturalHeight(loka::app::scene::Node *child, short &height) const;
+
+  /** Traversal completes each leaf query here. O(1) timer admission, no row walk. */
+  bool answerLayoutNatural(Win32NaturalAnswer answer);
 
   friend class ::loka::dsl::testing::Win32ScenePlatformTestAccess;
   friend class ::loka::app::scene::Win32PlatformLayoutTraversal;

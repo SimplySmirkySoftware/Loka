@@ -48,6 +48,23 @@ namespace loka
         BranchSeatDeclaration &operator=(const BranchSeatDeclaration &);
       };
 
+      /** Owns a materializing declaration until it is staged or published.
+          Discarding it withdraws the requests installed by its own plans.
+          Deeper unpublished declarations have the same owner in the staging chain. */
+      class PendingBranchDeclaration : public loka::core::OwnedDef<BranchSeatDeclaration>
+      {
+      public:
+        explicit PendingBranchDeclaration(BranchSeatDeclaration *candidate = 0)
+            : loka::core::OwnedDef<BranchSeatDeclaration>(candidate)
+        {
+        }
+        ~PendingBranchDeclaration()
+        {
+          if (this->isSet())
+            this->get()->seats.cancelReservationRequests();
+        }
+      };
+
     } // namespace scene
   } // namespace app
 } // namespace loka

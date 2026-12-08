@@ -200,7 +200,9 @@ namespace loka
         }
 
         /** Build completely before returning BORN; old is borrowed and untouched on refusal.
-            BORN transfers views without allocation, applies selection, and consumes all
+            BORN transfers views without allocation. Toolbox allocates nothing in Loka once prepared;
+            transfer, native focus and drawing must succeed even if MLTE refuses temporary storage.
+            Birth applies selection and consumes all
             construction marks. Its unchanged, unmarked reading carries [0, native end].
             The kernel connects fresh and retires old; the rail retires partial failures.
             Called once per declaration and once per taken replacement, walking only
@@ -232,9 +234,10 @@ namespace loka
           return false;
         }
         /** Once per linked detach, including retirement of a row that still has a linked view (a
-            parked or transferred-away row goes straight to retireTextStore). No allocation, no failure; remove borrowed
-            presentation resources and park the body. Preserve body, selection, undo and marks as of
-            entry, after any settle. No kernel reentry. Retired native resources are silent, including at drain. */
+            parked or transferred-away row goes straight to retireTextStore). No allocation or failure. On Toolbox, Loka
+           allocates nothing and native temporary allocation failure must preserve every detach postcondition. Remove
+           borrowed presentation resources and park the body. Preserve body, selection, undo and marks as of entry,
+           after any settle. No kernel reentry. Retired native resources are silent, including at drain. */
         virtual void detachTextView(TextStoreRow &) {}
         /** Once per row retirement, after view detach and before link cuts; O(1), this row only.
             No allocation, no failure, no kernel reentry: marks only. Default does nothing. */

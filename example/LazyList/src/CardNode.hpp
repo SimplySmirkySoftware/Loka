@@ -7,7 +7,7 @@
 #include "app/nodes/controls/Button.hpp"
 #include "core/String.hpp"
 #ifdef LAZYLIST_VARIABLE_ROWS
-#include "app/nodes/nestable/LazyList.hpp"
+#include "app/nodes/nestable/LazyMatch.hpp"
 #endif
 
 namespace lazylist
@@ -38,9 +38,15 @@ namespace lazylist
       return this->label.compare(other.label) < 0;
     }
 #ifdef LAZYLIST_VARIABLE_ROWS
-    int lazyHeight(const loka::app::LazyItemOffer &) const
+    enum Kind
     {
-      return 32 + 8 * ((this->number % 3 + this->renameCount % 3) % 3);
+      USER,
+      BOT,
+      DAY
+    };
+    Kind lazyKind() const
+    {
+      return this->number % 6 == 0 ? DAY : (this->number % 2 ? USER : BOT);
     }
 #endif
     bool operator!=(const CardProps &other) const
@@ -107,5 +113,48 @@ namespace lazylist
     loka::app::scene::NodeState<bool> selected_;
     loka::core::EmitterState toggle_;
   };
+#ifdef LAZYLIST_VARIABLE_ROWS
+  template <CardProps::Kind Kind> class ChatLineNode;
+  template <CardProps::Kind Kind> struct ChatLine : loka::app::scene::NodePropsBase<ChatLine<Kind> >
+  {
+    typedef ChatLine TypeTag;
+    typedef ChatLineNode<Kind> NodeType;
+    explicit ChatLine(const CardProps &row)
+        : text(row.label)
+    {
+    }
+    int lazyHeight(const loka::app::LazyItemOffer &) const
+    {
+      return Kind == CardProps::DAY ? 28 : 38;
+    }
+    bool operator<(const loka::app::scene::PropsBase &rhs) const
+    {
+      return rhs.propsTypeId() == this->propsTypeId()
+             && this->text.compare(static_cast<const ChatLine &>(rhs).text) < 0;
+    }
+    loka::core::String text;
+  };
+  template <CardProps::Kind Kind> class ChatLineNode : public loka::app::scene::ComponentNodeWithProps<ChatLine<Kind> >
+  {
+  public:
+    explicit ChatLineNode(const ChatLine<Kind> &p)
+        : loka::app::scene::ComponentNodeWithProps<ChatLine<Kind> >(p)
+    {
+      this->state(this->label_, p.text);
+    }
+    virtual void composeChildren(loka::app::scene::NodeComposition &c)
+    {
+      c.declare(loka::app::Text(this->label_.state()));
+    }
+    virtual void declareBindings(loka::app::scene::BindingToken &)
+    {
+      if (!this->label_.get().equals(this->props.text))
+        this->label_.set(this->props.text);
+    }
+
+  private:
+    loka::app::scene::NodeState<loka::core::String> label_;
+  };
+#endif
 } // namespace lazylist
 #endif

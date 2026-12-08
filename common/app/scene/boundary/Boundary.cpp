@@ -241,12 +241,22 @@ namespace loka
         }
       }
 
+      void BoundaryBranchSeatState::cancelReservationRequests() const
+      {
+        for (size_t i = 0; i < this->plans_.size(); ++i)
+        {
+          const detail::SeatReservation *reservation = this->plans_[i].seat()->seatReservation();
+          if (reservation)
+            reservation->request().cancel();
+        }
+      }
+
       struct BoundaryBranchSeatRuntimeRegistrationPlan::StagedDeclarationChain::Entry
       {
         explicit Entry(IBranchSeatDefinition *seatValue)
             : seat(seatValue), declaration(), next(0) {}
         IBranchSeatDefinition *seat;
-        loka::core::OwnedDef<BranchSeatDeclaration> declaration;
+        PendingBranchDeclaration declaration;
         Entry *next;
       };
 

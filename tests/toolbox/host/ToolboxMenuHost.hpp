@@ -15,7 +15,16 @@
 class ToolboxApp : public App
 {
 public:
-  explicit ToolboxApp(AppConfigurable *config = 0) : App(config), menuAttachment_(*this), phase_(ACTIVATION_FOREGROUND), deferred_(false), redraws(0), quits(0) {}
+  explicit ToolboxApp(AppConfigurable *config = 0)
+      : App(config),
+        menuAttachment_(*this),
+        phase_(ACTIVATION_FOREGROUND),
+        deferred_(false),
+        nativeFront(0),
+        redraws(0),
+        quits(0)
+  {
+  }
   virtual ~ToolboxApp();
   virtual void projectMenu(Window *window, const loka::app::MenuSources &sources);
   void handleMenuSelection(short menuId, short item);
@@ -42,6 +51,11 @@ private:
   ActivationPhase phase_;
   bool deferred_;
 public:
+  Window *nativeFront;
+  Window *nativeFrontWindow() const
+  {
+    return this->nativeFront;
+  }
   int redraws, quits;
 };
 class ToolboxWindow : public Window

@@ -5,6 +5,7 @@
 #include <string>
 #include "Win32RetirableContext.hpp"
 #include "../Win32TextEnvironment.hpp"
+#include "../Win32NaturalAnswer.hpp"
 #include "core/String.hpp"
 #include "app/style/Style.hpp"
 #include "app/layout/MeasurementResult.hpp"
@@ -55,12 +56,12 @@ public:
       height. */
   static bool measureTextRect(HWND hwnd, HFONT font, const std::wstring &wide, RECT &rect);
   /** One-line width using the same font and rectangle measurement as Text layout.
-      Refusal leaves width untouched; no context or measurement cache is created. */
-  static bool
-  queryNaturalWidth(const loka::app::TextNode *node, const Win32ScenePlatformController *controller, short &width);
-  /** One-line height shared with Text layout; refusal leaves height untouched. */
-  static bool
-  queryNaturalHeight(const loka::app::TextNode *node, const Win32ScenePlatformController *controller, short &height);
+      One label per width probe, no row walk. Only an answer writes width. */
+  static Win32NaturalAnswer
+  measureNaturalWidth(const loka::app::TextNode *node, const Win32ScenePlatformController *controller, short &width);
+  /** One label per height probe, no row walk. Only an answer writes height. */
+  static Win32NaturalAnswer
+  measureNaturalHeight(const loka::app::TextNode *node, const Win32ScenePlatformController *controller, short &height);
   virtual loka::app::scene::PaintAnswer queryPaintDamage(const loka::app::scene::PaintQuery &query) const;
   virtual loka::app::scene::ICapturableBitmap *asCapturableBitmap()
   {

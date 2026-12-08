@@ -2,12 +2,15 @@
 #include "app/layout/CanvasLayout.hpp"
 #include "app/nodes/Text.hpp"
 #include "app/nodes/nestable/LazyList.hpp"
+#include "app/nodes/nestable/Keyed.hpp"
 #include "app/nodes/nestable/Match.hpp"
 #include "app/nodes/nestable/Show.hpp"
 #include "platform/null/NullScenePlatformController.hpp"
 #include "testing/scene/SceneTestFlow.hpp"
 #include "support/LokaAllocFailure.hpp"
 #include "support/TestVerify.hpp"
+#include "support/SeatBuildRequestAccess.hpp"
+#include <string>
 
 namespace loka
 {
@@ -507,11 +510,12 @@ void testLazyListOwnerEntryCosts()
   Props isolated(f.other, Nodes(), 16);
   lazy_view_detail::ListGeometry<RowProps> geometry(isolated);
   lazy_view_detail::EntryChanges cold, gap;
-  geometry.select(f.view.get(), cold);
+  MutableState<LazyViewKey> prior;
+  geometry.select(f.view.get(), cold, prior);
   LOKA_VERIFY(f.other.update(f.other.at(1).id, RowProps(8)) == EDIT_OK);
   LOKA_VERIFY(f.other.update(f.other.at(4).id, RowProps(7)) == EDIT_OK);
   calls = 0;
-  geometry.select(f.view.get(), gap);
+  geometry.select(f.view.get(), gap, prior);
   LOKA_VERIFY(calls == 5 && gap.delivery(true, LIST_UPDATE) == lazy_view_detail::DELIVER_WINDOW
               && geometry.extent().frame.height == 27);
   calls = 0;
@@ -694,7 +698,8 @@ void testLazyListSelectionRangeAndOffers()
   lazy_view_detail::EntryChanges changes;
   const layout::LazyWindow range = {1, 1};
   const LazyViewKey key(range, f.list.revision().get().structure);
-  capture.select(offer.get(), changes);
+  MutableState<LazyViewKey> prior;
+  capture.select(offer.get(), changes, prior);
   int base = -1;
   LOKA_VERIFY(capture.seed(key, f.list.revision().get().content, base) && base == 3);
   calls = 0;
@@ -1082,9 +1087,9 @@ void testLazyListBaseMovesWithoutLocalMeasurement()
 }
 namespace
 {
-  void shrinkDuringAttach()
+  void shrinkDuringOutgoingDetach()
   {
-    onAttach = 0;
+    onDetach = 0;
     List &source = during->list;
     while (source.size() > 12)
       LOKA_VERIFY(source.remove(source.at(source.size() - 1).id) == EDIT_OK);
@@ -1095,12 +1100,17 @@ void testLazyListBaseSeedSurvivesFirstRefusal()
 {
   Fixture f(24, false, false, 10, 20, false, false, 20);
   during = &f;
-  onAttach = shrinkDuringAttach;
+  // Shrink after B is published but before its first layout reads the captured base.
+  onDetach = shrinkDuringOutgoingDetach;
   setView(f, Frame(0, 180, 10, 200));
   f.scene.flushInvalidation();
-  LOKA_VERIFY(!onAttach && f.list.size() == 12);
+  LOKA_VERIFY(!onDetach && f.list.size() == 12);
   f.window(9, 10);
   LOKA_VERIFY(f.canvas()->placement().extent.frame.height == 240);
+  verifyPass(f, 180, f.list);
+  // The successor build is refused once; B keeps its rows and seeded base.
+  f.scene.flushInvalidation();
+  f.window(9, 10);
   verifyPass(f, 180, f.list);
   f.drain();
   f.window(9, 3);
@@ -1311,4 +1321,382 @@ void testLazyListSavedTailMeasuresActualResidents()
     verifyPass(f, 7, f.other);
     LOKA_VERIFY(!f.scene.hasPendingInvalidation());
   }
+}
+
+namespace
+{
+  class WarmRow;
+  struct WarmProps : NodePropsBase<WarmProps>
+  {
+    typedef WarmProps TypeTag;
+    typedef WarmRow NodeType;
+    explicit WarmProps(const char *label = "")
+        : text(label)
+    {
+    }
+    bool operator<(const PropsBase &rhs) const
+    {
+      return rhs.propsTypeId() == this->propsTypeId() && text < static_cast<const WarmProps &>(rhs).text;
+    }
+    bool operator!=(const WarmProps &rhs) const
+    {
+      return text != rhs.text;
+    }
+    int lazyHeight(const LazyItemOffer &) const
+    {
+      return text == "short" ? 1 : 3;
+    }
+    std::string text;
+  };
+
+  enum WarmAction
+  {
+    SCROLL_TO_C,
+    RETURN_TO_A,
+    COMMIT_B,
+    SHORTEN_B,
+    EDIT_B
+  };
+  struct WarmTrace
+  {
+    explicit WarmTrace(WarmAction action)
+        : action(action),
+          view(Frame(0, 0, 10, 3)),
+          owner(0),
+          constructed(0),
+          detached(0),
+          reclaimedB(0)
+    {
+      tracker.addState(&view);
+      LOKA_VERIFY(list.attach(&tracker, 3) == ATTACH_OK);
+      LOKA_VERIFY(list.insert(0, WarmProps("A")) == EDIT_OK);
+      LOKA_VERIFY(list.insert(1, WarmProps("B")) == EDIT_OK);
+      LOKA_VERIFY(list.insert(2, WarmProps("C")) == EDIT_OK);
+    }
+    void select(int y)
+    {
+      StateTrackerGuard guard(&tracker);
+      view.set(Frame(0, y, 10, 3));
+    }
+    CanvasNode *canvas() const
+    {
+      Node *fragment = owner->childrenHead()->asNestable()->childrenHead();
+      return fragment->asNestable()->childrenHead()->asCanvasNode();
+    }
+    WarmRow *published() const;
+    WarmAction action;
+    PushStateTracker tracker;
+    ObservableList<WarmProps> list;
+    MutableState<Frame> view;
+    BoundaryNode *owner;
+    int constructed, detached, reclaimedB;
+  };
+  WarmTrace *warm;
+  class WarmRow : public ComponentNodeWithProps<WarmProps>
+  {
+  public:
+    explicit WarmRow(const WarmProps &p)
+        : ComponentNodeWithProps<WarmProps>(p),
+          instance(++warm->constructed)
+    {
+      this->state(local, 0);
+    }
+    virtual ~WarmRow()
+    {
+      if (instance == 2)
+        ++warm->reclaimedB;
+    }
+    virtual void composeChildren(NodeComposition &) {}
+    virtual void attachNode(NodeComposition &)
+    {
+      if (instance != 2)
+        return;
+      LOKA_VERIFY(this->props.text == "B");
+      LOKA_VERIFY(warm->published()->instance == 1 && warm->published()->local.get() == 42);
+      switch (warm->action)
+      {
+      case SCROLL_TO_C:
+        warm->select(6);
+        break;
+      case RETURN_TO_A:
+        LOKA_VERIFY(warm->list.update(warm->list.at(0).id, WarmProps("edited A")) == EDIT_OK);
+        warm->select(0);
+        break;
+      case SHORTEN_B:
+      case EDIT_B:
+        LOKA_VERIFY(warm->list.update(warm->list.at(1).id, WarmProps(warm->action == SHORTEN_B ? "short" : "edited B"))
+                    == EDIT_OK);
+        break;
+      case COMMIT_B:
+        break;
+      }
+    }
+    virtual void detachNode(NodeComposition &composition)
+    {
+      ComponentNodeWithProps<WarmProps>::detachNode(composition);
+      if (!warm->owner) // The fixture has finished observing replacements before unmount.
+        return;
+      ++warm->detached;
+      WarmRow *published = warm->published();
+      if (instance == 2)
+      {
+        LOKA_VERIFY(published->instance == 1 && published->local.get() == 42);
+      }
+      else
+      {
+        LOKA_VERIFY(instance == 1 && local.get() == 42);
+        const bool commitB = warm->action == COMMIT_B || warm->action == EDIT_B;
+        LOKA_VERIFY(published->instance == (commitB ? 2 : 3));
+      }
+    }
+    const int instance;
+    NodeState<int> local;
+  };
+  WarmRow *WarmTrace::published() const
+  {
+    return static_cast<WarmRow *>(canvas()->childrenHead());
+  }
+
+  void checkWarmRedirect(bool fixed, WarmAction action)
+  {
+    WarmTrace trace(action);
+    warm = &trace;
+    typedef reservation::SeatNodes<reservation::Nodes<WarmRow, 1> > Seats;
+    NullScenePlatformController platform;
+    Scene scene(fixed ? LazyColumn(trace.list, Seats(), 3).cells(10, 3).margin(0).viewport(trace.view).clone()
+                      : LazyList(trace.list, Seats(), 3).margin(0).viewport(trace.view).clone());
+    scene.mount(&platform);
+    SceneTestAccess::updateAttached(scene, true);
+    scene.flushInvalidation();
+    trace.owner = SceneTestAccess::rootBoundary(scene);
+    LOKA_VERIFY(trace.published()->instance == 1 && trace.published()->props.text == "A");
+    trace.published()->local.set(42);
+    trace.select(3);
+    // A redirect can retire B and then A on successive tracker runs.
+    for (int i = 0; i < 4 && scene.hasPendingInvalidation(); ++i)
+      scene.flushInvalidation();
+    platform.drainNativeRetirements();
+
+    WarmRow *row = trace.published();
+    const bool cancelled = action == SCROLL_TO_C || action == RETURN_TO_A || action == SHORTEN_B;
+    LOKA_VERIFY(trace.reclaimedB == (cancelled ? 1 : 0));
+    LOKA_VERIFY(trace.detached == (cancelled && action != RETURN_TO_A ? 2 : 1));
+    LOKA_VERIFY(trace.constructed == (action == SHORTEN_B ? 4 : (action == SCROLL_TO_C ? 3 : 2)));
+    LOKA_VERIFY(trace.canvas()->childrenCount() == (action == SHORTEN_B ? 2u : 1u));
+    switch (action)
+    {
+    case RETURN_TO_A:
+      LOKA_VERIFY(row->instance == 1 && row->local.get() == 42);
+      LOKA_VERIFY(row->props.text == "edited A");
+      break;
+    case SCROLL_TO_C:
+      LOKA_VERIFY(row->instance == 3 && row->props.text == "C");
+      break;
+    case COMMIT_B:
+      LOKA_VERIFY(row->instance == 2 && row->props.text == "B");
+      break;
+    case EDIT_B:
+      LOKA_VERIFY(row->instance == 2 && row->props.text == "edited B");
+      break;
+    case SHORTEN_B:
+      LOKA_VERIFY(row->instance == 3 && row->props.text == "short");
+      LOKA_VERIFY(static_cast<WarmRow *>(row->nextInComposition)->props.text == "C");
+      break;
+    }
+    const loka::app::scene::detail::SeatBuildRequest &request =
+        loka::dsl::testing::SeatBuildRequestAccess::firstReservation(*trace.owner)->request();
+    LOKA_VERIFY(loka::dsl::testing::SeatBuildRequestAccess::idle(request) && !request.retiring()
+                && !scene.hasPendingInvalidation());
+    scene.flushInvalidation();
+    LOKA_VERIFY(trace.published() == row && !scene.hasPendingInvalidation());
+    trace.owner = 0;
+    SceneTestAccess::unmount(scene);
+    scene.flushInvalidation();
+    platform.drainNativeRetirements();
+  }
+} // namespace
+
+void testLazyWindowSuccessfulAttachRedirects()
+{
+  for (int fixed = 0; fixed != 2; ++fixed)
+  {
+    checkWarmRedirect(fixed != 0, SCROLL_TO_C);
+    checkWarmRedirect(fixed != 0, RETURN_TO_A);
+    checkWarmRedirect(fixed != 0, COMMIT_B);
+  }
+  checkWarmRedirect(false, SHORTEN_B);
+  checkWarmRedirect(false, EDIT_B);
+  warm = 0;
+}
+
+namespace
+{
+  typedef loka::dsl::testing::SeatBuildRequestAccess RequestAccess;
+  namespace seat = loka::app::scene::detail;
+  typedef reservation::SeatNodes<reservation::Nodes<FragmentNode, 1> > FragmentSeats;
+  class NestedRequestBoundary;
+  class NestedRequestGeneration;
+  struct NestedRequestProps : NodePropsBase<NestedRequestProps>
+  {
+    typedef NestedRequestProps TypeTag;
+    typedef NestedRequestGeneration NodeType;
+    explicit NestedRequestProps(NestedRequestBoundary *value)
+        : owner(value)
+    {
+    }
+    bool operator<(const PropsBase &) const
+    {
+      return false;
+    }
+    NestedRequestBoundary *owner;
+  };
+
+  class NestedRequestGeneration : public LazyScopeNode
+  {
+  public:
+    typedef NestedRequestProps Props;
+    typedef Props TypeTag;
+    explicit NestedRequestGeneration(const Props &p)
+        : props(p)
+    {
+      this->state(inner, 0);
+    }
+    virtual void declareScope(NodeComposition &c);
+    virtual void attachNode(NodeComposition &);
+    Props props;
+    NodeState<int> inner;
+  };
+
+  class NestedRequestReservation
+  {
+  public:
+    explicit NestedRequestReservation(BoundaryNode &owner)
+        : owner_(owner),
+          seat_(0)
+    {
+    }
+    NestedRequestReservation(const NestedRequestReservation &other)
+        : owner_(other.owner_),
+          seat_(0)
+    {
+    }
+    bool prepare()
+    {
+      if (!this->seat_)
+      {
+        seat::SeatLayoutTable table;
+        LOKA_VERIFY(table.append(seat::NodeSlotLayout::of<NestedRequestGeneration>(1)));
+        LOKA_VERIFY(table.append(seat::NodeSlotLayout::of<FragmentNode>(2)));
+        this->seat_ = this->owner_.installSeatReservation(table, seat::PRESERVE_INSTALLED);
+      }
+      return this->seat_ != 0;
+    }
+    bool accepts(int) const
+    {
+      return true;
+    }
+    const seat::SeatReservation *reservation() const
+    {
+      return this->seat_;
+    }
+
+  private:
+    BoundaryNode &owner_;
+    const seat::SeatReservation *seat_;
+  };
+
+  class NestedRequestBoundary : public BoundaryNodeFor<NestedRequestBoundary>
+  {
+  public:
+    explicit NestedRequestBoundary(const BoundaryPropsFor<NestedRequestBoundary> &p)
+        : BoundaryNodeFor<NestedRequestBoundary>(p),
+          declaring(0),
+          discarded(0),
+          leaves(0),
+          failAttach(false)
+    {
+      this->state(key, 0);
+    }
+    virtual void composeNode(NodeComposition &c)
+    {
+      c.declare(LazyScope(*this->key.state(), NestedRequestProps(this), NestedRequestReservation(*this)));
+    }
+    void declareNested(NodeComposition &c)
+    {
+      c.declare(Keyed(*this->declaring->inner.state(), this, &NestedRequestBoundary::declareLeaf, FragmentSeats()));
+    }
+    void declareLeaf(NodeComposition &c)
+    {
+      ++this->leaves;
+      c.declare(Fragment());
+    }
+    virtual bool flushViewDirtyImmediately(NodeDirtyFlags) const
+    {
+      return false;
+    }
+    NodeState<int> key;
+    NestedRequestGeneration *declaring;
+    const StateBase *discarded;
+    int leaves;
+    bool failAttach;
+  };
+
+  void NestedRequestGeneration::declareScope(NodeComposition &c)
+  {
+    this->props.owner->declaring = this;
+    c.declare(Keyed(*this->inner.state(), this->props.owner, &NestedRequestBoundary::declareNested, FragmentSeats()));
+  }
+
+  void NestedRequestGeneration::attachNode(NodeComposition &)
+  {
+    if (this->props.owner->key.get() == 1)
+    {
+      this->props.owner->discarded = this->inner.state();
+      LOKA_VERIFY(RequestAccess::requestsObserving(*this->props.owner, this->props.owner->discarded) == 2);
+      this->props.owner->key.set(0);
+      if (this->props.owner->failAttach)
+        this->props.owner->noteComposeAllocationFailure();
+    }
+  }
+
+  void drainNestedRequests(Scene &scene)
+  {
+    for (int i = 0; i < 5; ++i)
+      scene.flushInvalidation();
+  }
+
+  void checkDiscardedNestedRequests(bool failAttach)
+  {
+    NullScenePlatformController platform;
+    Scene scene((Boundary<NestedRequestBoundary>()));
+    scene.mount(&platform);
+    SceneTestAccess::updateAttached(scene, true);
+    scene.flushInvalidation();
+    NestedRequestBoundary &owner = *static_cast<NestedRequestBoundary *>(SceneTestAccess::rootBoundary(scene));
+    NestedRequestGeneration *installed = owner.declaring;
+    owner.failAttach = failAttach;
+    owner.key.set(1);
+    drainNestedRequests(scene);
+    LOKA_VERIFY(owner.discarded);
+    LOKA_VERIFY(RequestAccess::requestsObserving(owner, owner.discarded) == 0);
+    LOKA_VERIFY(RequestAccess::requestsObserving(owner, installed->inner.state()) == 2);
+
+    owner.key.set(2);
+    drainNestedRequests(scene);
+    NestedRequestGeneration *current = owner.declaring;
+    LOKA_VERIFY(current != installed && RequestAccess::requestsObserving(owner, current->inner.state()) == 2);
+    const int before = owner.leaves;
+    current->inner.set(1);
+    drainNestedRequests(scene);
+    LOKA_VERIFY(owner.leaves == before + 1);
+    SceneTestAccess::unmount(scene);
+    scene.flushInvalidation();
+    platform.drainNativeRetirements();
+  }
+} // namespace
+
+void testLazyScopeDiscardedNestedRequests()
+{
+  checkDiscardedNestedRequests(false);
+  checkDiscardedNestedRequests(true);
 }

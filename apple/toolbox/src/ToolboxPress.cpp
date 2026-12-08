@@ -93,8 +93,7 @@ bool ToolboxScenePlatformController::resolvePress(const PressRow &row, const Poi
   case PressRow::EDIT_CONTROL:
   {
     const EditTextControlBinding &binding = this->editControls_[row.index];
-    if (!(binding.te || (binding.unicode && binding.editor->hasNativeHandle()))
-        || !PtInRect(point, &binding.placement.visible()))
+    if (!binding.hasInputTarget() || !PtInRect(point, &binding.placement.visible()))
       return false;
     value.context = binding.ownerContext;
     break;
@@ -279,12 +278,16 @@ bool ToolboxScenePlatformController::dispatchPress(const ResolvedPress &press,
   {
     const TEHandle te = this->editControls_[index].te;
     const Rect rect = this->editControls_[index].placement.visible();
-    ToolboxEditorSeat *editor = this->editControls_[index].editor;
+    const bool isEditor = this->editControls_[index].editor != 0;
     this->activateEditControl(index);
-    if (editor)
+    if (isEditor)
     {
-      if (!this->editControls_[index].unicode || this->syncNativeFocus(NATIVE_FOCUS_NORMAL))
-        editor->click(point, event);
+      if (te || this->syncNativeFocus(NATIVE_FOCUS_NORMAL))
+      {
+        EditTextControlBinding *target = this->editControls_.focused();
+        if (target && target->ownerContext == press.context && target->editor && target->hasInputTarget())
+          target->editor->click(point, event);
+      }
     }
     else
     {

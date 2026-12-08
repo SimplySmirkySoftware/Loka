@@ -96,7 +96,8 @@ For declaration ownership and replacement sequencing, see
 - For app-facing composition-form selection, Props/Definition conventions, and
   example style, follow [docs/API_STYLE.md](docs/API_STYLE.md).
 - LazyView owns one window selection; only window items have component/native residents, with no per-item Show seats. LazyColumn/LazyRow are FixedGrid helpers, with a one-row margin by default. `LOKA_LAZYFLEX_MAX_ITEMS` stays a reserved-list-capacity admission contract, not a performance bound. Use [LazyList for vertical variable-height rows](docs/KeyedSeatDesign.md#vertical-variable-height-lists). [LazyView ownership and cost](docs/KeyedSeatDesign.md#from-agentsmd)
-- Lazy-list items are Component Props: `T::NodeType` derives from `ComponentNodeWithProps<T>`. Content updates apply props only to the changed range intersecting the window; bindings follow props without re-declaration. Every successful window-key change replaces the generation and its item-local state, including overlap.
+- LazyMatch projects value rows into component Props and includes the ordered window arm ordinals in generation identity. [LazyMatch window identity](docs/KeyedSeatDesign.md#lazymatch-window-identity)
+- Homogeneous lazy-list items are Component Props: `T::NodeType` derives from `ComponentNodeWithProps<T>`. Content updates apply props only to the changed range intersecting the window; bindings follow props without re-declaration. Every successful window-key change replaces the generation and its item-local state, including overlap.
 - Lazy-list focus v1: a window-key change destroys every item branch and loses focus; returning constructs fresh items without restoration. Native focus acceptance remains pending; Null retirement pins do not establish native keyboard-focus behavior.
 - Loka compose should use DSL-style chaining; avoid local temporary variables when possible.
 - Prefer `this->` for member access; keep it consistent across the codebase.
