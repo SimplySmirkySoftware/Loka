@@ -158,7 +158,7 @@ void Win32App::flushIterationTail(loka::core::Operation &turn, App::CompletionEn
 {
   turn.settle();
   this->admitAndApplyWindows();
-  this->reconcileAtCompletion();
+  this->reconcileAtCompletion(entry);
   // Keep serve -> second admission -> close in the same order as
   // common/testing/app/AppTestAccess.hpp: AppTestAccess::completeTurn.
   (void)this->serveURLsAtCompletion(entry);

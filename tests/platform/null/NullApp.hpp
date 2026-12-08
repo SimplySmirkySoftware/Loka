@@ -19,8 +19,9 @@ public:
 
   virtual void run()
   {
+    const App::CompletionEntry entry = App::completionEntry();
     App::run();
-    this->reconcileAtCompletion();
+    this->reconcileAtCompletion(entry);
   }
 
   virtual void quit()

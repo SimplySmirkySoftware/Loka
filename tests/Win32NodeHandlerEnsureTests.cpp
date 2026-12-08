@@ -3653,7 +3653,10 @@ void testWin32TextEnvironmentCompletion()
   const unsigned long initial = window.textEnvironmentRevision().get();
   const UINT dpi = rail->displayScale().dpi() == 144 ? 96 : 144;
   const HFONT first = rail->displayFont();
-  rail->updateDisplayScale(loka::win32::Win32DisplayScale(dpi));
+  RECT suggestedFrame = {120, 140, 720, 640};
+  SendMessageW(window.hwnd(), WM_DPICHANGED, MAKEWPARAM(dpi, dpi), reinterpret_cast<LPARAM>(&suggestedFrame));
+  RECT appliedFrame;
+  LOKA_VERIFY(GetWindowRect(window.hwnd(), &appliedFrame) && EqualRect(&appliedFrame, &suggestedFrame));
   const HFONT installed = rail->displayFont();
   LOKA_VERIFY(installed && installed != first && window.textEnvironmentRevision().get() == initial);
   app.reconcileAtCompletion();
@@ -3661,10 +3664,12 @@ void testWin32TextEnvironmentCompletion()
   loka::win32::testing::failDisplayFontCreation(1);
   rail->updateDisplayScale(loka::win32::Win32DisplayScale(192));
   LOKA_VERIFY(rail->displayScale().dpi() == 192 && rail->displayFont() == installed);
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 1);
   app.reconcileAtCompletion();
   LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 2);
   loka::dsl::testing::Win32ScenePlatformTestAccess::performLayout(*rail, 320, 240);
   LOKA_VERIFY(rail->displayFont() && rail->displayFont() != installed);
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 2);
   app.reconcileAtCompletion();
   LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 3);
   app.reconcileAtCompletion();

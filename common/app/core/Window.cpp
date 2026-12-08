@@ -185,6 +185,18 @@ loka::core::State<unsigned long> *loka::app::scene::Scene::textEnvironmentRevisi
   return this->window_ ? &this->window_->textEnvironmentRevision() : 0;
 }
 
+bool loka::app::scene::Scene::queryTextHeight(
+    const core::String &text, const TextStyle &style, const BlockStyle &block, int width, int &out, bool &stable) const
+{
+  if (!(this->mountPhase_ == PROJECTION_AVAILABLE && this->platformController_)
+      || !this->platformController_->queryTextHeight(text, style, block, width, out))
+    return false;
+  TextEnvironmentStamp effective;
+  stable = !this->window_ || !this->platformController_->readTextEnvironment(effective)
+           || effective == this->window_->publishedTextEnvironment_;
+  return true;
+}
+
 void Window::reconcileTextEnvironment()
 {
   if (loka::core::Operation::isSettling())

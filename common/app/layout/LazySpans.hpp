@@ -107,7 +107,7 @@ namespace loka
           if (!replacement)
             return false;
           // During a same-length rebuild, unvisited ends still supply the comparison.
-          unsigned live = this->completed_.list ? this->completed_.length : 0;
+          unsigned live = this->published_ == READY || this->completed_.list ? this->completed_.length : 0;
           if (building() && this->written_ > live)
             live = this->written_;
           if (live)
@@ -139,7 +139,17 @@ namespace loka
         /** Returned stamp pointers are borrowed until the next mutating operation. */
         const Stamp *completedStamp() const
         {
-          return status() == READY ? &this->completed_ : 0;
+          return status() == READY && this->completed_.list ? &this->completed_ : 0;
+        }
+        /** The ready table still positions this pass when its measurements cannot seed another admission. */
+        const Stamp *publishedStamp() const
+        {
+          return status() == READY ? &this->attempt_ : 0;
+        }
+        /** Keep published ends and dimensions, dropping only the identity used for reuse and deltas. O(1). */
+        void discardBaseline()
+        {
+          this->completed_.list = 0;
         }
         const Stamp *failedStamp() const
         {
@@ -228,7 +238,7 @@ namespace loka
         /** Includes the terminal prefix at first == length. */
         bool base(const Stamp &s, unsigned first, int &out) const
         {
-          if (status() != READY || !(s == this->completed_) || first > this->completed_.length)
+          if (status() != READY || !(s == this->attempt_) || first > this->completed_.length)
             return false;
           out = this->ends_[first];
           return true;
@@ -326,7 +336,7 @@ namespace loka
         {
           if (status() == READY && this->completed_ == next)
             return REPEATED;
-          if (status() != READY || !(previous == this->completed_))
+          if (!completedStamp() || !(previous == this->completed_))
             return REBUILD;
           Stamp expected = previous;
           if (kind == UPDATE)

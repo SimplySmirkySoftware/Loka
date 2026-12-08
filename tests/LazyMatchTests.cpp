@@ -1169,7 +1169,8 @@ namespace
     else
     {
       int height = -1;
-      LOKA_VERIFY(Rows::residentHeight(m.at(), user, 0, 11, 0, height) && height == 0);
+      bool reusable = true;
+      LOKA_VERIFY(Rows::residentHeight(m.at(), user, 0, 11, 0, height, reusable) && height == 0 && reusable);
     }
     LOKA_VERIFY(conversions == before && !m.scene.hasPendingInvalidation());
   }
