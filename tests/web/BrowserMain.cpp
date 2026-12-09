@@ -106,7 +106,7 @@ namespace loka
       {
         return false;
       }
-      void tailCompleted() {}
+      void tailCompleted(bool) {}
     } // namespace testing
   } // namespace web
 } // namespace loka

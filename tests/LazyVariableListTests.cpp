@@ -1,4 +1,7 @@
 #include "LazyVariableListTests.hpp"
+#include "platform/null/NullPlatformContext.hpp"
+#include "platform/null/NullWindow.hpp"
+#include "support/WindowAdmissionTestApp.hpp"
 #include "app/doc/Render.hpp"
 #include "app/doc/Paragraph.hpp"
 #include "platform/null/context/NullTextMetrics.hpp"
@@ -10,6 +13,7 @@
 #include "app/nodes/nestable/Show.hpp"
 #include "platform/null/NullScenePlatformController.hpp"
 #include "testing/scene/SceneTestFlow.hpp"
+#include "testing/app/AppTestAccess.hpp"
 #include "support/LokaAllocFailure.hpp"
 #include "support/TestVerify.hpp"
 #include "support/SeatBuildRequestAccess.hpp"
@@ -40,7 +44,10 @@ namespace
   enum MeasuredHeight
   {
     MEASURE_TEXT = -4,
-    BAD_WIDTH = -5
+    BAD_WIDTH = -5,
+    GROWING = -6,
+    SHRINKING = -7,
+    PADDED = -8
   };
   enum QuerySequence
   {
@@ -98,6 +105,15 @@ namespace
         ++residentCalls;
       else
         ++calls;
+      if (height == GROWING || height == SHRINKING || height == PADDED)
+      {
+        int answer = -77;
+        const int width = height == SHRINKING ? 2 : 1;
+        if (offer.queryTextHeight(String("row"), TextStyle(), BlockStyle(), width, answer))
+          return answer + (height == PADDED ? 1 : 0);
+        LOKA_VERIFY(answer == -77);
+        return 1;
+      }
       if (height == MEASURE_TEXT || height == BAD_WIDTH)
       {
         int measured = -77;
@@ -1941,6 +1957,7 @@ void testLazyTextSceneLifetime()
 {
   Fixture f(12, false, false, 10, 1, false, false, MEASURE_TEXT);
   LOKA_VERIFY(f.canvas()->placement().extent.frame.height == 24);
+  LOKA_VERIFY(!f.scene.textEnvironmentRevision());
   during = &f;
   onDetach = checkDetachedMeasurement;
   SceneTestAccess::updateAttached(f.scene, false);
@@ -2025,4 +2042,469 @@ void testLazyTextNullParity()
     const int advance = fixture.platform.projectLayoutForTesting(&box, state) - state.y;
     LOKA_VERIFY(advance == answer && advance == 16 + e.advance);
   }
+}
+
+namespace
+{
+  class EnvironmentProjection : public NullScenePlatformController
+  {
+  public:
+    EnvironmentProjection()
+        : scale(0),
+          reads(0)
+    {
+    }
+    virtual bool readTextEnvironment(TextEnvironmentStamp &out) const
+    {
+      ++this->reads;
+      if (!this->scale)
+        return false;
+      out = TextEnvironmentStamp(this->scale, this);
+      return true;
+    }
+    virtual bool queryTextHeight(const String &, const TextStyle &, const BlockStyle &, int width, int &out) const
+    {
+      out = this->scale == 4 ? SHRT_MAX : (this->scale < 2 ? 3 : (width == 1 ? 4 : 2));
+      return true;
+    }
+    unsigned long scale;
+    mutable unsigned reads;
+  };
+
+  class CountingViewport : public MutableState<Frame>
+  {
+  public:
+    CountingViewport()
+        : MutableState<Frame>(Frame(0, 0, 10, 6)),
+          reads(0)
+    {
+    }
+    virtual Frame get() const
+    {
+      ++this->reads;
+      return MutableState<Frame>::get();
+    }
+    mutable unsigned reads;
+  };
+
+  struct EnvironmentModel
+  {
+    explicit EnvironmentModel(bool fixed = false)
+    {
+      LOKA_VERIFY(this->list.attach(&this->tracker, 4) == ATTACH_OK);
+      for (unsigned short i = 0; i < 4; ++i)
+        LOKA_VERIFY(this->list.insert(i, RowProps(i % 2 ? SHRINKING : GROWING)) == EDIT_OK);
+      this->config.source = &this->list;
+      this->config.viewport = &this->viewport;
+      this->config.fixed = fixed;
+      this->config.swap = 0;
+      this->config.park = false;
+      model = &this->config;
+    }
+    ~EnvironmentModel()
+    {
+      model = 0;
+    }
+    WindowProps props() const
+    {
+      WindowProps props;
+      props.visible(true).scene(new Scene(Boundary<Root>()));
+      return props;
+    }
+    Model config;
+    PushStateTracker tracker;
+    List list;
+    CountingViewport viewport;
+    NullPlatformContext context;
+  };
+
+  struct EnvironmentObserver
+  {
+    Window &window;
+    unsigned writes;
+    static void nestedCompletion(void *data)
+    {
+      LOKA_VERIFY(Operation::isSettling());
+      static_cast<App *>(data)->reconcileAtCompletion();
+    }
+    static void changed(void *data)
+    {
+      EnvironmentObserver &self = *static_cast<EnvironmentObserver *>(data);
+      LOKA_VERIFY(self.window.getTracker()->phase() != TRACKER_IDLE);
+      LOKA_VERIFY(self.window.textEnvironmentRevision().trackerOwner() == self.window.getTracker());
+      ++self.writes;
+    }
+  };
+
+  class EnvironmentVisits : public CountVisits
+  {
+  public:
+    explicit EnvironmentVisits(CanvasNode &canvas)
+        : CountVisits(canvas)
+    {
+    }
+    virtual int layoutChild(Node *, const LayoutState &state)
+    {
+      LOKA_VERIFY(this->visited < 2);
+      this->frames[this->visited++] = Frame(state.x, state.y, state.width, state.height);
+      return state.y + state.height;
+    }
+    Frame frames[2];
+  };
+  CanvasNode &environmentCanvas(Window &window)
+  {
+    Node *owner = SceneTestAccess::rootBoundary(*window.scene())->childrenHead();
+    Node *generation = owner->asBoundary()->childrenHead();
+    Node *fragment = generation ? generation->asNestable()->childrenHead() : 0;
+    Node *installed = fragment ? fragment->asNestable()->childrenHead() : 0;
+    LOKA_VERIFY(installed && installed->asCanvasNode());
+    return *installed->asCanvasNode();
+  }
+
+  /** Inspects the first admission in the two-admission driver, immediately before publication. */
+  class FirstEnvironmentCompletion : public WindowAdmissionTestApp
+  {
+  public:
+    explicit FirstEnvironmentCompletion(Window &window)
+        : WindowAdmissionTestApp(window),
+          window_(window)
+    {
+    }
+    void reconcileAtCompletion(App::CompletionEntry entry)
+    {
+      LOKA_VERIFY(this->window_.textEnvironmentRevision().get() == 0);
+      CanvasNode &canvas = environmentCanvas(this->window_);
+      LOKA_VERIFY(canvas.placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT && canvas.childrenCount() == 0);
+      WindowAdmissionTestApp::reconcileAtCompletion(entry);
+    }
+
+  private:
+    Window &window_;
+  };
+} // namespace
+
+void testWindowTextEnvironmentCompletion()
+{
+  LOKA_VERIFY(!(TextEnvironmentStamp(0, 0) == TextEnvironmentStamp()));
+  EnvironmentModel rows(true);
+  EnvironmentProjection first, second;
+  NullWindow a(&rows.context, rows.props(), &first);
+  NullWindow *b = new NullWindow(&rows.context, rows.props(), &second);
+  WindowAdmissionTestApp app(a, b);
+  app.flush();
+  LOKA_VERIFY(!first.reads && !second.reads);
+  {
+    PushStateTracker tracker;
+    MutableState<int> trigger(0);
+    tracker.addState(&trigger);
+    tracker.setInvalidateCallback(&EnvironmentObserver::nestedCompletion, &app);
+    Operation turn;
+    {
+      StateTrackerGuard guard(&tracker);
+      trigger.set(1);
+    }
+    turn.close();
+    LOKA_VERIFY(!first.reads && !second.reads);
+  }
+  EnvironmentObserver observer = {a, 0};
+  a.textEnvironmentRevision().bind(&EnvironmentObserver::changed, &observer, false);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(first.reads == 1 && second.reads == 1 && observer.writes == 0);
+  rows.viewport.reads = 0;
+  {
+    BorrowScope borrow(first);
+    first.scale = 1;
+    app.reconcileAtCompletion();
+    first.scale = 2;
+  }
+  LOKA_VERIFY(first.reads == 1 && second.reads == 2 && observer.writes == 0);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(first.reads == 2 && second.reads == 3 && observer.writes == 1 && a.textEnvironmentRevision().get() == 1);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(first.reads == 3 && second.reads == 4 && observer.writes == 1);
+  LOKA_VERIFY(rows.viewport.reads == 0);
+  first.scale = 0;
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(first.reads == 4 && observer.writes == 1);
+  first.scale = second.scale = 3;
+  a.teardownScene();
+  app.requestWindowClose(b);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(first.reads == 4 && second.reads == 5 && observer.writes == 1 && !b->textEnvironmentRevision().get());
+  a.textEnvironmentRevision().unbind(&EnvironmentObserver::changed, &observer);
+}
+
+void testWindowTextEnvironmentInheritedCompletion()
+{
+  EnvironmentModel rows(true);
+  EnvironmentProjection rail;
+  NullWindow window(&rows.context, rows.props(), &rail);
+  WindowAdmissionTestApp app(window);
+  app.flush();
+  const App::CompletionEntry entry = App::completionEntry();
+  Operation outer;
+  rail.scale = 1;
+  loka::app::testing::AppTestAccess::completeTurn(app);
+  LOKA_VERIFY(rail.reads == 0 && window.textEnvironmentRevision().get() == 0);
+  rail.scale = 2;
+  outer.settle();
+  app.admitAndApplyWindows();
+  app.reconcileAtCompletion(entry);
+  LOKA_VERIFY(rail.reads == 1 && window.textEnvironmentRevision().get() == 1);
+  outer.close();
+  app.reclaimWindows();
+}
+
+void testLazyTextEnvironmentLayout()
+{
+  EnvironmentModel rows;
+  EnvironmentProjection rail;
+  NullWindow window(&rows.context, rows.props(), &rail);
+  WindowAdmissionTestApp app(window);
+  app.flush();
+  ObservedOwner &owner = *static_cast<ObservedOwner *>(SceneTestAccess::rootBoundary(*window.scene())->childrenHead());
+  Node *generation = owner.childrenHead();
+  CanvasNode &canvas = *generation->asNestable()->childrenHead()->asNestable()->childrenHead()->asCanvasNode();
+  EnvironmentVisits visits(canvas);
+  LOKA_VERIFY(visits.run(canvas) == 12 && visits.visited == 2 && visits.frames[1].y == 3);
+
+  Props props(rows.list, Nodes(), 4);
+  props.viewport = &rows.viewport;
+  lazy_view_detail::ListGeometry<RowProps> snapshot(props);
+  lazy_view_detail::EntryChanges changes;
+  MutableState<LazyViewKey> prior;
+  const LazyViewKey key = snapshot.select(rows.viewport.get(), changes, prior, window.scene());
+  int base = -1;
+  LOKA_VERIFY(snapshot.seed(key, rows.list.revision().get().content, base, window.scene()));
+  calls = residentCalls = 0;
+  const unsigned wake = owner.layoutOnlyRequests;
+  rail.scale = 2;
+  rail.reads = 0;
+  LOKA_VERIFY(visits.run(canvas) == 12 && visits.frames[1].y == 3);
+  LOKA_VERIFY(rail.reads == 0);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(calls == 4 && canvas.placement().extent.frame.height == 12);
+  LOKA_VERIFY(!snapshot.seed(key, rows.list.revision().get().content, base, window.scene()));
+  LOKA_VERIFY(owner.layoutOnlyRequests == wake + 1 && owner.childrenHead() == generation);
+  LOKA_VERIFY(visits.run(canvas) == 12 && residentCalls == 2);
+  LOKA_VERIFY(visits.frames[0] == Frame(0, 0, 10, 4) && visits.frames[1] == Frame(0, 4, 10, 2));
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(visits.run(canvas) == 12 && residentCalls == 2 && calls == 4 && rail.reads == 8);
+
+  rail.scale = 3;
+  window.teardownScene();
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(calls == 4 && rail.reads == 8);
+}
+
+void testLazyTextEnvironmentFirstAdmission()
+{
+  EnvironmentModel rows;
+  EnvironmentProjection rail;
+  rail.scale = 2;
+  NullWindow window(&rows.context, rows.props(), &rail);
+  FirstEnvironmentCompletion app(window);
+  RunWindowAdmissionOperation(app);
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 1);
+  CanvasNode &canvas = environmentCanvas(window);
+  EnvironmentVisits visits(canvas);
+  LOKA_VERIFY(visits.run(canvas) == 12 && visits.visited == 2 && visits.frames[1] == Frame(0, 4, 10, 2));
+}
+
+void testLazyTextEnvironmentRoundTrip()
+{
+  EnvironmentModel rows;
+  EnvironmentProjection rail;
+  rail.scale = 1;
+  NullWindow window(&rows.context, rows.props(), &rail);
+  WindowAdmissionTestApp app(window);
+  app.operationLoop();
+  CanvasNode &canvas = environmentCanvas(window);
+  EnvironmentVisits visits(canvas);
+  LOKA_VERIFY(visits.run(canvas) == 12 && visits.frames[1].y == 3);
+  calls = 0;
+  {
+    BorrowScope borrow(rail);
+    rail.scale = 2;
+    rows.viewport.set(Frame(0, 4, 11, 1));
+    LOKA_VERIFY(canvas.placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+    rail.scale = 1;
+  }
+  app.reconcileAtCompletion();
+  app.flush();
+  CanvasNode &empty = environmentCanvas(window);
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 1 && calls == 1);
+  LOKA_VERIFY(empty.childrenCount() == 0 && empty.placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+  rows.viewport.set(Frame(0, 5, 11, 1));
+  app.flush();
+  CanvasNode &recovered = environmentCanvas(window);
+  EnvironmentVisits second(recovered);
+  LOKA_VERIFY(calls == 5 && recovered.placement().firstIndex == 1 && recovered.childrenCount() == 1);
+  LOKA_VERIFY(second.run(recovered) == 12 && second.visited == 1 && second.frames[0] == Frame(0, 3, 11, 3));
+}
+
+void testLazyTextEnvironmentPaddedRefusal()
+{
+  for (unsigned edit = 0; edit < 3; ++edit)
+  {
+    EnvironmentModel rows;
+    if (edit == 0)
+      LOKA_VERIFY(rows.list.update(rows.list.at(0).id, RowProps(PADDED)) == EDIT_OK);
+    if (edit == 2)
+      LOKA_VERIFY(rows.list.remove(rows.list.at(3).id) == EDIT_OK);
+    EnvironmentProjection rail;
+    rail.scale = 1;
+    NullWindow window(&rows.context, rows.props(), &rail);
+    WindowAdmissionTestApp app(window);
+    app.operationLoop();
+    calls = 0;
+    const int width = edit == 0 ? 11 : 10;
+    {
+      BorrowScope borrow(rail);
+      // This successful native leaf would make the padded row exceed SHRT_MAX.
+      rail.scale = 4;
+      if (edit == 0)
+        rows.viewport.set(Frame(0, 0, width, 6));
+      else if (edit == 1)
+        LOKA_VERIFY(rows.list.update(rows.list.at(0).id, RowProps(PADDED)) == EDIT_OK);
+      else
+        LOKA_VERIFY(rows.list.insert(0, RowProps(PADDED)) == EDIT_OK);
+      LOKA_VERIFY(environmentCanvas(window).placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+      rail.scale = 1;
+    }
+    app.reconcileAtCompletion();
+    app.flush();
+    LOKA_VERIFY(calls == 1 && environmentCanvas(window).childrenCount() == 0);
+    rows.viewport.set(Frame(0, 1, width, 6));
+    app.flush();
+    CanvasNode &recovered = environmentCanvas(window);
+    EnvironmentVisits visits(recovered);
+    LOKA_VERIFY(calls == 5 && recovered.childrenCount() == 2 && visits.run(recovered) == 13 && visits.frames[1].y == 4);
+  }
+}
+
+void testLazyTextEnvironmentMissingReport()
+{
+  EnvironmentModel rows;
+  EnvironmentProjection rail;
+  rail.scale = 2;
+  NullWindow window(&rows.context, rows.props(), &rail);
+  WindowAdmissionTestApp app(window);
+  app.operationLoop();
+  CanvasNode &canvas = environmentCanvas(window);
+  EnvironmentVisits visits(canvas);
+  LOKA_VERIFY(visits.run(canvas) == 12 && visits.frames[1].y == 4);
+  residentCalls = 0;
+  {
+    BorrowScope borrow(rail);
+    // The owner has the new width. The first resident measurement at that width loses its report.
+    rows.viewport.set(Frame(0, 0, 11, 6));
+    rail.scale = 0;
+    LOKA_VERIFY(visits.run(canvas) == 12 && visits.visited == 0 && residentCalls == 1);
+    rail.scale = 2;
+  }
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 1);
+  LOKA_VERIFY(visits.run(canvas) == 12 && residentCalls == 3 && visits.frames[1] == Frame(0, 4, 11, 2));
+  LOKA_VERIFY(visits.run(canvas) == 12 && residentCalls == 3);
+
+  {
+    BorrowScope borrow(rail);
+    rail.scale = 0;
+    rows.viewport.set(Frame(0, 0, 12, 6));
+    LOKA_VERIFY(canvas.placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT);
+    LOKA_VERIFY(visits.run(canvas) == 0 && visits.visited == 0);
+    rail.scale = 2;
+  }
+  app.reconcileAtCompletion();
+  app.flush();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 1 && environmentCanvas(window).childrenCount() == 0);
+  rows.viewport.set(Frame(0, 1, 12, 5));
+  app.flush();
+  CanvasNode &recovered = environmentCanvas(window);
+  EnvironmentVisits finalVisits(recovered);
+  LOKA_VERIFY(finalVisits.run(recovered) == 12 && finalVisits.frames[1] == Frame(0, 4, 12, 2));
+}
+
+void testLazyTextEnvironmentGenerationSeed()
+{
+  EnvironmentModel rows;
+  EnvironmentProjection rail;
+  NullWindow window(&rows.context, rows.props(), &rail);
+  WindowAdmissionTestApp app(window);
+  app.flush();
+  rail.scale = 2;
+  app.reconcileAtCompletion();
+  rows.viewport.set(Frame(0, 4, 10, 2));
+  app.flush();
+  Node *generation = SceneTestAccess::rootBoundary(*window.scene())->childrenHead()->asBoundary()->childrenHead();
+  Node *fragment = generation ? generation->asNestable()->childrenHead() : 0;
+  Node *installed = fragment ? fragment->asNestable()->childrenHead() : 0;
+  LOKA_VERIFY(installed && installed->asCanvasNode());
+  CanvasNode &canvas = *installed->asCanvasNode();
+  LOKA_VERIFY(canvas.placement().firstIndex == 1 && canvas.childrenCount() == 1);
+  EnvironmentVisits visits(canvas);
+  LOKA_VERIFY(visits.run(canvas) == 12 && visits.visited == 1 && visits.frames[0] == Frame(0, 4, 10, 2));
+}
+
+void testLazyTextEnvironmentBindingLifetime()
+{
+  EnvironmentModel rows;
+  rows.config.park = true;
+  EnvironmentProjection rail;
+  NullWindow window(&rows.context, rows.props(), &rail);
+  WindowAdmissionTestApp app(window);
+  app.flush();
+  Root &root = *static_cast<Root *>(SceneTestAccess::rootBoundary(*window.scene()));
+  Node *owner = root.childrenHead();
+  while (owner && owner->propsTypeId() != Props::staticTypeId())
+    owner = owner->asNestable() ? owner->asNestable()->childrenHead() : 0;
+  LOKA_VERIFY(owner);
+  Node *generation = owner->asBoundary()->childrenHead();
+  CanvasNode &canvas = *generation->asNestable()->childrenHead()->asNestable()->childrenHead()->asCanvasNode();
+  EnvironmentVisits visits(canvas);
+  rail.scale = 2;
+  rows.viewport.reads = 0;
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(rows.viewport.reads == 1);
+  LOKA_VERIFY(rows.config.definition(rows.list).applyPropsToNode(owner));
+  app.flush();
+  rail.scale = 1;
+  rows.viewport.reads = 0;
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(rows.viewport.reads == 1);
+  LOKA_VERIFY(visits.run(canvas) == 12 && visits.frames[1].y == 3);
+
+  rows.viewport.reads = 0;
+  rows.viewport.set(Frame(0, 0, 10, 6), true);
+  const unsigned liveViewport = rows.viewport.reads;
+  LOKA_VERIFY(liveViewport == 1);
+  root.shown.set(false);
+  app.flush();
+  rows.viewport.reads = 0;
+  rows.viewport.set(Frame(0, 0, 10, 6), true);
+  const unsigned parkedViewport = rows.viewport.reads;
+  rows.viewport.reads = 0;
+  rail.scale = 2;
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 3 && parkedViewport == liveViewport
+              && rows.viewport.reads == parkedViewport);
+  residentCalls = 0;
+  root.shown.set(true);
+  app.flush();
+  LOKA_VERIFY(visits.run(canvas) == 12 && residentCalls == 2);
+  LOKA_VERIFY(visits.frames[0] == Frame(0, 0, 10, 4) && visits.frames[1] == Frame(0, 4, 10, 2));
+  LOKA_VERIFY(visits.run(canvas) == 12 && residentCalls == 2);
+
+  rows.config.fixed = true;
+  LOKA_VERIFY(window.sceneManager()->requestReplacement(new Scene(Boundary<Root>())));
+  app.admitAndApplyWindows();
+  rows.viewport.reads = 0;
+  rail.scale = 3;
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 4 && rows.viewport.reads == 0);
+  app.reclaimWindows();
+  rail.scale = 4;
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == 5 && rows.viewport.reads == 0);
 }

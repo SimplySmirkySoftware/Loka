@@ -36,7 +36,8 @@ namespace
   {
     webtest::reset();
     webtest::fixture = &fixture;
-    webtest::routeProbes = webtest::commitsRefused = webtest::installationsRefused = webtest::tails = 0;
+    webtest::routeProbes = webtest::commitsRefused = webtest::installationsRefused = webtest::tails =
+        webtest::inheritedTails = 0;
     webtest::clickProbe = 0;
     webtest::tailProbe = 0;
   }
@@ -849,6 +850,11 @@ namespace
     session.click(webtest::token(BUTTON), 1);
     Shutdown(session);
   }
+  void RequestOneContinuation()
+  {
+    webtest::tailProbe = 0;
+    current->routes().find(webtest::token(ROOT))->root->requestSceneRelayout();
+  }
   void ContinuationTest()
   {
     for (unsigned order = 0; order < 2; ++order)
@@ -858,6 +864,7 @@ namespace
       Reset(fixture);
       WebSession session;
       LOKA_VERIFY(session.start(&CreateRoster, 0) == WebSession::STARTED);
+      LOKA_VERIFY(webtest::inheritedTails == 0);
       LOKA_VERIFY(webtest::tails == 5);
       LOKA_VERIFY(webtest::task(IMMEDIATE) != 0 && webtest::task(FRAME) != 0);
       if (order == 0)
@@ -867,6 +874,20 @@ namespace
       LOKA_VERIFY(webtest::tails == 6);
       Shutdown(session);
     }
+
+    webtest::Fixture fixture;
+    Reset(fixture);
+    WebSession session;
+    current = &session;
+    LOKA_VERIFY(session.start(&webtest::CreateCounter, 0) == WebSession::STARTED);
+    const unsigned before = webtest::tails;
+    {
+      loka::core::Operation outer;
+      webtest::tailProbe = &RequestOneContinuation;
+      session.wake(IMMEDIATE, 1);
+      LOKA_VERIFY(webtest::tails == before + 2 && webtest::inheritedTails == 2);
+    }
+    Shutdown(session);
   }
   void QuitTest()
   {

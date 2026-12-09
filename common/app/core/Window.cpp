@@ -170,7 +170,7 @@ void Window::reconcileFocus()
   loka::app::detail::FocusPublisher::complete(current->focus(), *current->platformController_, *current->rootNode_);
 }
 
-loka::app::scene::Scene *Window::textDocumentScene()
+loka::app::scene::Scene *Window::completionScene()
 {
   loka::app::scene::Scene *current = this->scene();
   if (this->sceneManager_.applying_ || !current || current->isBorrowOpen() || current->isRunInProgress()
@@ -180,16 +180,54 @@ loka::app::scene::Scene *Window::textDocumentScene()
   return current;
 }
 
+loka::core::State<unsigned long> *loka::app::scene::Scene::textEnvironmentRevision() const
+{
+  return this->window_ ? &this->window_->textEnvironmentRevision() : 0;
+}
+
+bool loka::app::scene::Scene::queryTextHeight(
+    const core::String &text, const TextStyle &style, const BlockStyle &block, int width, int &out) const
+{
+  int measured;
+  if (!(this->mountPhase_ == PROJECTION_AVAILABLE && this->platformController_)
+      || !this->platformController_->queryTextHeight(text, style, block, width, measured))
+    return false;
+  if (this->window_)
+  {
+    TextEnvironmentStamp effective;
+    if (!this->platformController_->readTextEnvironment(effective))
+      effective = TextEnvironmentStamp();
+    if (!(effective == this->window_->publishedTextEnvironment_))
+      return false;
+  }
+  out = measured;
+  return true;
+}
+
+void Window::reconcileTextEnvironment()
+{
+  if (loka::core::Operation::isSettling())
+    return;
+  loka::app::scene::Scene *current = this->completionScene();
+  loka::app::scene::TextEnvironmentStamp effective;
+  if (!current || !current->platformController_->readTextEnvironment(effective)
+      || effective == this->publishedTextEnvironment_)
+    return;
+  this->publishedTextEnvironment_ = effective;
+  loka::core::StateTrackerGuard guard(this->getTracker());
+  this->textEnvironmentRevision_.set(this->textEnvironmentRevision_.get() + 1);
+}
+
 void Window::reconcileTextDocuments()
 {
-  loka::app::scene::Scene *current = this->textDocumentScene();
+  loka::app::scene::Scene *current = this->completionScene();
   if (current)
     loka::app::detail::TextDocumentPublisher::complete(current->textDocuments(), *current->platformController_);
 }
 
 bool Window::commitTextDocuments()
 {
-  loka::app::scene::Scene *current = this->textDocumentScene();
+  loka::app::scene::Scene *current = this->completionScene();
   if (!current)
     return false;
   loka::app::detail::TextDocumentPublisher::refresh(current->textDocuments(), *current->platformController_);

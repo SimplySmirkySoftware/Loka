@@ -56,8 +56,6 @@ public:
       Flow execution, so no active clock is required. Once per native URL event:
       O(input) conversion and bounded parsing, at most one inbox slot written. */
   loka::app::ReceiveResult receiveURL(const loka::core::String &text);
-  /** Rail completion entry; enumerates current live windows after App work. */
-  void reconcileAtCompletion();
   /** Commit each live window's text input and refresh facts inside a joined turn.
       Takes no requests and performs no admission or completion reconcile. */
   loka::app::TextInputCommit commitTextInput();
@@ -66,6 +64,10 @@ public:
     COMPLETION_OUTERMOST,
     COMPLETION_INHERITED_CLOCK
   };
+  /** Capture before opening a rail turn, or on entry for a standalone completion. O(1). */
+  static CompletionEntry completionEntry();
+  /** Walk live Windows once. Only outer entries publish their text environments. */
+  void reconcileAtCompletion(CompletionEntry entry = completionEntry());
   /** Caller captures inherited clock status before constructing its turn.
       Refuses inherited clocks and busy Scenes. Receives at most one queued
       URL from a registered seat when no quit attempt is active, then opens
@@ -190,6 +192,7 @@ private:
   /** One live App-owned window walk; callbacks may add or close windows. */
   bool visitWindows(bool (App::*visit)(Window &));
   bool reconcileWindow(Window &window);
+  bool reconcileOuterWindow(Window &window);
   bool commitWindowText(Window &window);
   enum AdoptionPhase { ADOPT_AT_LAUNCH, ADOPT_RUNNING };
   /** Returns how many window creates this walk attempted; 0 when it did not

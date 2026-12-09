@@ -13,7 +13,7 @@ namespace loka
       void routeProbe();
       bool refuseCommit();
       bool refuseInstallation();
-      void tailCompleted();
+      void tailCompleted(bool inherited);
       /** Cost: build/predicate once; test-only operation census, no production storage. */
       void textBuilt();
       void textCompared();

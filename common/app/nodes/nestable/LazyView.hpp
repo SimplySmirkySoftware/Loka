@@ -431,7 +431,7 @@ namespace loka
           {
             return false;
           }
-          bool seed(const Inputs &, const LazyViewKey &, unsigned long)
+          bool seed(const Inputs &, const LazyViewKey &, unsigned long, const scene::Scene *)
           {
             return true;
           }
@@ -444,6 +444,10 @@ namespace loka
             return pass;
           }
         };
+        static core::State<unsigned long> *measurementRevision(const scene::Scene *)
+        {
+          return 0;
+        }
         explicit FixedFamily(const Props &) {}
         const Inputs &inputs(const Props &p) const
         {
@@ -621,7 +625,8 @@ namespace loka
       {
         typedef lazy_view_detail::WindowCanvasProps<T, Family> CanvasPropsType;
         const layout::LazyWindow &window = this->key_.window;
-        if (!this->matches(*this->source_) || !this->seed(*this->props.inputs, this->key_, this->content_))
+        if (!this->matches(*this->source_)
+            || !this->seed(*this->props.inputs, this->key_, this->content_, this->componentContext()->scene()))
         {
           scene::Scene *scene = this->componentContext()->scene();
           if (scene)
@@ -787,6 +792,9 @@ namespace loka
             return;
           if (this->props.viewport)
             token.watch(*this->props.viewport, this, &WindowOwner::viewportChanged, false);
+          core::State<unsigned long> *revision = Family::measurementRevision(this->getScene());
+          if (revision)
+            token.watch(*revision, this, &WindowOwner::viewportChanged, false);
           // Observation changes registrations, never the borrowed revision fact.
           token.watch(const_cast<loka::core::State<loka::core::ListRevision> &>(this->props.list->revision()),
                       this,

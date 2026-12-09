@@ -61,7 +61,7 @@ void ToolboxApp::present(ActivationPhase phase, App::CompletionEntry entry, loka
       }
     }
   }
-  this->reconcileAtCompletion();
+  this->reconcileAtCompletion(entry);
   // A modal excludes a launch; re-read running_ after delivery and focus.
   // Deliberate twin of AppTestAccess::completeTurn: serve, admit, then close.
   if (this->running_ && !presentedDialog && this->serveURLsAtCompletion(entry))
