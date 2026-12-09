@@ -99,7 +99,7 @@ namespace loka
 } // namespace loka
 namespace webtest
 {
-  extern unsigned routeProbes, commitsRefused, installationsRefused, tails;
+  extern unsigned routeProbes, commitsRefused, installationsRefused, tails, inheritedTails;
   extern void (*clickProbe)(WebElementContext &);
   extern void (*tailProbe)();
 } // namespace webtest

@@ -755,7 +755,7 @@ void testLazyMatchAllocThenInvalid()
   LOKA_VERIFY(width.canvas()->placement().extent.status == layout::LAZY_EXTENT_INVALID_INPUT && !classifications);
   // The normal admitted capacity cannot overflow the prefix sum on this host.
   layout::LazySpans spans;
-  const layout::LazySpans::Stamp stamp = {&empty.rows, 0, 0, 10, 0};
+  const layout::LazySpans::Stamp stamp = {&empty.rows, 0, 0, 10, 0, 0};
   spans.begin(stamp, UINT_MAX, 1);
   LOKA_VERIFY(spans.status() == layout::LazySpans::INT_RANGE && !spans.completedStamp());
 }

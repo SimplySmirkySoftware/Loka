@@ -218,7 +218,7 @@ void MacApp::quit()
 
 void MacApp::flushInvalidationsTick()
 {
-  const bool entryActive = loka::core::Operation::hasActive();
+  const App::CompletionEntry entry = completionEntry();
   {
     loka::core::Operation turn;
     const unsigned long long now = mach_absolute_time();
@@ -239,10 +239,10 @@ void MacApp::flushInvalidationsTick()
     turn.settle();
     this->admitAndApplyWindows();
     MacScenePlatformController::flushPendingRelayouts();
-    this->reconcileAtCompletion();
+    this->reconcileAtCompletion(entry);
     // Keep serve -> second admission -> close in the same order as
     // common/testing/app/AppTestAccess.hpp: AppTestAccess::completeTurn.
-    if (this->serveURLsAtCompletion(entryActive ? App::COMPLETION_INHERITED_CLOCK : App::COMPLETION_OUTERMOST))
+    if (this->serveURLsAtCompletion(entry))
       this->admitAndApplyWindows();
     turn.close();
     // Native dealloc chains may autorelease, including on direct tick entry.
@@ -254,7 +254,7 @@ void MacApp::flushInvalidationsTick()
   }
 #ifdef LOKA_LIFECYCLE_AUDIT
   // A runModal timer joins the outer apply turn; only an outermost timer returns idle.
-  assert(loka::core::Operation::hasActive() == entryActive);
+  assert(loka::core::Operation::hasActive() == (entry == App::COMPLETION_INHERITED_CLOCK));
 #endif
 }
 

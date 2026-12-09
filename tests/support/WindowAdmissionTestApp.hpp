@@ -9,12 +9,13 @@
 template <class TestApp>
 void RunWindowAdmissionOperation(TestApp &app, void (*collect)(void *) = 0, void *data = 0)
 {
+  const App::CompletionEntry entry = App::completionEntry();
   loka::core::Operation turn;
   if (collect)
     collect(data);
   turn.settle();
   app.admitAndApplyWindows();
-  app.reconcileAtCompletion();
+  app.reconcileAtCompletion(entry);
   app.admitAndApplyWindows();
   turn.close();
   app.reclaimWindows();

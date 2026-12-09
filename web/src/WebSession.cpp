@@ -282,7 +282,7 @@ WebSession::Ingress WebEntry::run(WebSession &session,
   for (unsigned extra = 0; extra < 4 && session.app_->pending() && session.lifecycle_ == WebSession::RUNNING; ++extra)
   {
     loka::core::Operation turn;
-    session.app_->tail(turn, App::COMPLETION_OUTERMOST);
+    session.app_->tail(turn, entry);
   }
   session.execution_ = WebSession::IDLE;
   session.schedule(now);

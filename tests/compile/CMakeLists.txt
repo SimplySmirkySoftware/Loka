@@ -121,6 +121,16 @@ loka_compile_pin(branch-seat-registration-plan-copy
   ACCEPTS pins/accepts_branch-seat-registration-plan-copy.cpp
 )
 
+loka_compile_pin(scene-set-window
+  REFUSES pins/refuses_scene-set-window.cpp
+  ACCEPTS pins/accepts_scene_requests.cpp
+)
+
+loka_compile_pin(scene-manager-set-window
+  REFUSES pins/refuses_scene-manager-set-window.cpp
+  ACCEPTS pins/accepts_scene_requests.cpp
+)
+
 loka_compile_pin(scene-detach-is-seat-owned
   REFUSES pins/refuses_scene_detach.cpp
   ACCEPTS pins/accepts_scene_requests.cpp

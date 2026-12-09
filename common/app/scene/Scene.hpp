@@ -390,13 +390,11 @@ namespace loka
         {
           return rootDefinition_.get();
         }
+        /** Borrow the physical Window's revision for one binding or measurement admission. O(1). */
+        core::State<unsigned long> *textEnvironmentRevision() const;
         Window *getWindow() const
         {
           return window_;
-        }
-        void setWindow(Window *window)
-        {
-          window_ = window;
         }
         const SceneCompositionDiff &compositionDiff() const
         {
@@ -491,13 +489,13 @@ namespace loka
 
       private:
         friend class ::loka::app::LazyItemOffer;
-        /** Forward one synchronous leaf query during the mounted projection lifetime. O(1), no row walk. */
-        bool queryTextHeight(
-            const core::String &text, const TextStyle &style, const BlockStyle &block, int width, int &out) const
+        void setWindow(Window *window)
         {
-          return this->mountPhase_ == PROJECTION_AVAILABLE && this->platformController_
-                 && this->platformController_->queryTextHeight(text, style, block, width, out);
+          window_ = window;
         }
+        /** Forward one leaf measurement and compare its live inputs with the Window publication. O(1). */
+        bool queryTextHeight(
+            const core::String &text, const TextStyle &style, const BlockStyle &block, int width, int &out) const;
 
         void unmount()
         {

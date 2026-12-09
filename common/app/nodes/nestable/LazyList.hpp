@@ -184,10 +184,25 @@ namespace loka
       {
         typedef layout::LazySpans Spans;
         typedef Spans::Stamp Stamp;
-        static Stamp stamp(const Props &p, int width)
+
+      public:
+        static core::State<unsigned long> *measurementRevision(const scene::Scene *scene)
+        {
+          return scene ? scene->textEnvironmentRevision() : 0;
+        }
+
+      protected:
+        static unsigned long environment(const scene::Scene *scene)
+        {
+          const core::State<unsigned long> *revision = measurementRevision(scene);
+          return revision ? revision->get() : 0;
+        }
+
+      private:
+        static Stamp stamp(const Props &p, int width, const scene::Scene *scene)
         {
           const core::ListRevision &r = p.list->revision().get();
-          Stamp s = {p.list, r.structure, r.content, width, p.list->size()};
+          Stamp s = {p.list, r.structure, r.content, width, p.list->size(), environment(scene)};
           return s;
         }
         struct Input
@@ -219,14 +234,14 @@ namespace loka
         {
           return this->spans_.extent();
         }
-        bool seed(const LazyViewKey &key, unsigned long content, int &base) const
+        bool seed(const LazyViewKey &key, unsigned long content, int &base, const scene::Scene *scene = 0) const
         {
           const Props &p = this->props_;
           if (p.list->revision().get().content != content)
             return false;
           if (!key.window.count)
             return true;
-          return this->spans_.base(stamp(p, p.viewport ? p.viewport->get().width : 0), key.window.first, base);
+          return this->spans_.base(stamp(p, p.viewport ? p.viewport->get().width : 0, scene), key.window.first, base);
         }
         bool currentBase(const LazyViewKey &key, int &base) const
         {
@@ -241,14 +256,14 @@ namespace loka
                                   const scene::Scene *scene = 0)
         {
           const Props &p = this->props_;
-          const Input sample = {stamp(p, view.width), p.list->capacity(), p.viewport, view, p.margin};
+          const Input sample = {stamp(p, view.width, scene), p.list->capacity(), p.viewport, view, p.margin};
           const Stamp *completed = this->spans_.completedStamp();
           const bool unchanged = completed && *completed == sample.measurement;
           if (!(sample == this->last_))
           {
             changes.setDelivery(
                 publicationDelivery(this->last_.measurement, sample.measurement, p.list->revision().get().change.kind));
-            changes.applied(this->last_.measurement.width != view.width);
+            changes.applied(!this->last_.measurement.sameConstraints(sample.measurement));
             this->last_ = sample;
             ++this->serial_;
             this->syncSpans(sample, changes, scene);
@@ -295,7 +310,7 @@ namespace loka
           // the sampled row there so a missed publication still costs at most N.
           unsigned sampled = next.length;
           int sampledHeight = 0;
-          if (previous.list && previous.list == next.list && previous.width == next.width && change.count == 1)
+          if (previous.list && previous.list == next.list && previous.sameConstraints(next) && change.count == 1)
           {
             if ((change.kind == core::LIST_INSERT || change.kind == core::LIST_UPDATE) && change.first < next.length)
             {
@@ -362,9 +377,9 @@ namespace loka
           {
             this->allocate(count, &this->slice_);
           }
-          bool seed(const Inputs &inputs, const LazyViewKey &key, unsigned long content)
+          bool seed(const Inputs &inputs, const LazyViewKey &key, unsigned long content, const scene::Scene *scene)
           {
-            if (!inputs.seed(key, content, this->base_))
+            if (!inputs.seed(key, content, this->base_, scene))
               return false;
             this->adopted_ = inputs.liveProps().list;
             return true;
@@ -402,7 +417,7 @@ namespace loka
             const int width = placement.viewport.width;
             if (!layout::span_detail::dimension(width))
               return pass;
-            const Preparation offered(width);
+            const Preparation offered(width, Inputs::environment(scene));
             if (!(this->prepared_ == offered))
             {
               this->slice_.begin(count);
@@ -431,17 +446,19 @@ namespace loka
           layout::LazySlice slice_;
           struct Preparation
           {
-            explicit Preparation(int width = 0)
-                : width_(width)
+            explicit Preparation(int width = 0, unsigned long revision = 0)
+                : width_(width),
+                  revision_(revision)
             {
             }
             bool operator==(const Preparation &other) const
             {
-              return this->width_ == other.width_;
+              return this->width_ == other.width_ && this->revision_ == other.revision_;
             }
 
           private:
             int width_;
+            unsigned long revision_;
           };
           Preparation prepared_;
           ResidentPass *active_;
