@@ -1,5 +1,16 @@
 cmake_minimum_required(VERSION 3.15)
+
+include(cmake/LokaWebApp.cmake)
+_loka_web_project_mode(LOKA_WEB_SUBPROJECT)
+if(LOKA_WEB_SUBPROJECT AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+  message(FATAL_ERROR "Only the Web rail supports use as a subproject today")
+endif()
 project(Loka VERSION 0.0.8 LANGUAGES CXX)
+include(cmake/LokaWarnings.cmake)
+if(LOKA_WEB_SUBPROJECT)
+  add_subdirectory(web)
+  return()
+endif()
 
 option(LOKA_ENABLE_APPLE "Enable Apple platform targets" ON)
 option(LOKA_BUILD_SMIRKYCARD "Build the optional QuickJS Scene-switching experiment" OFF)
@@ -20,9 +31,7 @@ set(LOKA_SCRAPBOOK_R_HEADER_DIR
 option(LOKA_TOOLBOX_MULTIVERSAL_INTERFACES
   "Build Toolbox targets against Retro68's redistributable Multiversal Interfaces" OFF)
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LokaWarnings.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LokaStandalonePerformance.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LokaWebApp.cmake)
 
 macro(loka_suppress_arclite_link)
   if(LOKA_MACOS_SUPPRESS_ARCLITE_LINK)
@@ -1449,6 +1458,8 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/toolbox/host/CheckToolbarMeasurement.py)
     add_test(NAME scriptWebFileAssets COMMAND bash ${PROJECT_SOURCE_DIR}/tests/scripts/WebFileAssetsTest.sh)
     set_tests_properties(scriptWebFileAssets PROPERTIES SKIP_REGULAR_EXPRESSION "\\[skip\\]")
+    add_test(NAME scriptWebOutsideApp COMMAND bash ${PROJECT_SOURCE_DIR}/tests/scripts/WebOutsideAppTest.sh)
+    set_tests_properties(scriptWebOutsideApp PROPERTIES SKIP_RETURN_CODE 77)
     add_test(NAME scriptWebAppCatalog
       COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/scripts/WebAppCatalogTest.py)
     add_test(NAME scriptWebAppCatalogIntegration
@@ -1513,7 +1524,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
         $<TARGET_FILE:LokaLrpcTestTool>
         ${PROJECT_SOURCE_DIR}/example/ScrapbookUI/ASSETS.LRP)
     add_test(NAME scriptToolboxPicturePackDrift
-      COMMAND bash ${PROJECT_SOURCE_DIR}/tests/toolbox/picture-pack/check-drift.sh
+      COMMAND bash ${PROJECT_SOURCE_DIR}/tests/picture-pack/check-drift.sh
         $<TARGET_FILE:LokaLrpcTestTool>)
     add_test(NAME scriptLrpcResourceHeader
       COMMAND python3

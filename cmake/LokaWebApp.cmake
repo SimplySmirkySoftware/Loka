@@ -1,7 +1,18 @@
-# Definitions only: safe to include on native platforms.
-get_filename_component(LOKA_WEB_RAIL_DIR "${CMAKE_CURRENT_LIST_DIR}/../web" ABSOLUTE)
+include_guard(GLOBAL)
 
-get_filename_component(LOKA_WEB_REPOSITORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+# Functions can be called in the parent project after Loka's directory closes.
+get_filename_component(_rail_dir "${CMAKE_CURRENT_LIST_DIR}/../web" ABSOLUTE)
+set_property(GLOBAL PROPERTY LOKA_WEB_RAIL_DIR "${_rail_dir}")
+# Only Loka's root selects the build mode. A consumer may already have
+# included these helper definitions in a different directory.
+function(_loka_web_project_mode OUT)
+  set(_subproject OFF)
+  if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(_subproject ON)
+  endif()
+  set_property(GLOBAL PROPERTY LOKA_WEB_SUBPROJECT "${_subproject}")
+  set(${OUT} "${_subproject}" PARENT_SCOPE)
+endfunction()
 
 # Encode one scalar, never a CMake list. CMake strings cannot contain NUL.
 function(_loka_web_json_string OUT VALUE)
@@ -32,7 +43,11 @@ function(_loka_web_json_string OUT VALUE)
 endfunction()
 
 # The configure-known output specification is shared by application and validation.
-function(_loka_web_output_spec EXPORT_NAME OUTPUT_DIR)
+function(_loka_web_output_spec TARGET EXPORT_NAME OUTPUT_DIR)
+  get_property(_subproject GLOBAL PROPERTY LOKA_WEB_SUBPROJECT)
+  if(_subproject)
+    set(OUTPUT_DIR "${CMAKE_BINARY_DIR}/loka-web/${TARGET}")
+  endif()
   set(_output_properties OUTPUT_NAME RUNTIME_OUTPUT_DIRECTORY PREFIX SUFFIX PARENT_SCOPE)
   set(_OUTPUT_NAME "${EXPORT_NAME}" PARENT_SCOPE)
   set(_RUNTIME_OUTPUT_DIRECTORY "${OUTPUT_DIR}" PARENT_SCOPE)
@@ -43,8 +58,9 @@ endfunction()
 # One property per scalar preserves semicolons, including in directory names.
 # The count and indexed rows belong only to this configure's catalog producer.
 function(_loka_web_register TARGET EXPORT_NAME OUTPUT_DIR)
-  file(RELATIVE_PATH _source "${LOKA_WEB_REPOSITORY_ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}")
-  if(NOT _source MATCHES "^example/.")
+  file(RELATIVE_PATH _source "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
+  get_property(_subproject GLOBAL PROPERTY LOKA_WEB_SUBPROJECT)
+  if(NOT _subproject AND NOT _source MATCHES "^example/.")
     return()
   endif()
   get_property(_count GLOBAL PROPERTY LOKA_WEB_APP_COUNT)
@@ -53,7 +69,12 @@ function(_loka_web_register TARGET EXPORT_NAME OUTPUT_DIR)
   endif()
   math(EXPR _count "${_count} + 1")
   set_property(GLOBAL PROPERTY LOKA_WEB_APP_COUNT "${_count}")
-  get_filename_component(_name "${_source}" NAME)
+  if(_source STREQUAL "")
+    set(_source ".")
+    set(_name "${CMAKE_PROJECT_NAME}")
+  else()
+    get_filename_component(_name "${_source}" NAME)
+  endif()
   if(ARGC GREATER 3)
     set_property(GLOBAL APPEND PROPERTY LOKA_WEB_PREVIEW_INDICES "${_count}")
     set_property(GLOBAL PROPERTY LOKA_WEB_APP_${_count}_source "${ARGV3}")
@@ -70,7 +91,7 @@ function(_loka_web_register TARGET EXPORT_NAME OUTPUT_DIR)
 endfunction()
 
 function(_loka_web_relative_path VALUE)
-  if("${VALUE}" STREQUAL "" OR IS_ABSOLUTE "${VALUE}"
+  if("${VALUE}" STREQUAL "" OR IS_ABSOLUTE "${VALUE}" OR "${VALUE}" MATCHES "^~"
       OR "${VALUE}" MATCHES "(^|/)\\.\\.(/|$)|\\\\|^[A-Za-z]:|\\$<")
     message(FATAL_ERROR "Web catalog: invalid relative path: ${VALUE}")
   endif()
@@ -81,7 +102,13 @@ function(loka_finalize_web_apps)
   if(CMAKE_CONFIGURATION_TYPES)
     message(FATAL_ERROR "Web catalog: single-configuration builds only")
   endif()
-  set(_catalog "{\"version\":1,\"apps\":[")
+  get_property(_subproject GLOBAL PROPERTY LOKA_WEB_SUBPROJECT)
+  if(_subproject)
+    set(_version 2)
+  else()
+    set(_version 1)
+  endif()
+  set(_catalog "{\"version\":${_version},\"apps\":[")
   set(_separator "")
   foreach(_kind IN ITEMS APP PREVIEW)
     get_property(_indices GLOBAL PROPERTY LOKA_WEB_${_kind}_INDICES)
@@ -99,11 +126,17 @@ function(loka_finalize_web_apps)
         message(FATAL_ERROR "Web catalog: duplicate identity: ${_target}")
       endif()
       set(_seen_${_target} TRUE)
+      if(_subproject AND (_sourceDir MATCHES "^[.][.](/|$)" OR IS_ABSOLUTE "${_sourceDir}"))
+        message(FATAL_ERROR "Web catalog: ${_target} is outside the top-level source tree: ${_sourceDir}")
+      endif()
       _loka_web_relative_path("${_sourceDir}")
-      if(NOT _sourceDir MATCHES "^example/.")
+      if(_subproject AND NOT _sourceDir STREQUAL "." AND _sourceDir MATCHES "(^|/)[.](/|$)|//|/$")
+        message(FATAL_ERROR "Web catalog: aliased source directory: ${_sourceDir}")
+      endif()
+      if(NOT _subproject AND NOT _sourceDir MATCHES "^example/.")
         message(FATAL_ERROR "Web catalog: source directory must be below example/")
       endif()
-      _loka_web_output_spec("${_exportName}" "${_outputDir}")
+      _loka_web_output_spec("${_target}" "${_exportName}" "${_outputDir}")
       file(RELATIVE_PATH _js "${CMAKE_BINARY_DIR}"
         "${_RUNTIME_OUTPUT_DIRECTORY}/${_PREFIX}${_OUTPUT_NAME}${_SUFFIX}")
       _loka_web_relative_path("${_js}")
@@ -111,8 +144,12 @@ function(loka_finalize_web_apps)
       if(_kind STREQUAL "PREVIEW")
         _loka_web_relative_path("${_source}")
         get_filename_component(_file "${_source}" NAME)
+        set(_expected "previews/${_file}")
+        if(NOT _sourceDir STREQUAL ".")
+          set(_expected "${_sourceDir}/${_expected}")
+        endif()
         if(NOT _file MATCHES "^[A-Za-z0-9_]+[.]cpp$"
-            OR NOT _source STREQUAL "${_sourceDir}/previews/${_file}")
+            OR NOT _source STREQUAL "${_expected}")
           message(FATAL_ERROR "Web catalog: invalid preview source: ${_source}")
         endif()
         if(DEFINED "_seen_source_${_source}")
@@ -154,13 +191,18 @@ function(loka_finalize_web_apps)
 endfunction()
 
 function(_loka_web_executable TARGET EXPORT_NAME)
-  add_executable(${TARGET} ${ARGN} ${LOKA_WEB_RAIL_DIR}/entry/WebEntry.cpp)
-  target_include_directories(${TARGET} PRIVATE ${LOKA_WEB_RAIL_DIR}/entry)
+  get_property(_rail_dir GLOBAL PROPERTY LOKA_WEB_RAIL_DIR)
+  add_executable(${TARGET} ${ARGN} ${_rail_dir}/entry/WebEntry.cpp)
+  target_include_directories(${TARGET} PRIVATE ${_rail_dir}/entry)
   target_link_libraries(${TARGET} PRIVATE LokaWebCore)
-  target_compile_options(${TARGET} PRIVATE -UTEST_BUILD -ULOKA_DIAG -fno-exceptions -fno-rtti -Werror)
+  target_compile_options(${TARGET} PRIVATE -UTEST_BUILD -ULOKA_DIAG -fno-exceptions -fno-rtti)
+  get_property(_subproject GLOBAL PROPERTY LOKA_WEB_SUBPROJECT)
+  if(NOT _subproject)
+    target_compile_options(${TARGET} PRIVATE -Werror)
+  endif()
   set_target_properties(${TARGET} PROPERTIES
     CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
-  _loka_web_output_spec("${EXPORT_NAME}" "${CMAKE_CURRENT_BINARY_DIR}")
+  _loka_web_output_spec("${TARGET}" "${EXPORT_NAME}" "${CMAKE_CURRENT_BINARY_DIR}")
   foreach(_property IN LISTS _output_properties)
     set_property(TARGET ${TARGET} PROPERTY ${_property} "${_${_property}}")
   endforeach()
@@ -170,15 +212,15 @@ function(_loka_web_executable TARGET EXPORT_NAME)
     -sMODULARIZE=1 -sEXPORT_NAME=${EXPORT_NAME} -sENVIRONMENT=web
     -sDYNAMIC_EXECUTION=0 -sEXPORT_ES6=0 -sINVOKE_RUN=1 -sWASM_ASYNC_COMPILATION=1
     "-sINCOMING_MODULE_JS_API=['locateFile']"
-    "--js-library=${LOKA_WEB_RAIL_DIR}/js/library.js"
-    "--pre-js=${LOKA_WEB_RAIL_DIR}/js/style-vocab.js"
-    "--pre-js=${LOKA_WEB_RAIL_DIR}/js/text.js"
-    "--post-js=${LOKA_WEB_RAIL_DIR}/js/api.js")
+    "--js-library=${_rail_dir}/js/library.js"
+    "--pre-js=${_rail_dir}/js/style-vocab.js"
+    "--pre-js=${_rail_dir}/js/text.js"
+    "--post-js=${_rail_dir}/js/api.js")
   set_property(TARGET ${TARGET} APPEND PROPERTY LINK_DEPENDS
-    ${LOKA_WEB_RAIL_DIR}/js/library.js
-    ${LOKA_WEB_RAIL_DIR}/js/style-vocab.js
-    ${LOKA_WEB_RAIL_DIR}/js/text.js
-    ${LOKA_WEB_RAIL_DIR}/js/api.js)
+    ${_rail_dir}/js/library.js
+    ${_rail_dir}/js/style-vocab.js
+    ${_rail_dir}/js/text.js
+    ${_rail_dir}/js/api.js)
 endfunction()
 
 # One inventory per module. The response file changes only with membership;
@@ -269,6 +311,7 @@ function(loka_add_web_previews PREFIX)
   if(PREVIEW_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "loka_add_web_previews: expected SOURCES before extra sources")
   endif()
+  get_property(_rail_dir GLOBAL PROPERTY LOKA_WEB_RAIL_DIR)
   # The directory is literal: only the file name is a pattern.
   string(REGEX REPLACE "([][*?])" "[\\1]" _literal "${CMAKE_CURRENT_SOURCE_DIR}")
   file(GLOB _files LIST_DIRECTORIES false CONFIGURE_DEPENDS "${_literal}/previews/*.cpp")
@@ -281,14 +324,14 @@ function(loka_add_web_previews PREFIX)
       message(FATAL_ERROR "Invalid Web preview filename: ${_file}")
     endif()
     set(_target "${PREFIX}_${CMAKE_MATCH_1}")
-    file(RELATIVE_PATH _source "${LOKA_WEB_REPOSITORY_ROOT}" "${_file}")
+    file(RELATIVE_PATH _source "${CMAKE_SOURCE_DIR}" "${_file}")
     if(TARGET "${_target}")
       get_target_property(_previous "${_target}" SOURCES)
       list(GET _previous 0 _previous)
       message(FATAL_ERROR "Duplicate Web preview target ${_target}: ${_source} conflicts with ${_previous}")
     endif()
     _loka_web_executable("${_target}" "${_target}" "${_file}"
-      "${LOKA_WEB_RAIL_DIR}/entry/WebPreviewEntry.cpp" ${PREVIEW_SOURCES})
+      "${_rail_dir}/entry/WebPreviewEntry.cpp" ${PREVIEW_SOURCES})
     _loka_web_embed_assets("${_target}" assets previews/assets)
     target_include_directories("${_target}" PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     _loka_web_register("${_target}" "${_target}" "${CMAKE_CURRENT_BINARY_DIR}" "${_source}")

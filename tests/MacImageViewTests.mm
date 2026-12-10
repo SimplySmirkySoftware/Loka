@@ -6,8 +6,8 @@
 #include "app/nodes/Text.hpp"
 #include "app/nodes/nestable/RowColumn.hpp"
 #include "support/TestVerify.hpp"
+#include "support/MacDrawnImage.hpp"
 #include <cstring>
-#include <objc/runtime.h>
 #include <cstdlib>
 
 @interface NSObject (LokaImageViewTestMessages)
@@ -102,14 +102,7 @@ namespace
     return view;
   }
 
-  NSImage *drawnImage(NSView *view)
-  {
-    // Read the view's private slot through the runtime (KVC does not map
-    // "image" to the trailing-underscore ivar) instead of adding a getter.
-    Ivar ivar = class_getInstanceVariable([view class], "image_");
-    LOKA_VERIFY(ivar != 0);
-    return (NSImage *)object_getIvar(view, ivar);
-  }
+  using loka::testing::drawnImage;
 } // namespace
 
 void testMacImageViewConvertsBitmapToDeviceRGB()
