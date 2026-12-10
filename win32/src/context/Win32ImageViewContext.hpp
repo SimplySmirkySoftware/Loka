@@ -9,6 +9,14 @@
 
 namespace loka
 {
+  namespace dsl
+  {
+    namespace testing
+    {
+      class Win32ImageViewTestAccess;
+    }
+  } // namespace dsl
+
   namespace app
   {
     namespace scene
@@ -44,6 +52,7 @@ protected:
   virtual void onNativeFact(loka::app::scene::NodeLifecycleFact previous, loka::app::scene::NodeLifecycleFact next);
 
 private:
+  friend class loka::dsl::testing::Win32ImageViewTestAccess;
   void applyAttachedPresentation();
   void applyDetachedPresentation();
   void bindImage();
