@@ -36,6 +36,7 @@ namespace webtest
     SKIN_MARGIN,
     SKIN_INHERITED,
     SKIN_OVERFLOW,
+    TEXT_HEIGHT_FAMILIES,
     LAYOUT_CELL_COUNT
   };
   inline LayoutCell &layoutCell()
@@ -154,6 +155,11 @@ namespace webtest
                   << (VStack().gap(0) << (HStack().alignVertical(VERTICAL_ALIGNMENT_CENTER) << ScrollBar())
                                       << (HStack().alignVertical(VERTICAL_ALIGNMENT_CENTER) << ScrollBar())
                                       << Text("after")));
+        break;
+      case TEXT_HEIGHT_FAMILIES:
+        c.declare(Box().width(53) << (VStack().gap(0)
+                                      << (Text("system height sample") + BlockStyle().wrap(TEXT_WRAP_CHAR))
+                                      << (Text("mono height sample") + Monospace + BlockStyle().wrap(TEXT_WRAP_CHAR))));
         break;
       case TEXT_ONLY:
         c.declare(Text("plain"));

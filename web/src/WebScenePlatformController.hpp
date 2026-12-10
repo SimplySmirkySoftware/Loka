@@ -37,6 +37,13 @@ public:
   virtual void requestRelayout();
   /** Cost: Scene completion once; one own root native query and bounded route lookup. */
   virtual bool readNativeFocus(loka::app::scene::NodeContext *&out);
+  /** Cost: each LazyItemOffer query from lazyHeight builds one string (UTF-8 normalization and two breaker passes).
+      Temporaries are freed on return. No list rows are walked. */
+  virtual bool queryTextHeight(const loka::core::String &,
+                               const loka::app::TextStyle &,
+                               const loka::app::BlockStyle &,
+                               int width,
+                               int &out) const;
   /** Cost: layout natural-size query; one own text run, O(scalars), no tree walk. */
   virtual bool queryNaturalWidth(loka::app::scene::Node *, short &) const;
   /** Cost: layout natural-size query; one normalized temporary and service query for one leaf. */

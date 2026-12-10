@@ -2,6 +2,7 @@
 #include "WebSession.hpp"
 #include "WebScenePlatformController.hpp"
 #include "FakeBoundary.hpp"
+#include "WebTestAccess.hpp"
 #include "support/TestVerify.hpp"
 #include "support/LifecycleFactTestAccess.hpp"
 #include "platform/String.hpp"
@@ -378,6 +379,76 @@ namespace
   {
     ::operator delete(p);
   }
+  void TextHeightAgreement()
+  {
+    Rig rig;
+    const TextStyle styles[] = {TextStyle(), Monospace, FontSize<24>() + Bold};
+    const short widths[] = {SHRT_MAX, 20, 21, 0, 50, 50, 1};
+    const char *labels[] = {"x", "abc", "abc", "a\nb", "a\n", "", "abcd"};
+    const int lines[] = {1, 2, 1, 2, 2, 1, 1};
+    for (unsigned key = 0; key < sizeof(styles) / sizeof(styles[0]); ++key)
+    {
+      const WebTextDescriptor descriptor = WebMetricDescriptor(WebFontKey(styles[key]));
+      const int ascent = 10 + key * 3;
+      webtest::descriptorMetrics[webtest::MetricKey(descriptor.data(), descriptor.data() + descriptor.count())] =
+          std::make_pair(ascent, 3);
+      for (unsigned i = 0; i < sizeof(widths) / sizeof(widths[0]); ++i)
+      {
+        const BlockStyle block = BlockStyle().wrap(i == 6 ? TEXT_WRAP_NONE : TEXT_WRAP_CHAR);
+        rig.apply(labels[i], styles[key], block);
+        rig.state.width = widths[i];
+        rig.visit();
+        const loka::core::String value(labels[i]);
+        int answer = -1;
+        LOKA_VERIFY(rig.controller->queryTextHeight(value, styles[key], block, widths[i], answer));
+        LOKA_VERIFY(answer == rig.state.height && answer == lines[i] * (ascent + 3));
+        int painted = -1;
+        LOKA_VERIFY(rig.controller->queryTextHeight(value, styles[key] + Red, block, widths[i], painted));
+        LOKA_VERIFY(painted == answer);
+      }
+    }
+  }
+  void TextHeightRefusals()
+  {
+    Rig rig;
+    rig.visit();
+    const loka::core::String value("other");
+    const unsigned probes = webtest::routeProbes;
+    webtest::calls.clear();
+    int out = -77;
+    const unsigned builds = webtest::textBuilds;
+    LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), -1, out) && out == -77);
+    LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), SHRT_MAX + 1, out) && out == -77);
+    LOKA_VERIFY(webtest::textBuilds == builds);
+    // A protocol break asserts inside the shared builder, as for a leaf build; only NDEBUG reaches the false.
+#ifdef NDEBUG
+    const int statuses[] = {WEB_MEASURE_REFUSED, WEB_MEASURE_PROTOCOL};
+#else
+    const int statuses[] = {WEB_MEASURE_REFUSED};
+    std::puts("[skip] query PROTOCOL release: requires NDEBUG; debug death tested by text-protocol-death");
+#endif
+    for (unsigned i = 0; i < sizeof(statuses) / sizeof(statuses[0]); ++i)
+    {
+      webtest::measureStatus = statuses[i];
+      webtest::failMetrics = 1;
+      LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out == -77);
+      webtest::failAdvance = 1;
+      LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out == -77);
+    }
+    webtest::measureStatus = WEB_MEASURE_REFUSED;
+    loka::core::LokaAllocSetBackend(&Allocate, &Free);
+    for (int stage = 1; stage <= 5; ++stage)
+    {
+      failAllocation = stage;
+      LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out == -77);
+    }
+    loka::core::LokaAllocSetBackend(0, 0);
+    LOKA_VERIFY(rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out > 0);
+    LOKA_VERIFY(webtest::calls.empty() && webtest::routeProbes == probes && !webtest::task(loka::web::RETRY));
+    const unsigned afterQueries = webtest::textBuilds;
+    rig.visit();
+    LOKA_VERIFY(webtest::textBuilds == afterQueries && rig.text() == "old");
+  }
   void AllocationStages()
   {
     // Backend is installed only across allocation-balanced build scopes.
@@ -541,10 +612,12 @@ void WebTextProjectionTests()
   ReuseAndKeepLast();
   FailureExits();
   AllocationStages();
+  TextHeightAgreement();
+  TextHeightRefusals();
   NaturalCharacterization();
   NaturalAndMemo();
   SceneRouting();
-  std::puts("6 Web text projection groups passed");
+  std::puts("9 Web text projection groups passed");
 }
 void WebTextProtocolDeath()
 {

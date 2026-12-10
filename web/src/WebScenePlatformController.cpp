@@ -295,15 +295,34 @@ namespace
       return cell->props.onClick_;
     return 0;
   }
+  // Plain Text layout and the row measurement query each read one completed extent, without walking rows.
+  int TextAdvance(const WebTextSnapshot &snapshot)
+  {
+    return snapshot.extent().height;
+  }
   /** Cost: leaf layout once; O(1) own offer/snapshot, before coordinate checks. */
   int LeafHeight(Node &node, int offeredHeight, const WebTextSnapshot *snapshot)
   {
     if (node.asCellNode())
       return offeredHeight > 0 ? offeredHeight : loka::app::layout::FallbackControlMetrics::kCellHeight;
-    const int measured = snapshot ? snapshot->extent().height : 0;
+    const int measured = snapshot ? TextAdvance(*snapshot) : 0;
     return measured + (node.asButtonNode() && snapshot ? 2 * (kWebButtonInsetY + kWebButtonBorder) : 0);
   }
 } // namespace
+bool WebScenePlatformController::queryTextHeight(
+    const loka::core::String &text, const TextStyle &style, const BlockStyle &block, int width, int &out) const
+{
+  if (width < 0 || width > SHRT_MAX)
+    return false;
+  const WebTextConstraint constraint(WebFontKey(style), block, static_cast<short>(width));
+  WebTextSnapshot *built = 0;
+  if (WebTextLayout::build(text, constraint, false, built) != WEB_MEASURE_OK)
+    return false;
+  WebTextSlot temporary;
+  temporary.replace(built);
+  out = TextAdvance(*built);
+  return true;
+}
 bool WebScenePlatformController::queryNaturalWidth(Node *node, short &out) const
 {
   if (node && node->asImageViewNode())
