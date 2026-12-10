@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and test eight Web text-height mutations, then restore and verify the candidate."""
+"""Build and test ten Web text-height mutations, then restore and verify the candidate."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,7 +9,7 @@ controller = root / "web/src/WebScenePlatformController.cpp"
 build_dir = root / "build/wasm/testing"
 build = ["cmake", "--build", str(build_dir), "--target", "LokaWebTests", "-j8"]
 test = ["ctest", "--test-dir", str(build_dir), "-R", "^webRail$", "-j4",
-        "--timeout", "120", "--output-on-failure", "--no-tests=error"]
+        "--timeout", "300", "--output-on-failure", "--no-tests=error"]
 log_dir = Path(tempfile.mkdtemp(prefix="web-text-height-", dir="/tmp"))
 mutations = [
     ("width", "out = TextAdvance(*built);", "out = built->extent().width;"),
@@ -22,6 +22,10 @@ mutations = [
     ("leak-success", "  temporary.replace(built);\n", "  (void)temporary;\n"),
     ("drop-truncation", "const WebTextConstraint constraint(WebFontKey(style), block,",
      "BlockStyle plain = block;\n  plain.hasTruncation_ = false;\n  const WebTextConstraint constraint(WebFontKey(style), plain,"),
+    ("clamp-width", "static_cast<short>(width)", "static_cast<short>(width < 1 ? 1 : width)"),
+    ("word-as-char", "const WebTextConstraint constraint(WebFontKey(style), block,",
+     "BlockStyle wrapping = block;\n  if (wrapping.hasWrap_ && wrapping.wrap_ == TEXT_WRAP_WORD)\n"
+     "    wrapping.wrap(TEXT_WRAP_CHAR);\n  const WebTextConstraint constraint(WebFontKey(style), wrapping,"),
 ]
 
 

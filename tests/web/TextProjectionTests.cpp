@@ -387,36 +387,60 @@ namespace
       --outstandingSnapshotBlocks;
     ::operator delete(p);
   }
+  void SweepTextHeight(Rig &rig, const TextStyle &style, const BlockStyle &block)
+  {
+    const char *labels[] = {"", "x", "abc", "a\nb", "ab\n", "aa bb cc", "a\n\nb c"};
+    const TextStyle paintedStyle = style + Red;
+    for (unsigned i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i)
+    {
+      const loka::core::String value(labels[i]);
+      rig.apply(labels[i], style, block);
+      for (short width = 0; width <= 40; ++width)
+      {
+        rig.state.width = width;
+        rig.visit();
+        int answer = -1;
+        LOKA_VERIFY(rig.controller->queryTextHeight(value, style, block, width, answer));
+        LOKA_VERIFY(answer == rig.state.height);
+        int painted = -1;
+        LOKA_VERIFY(rig.controller->queryTextHeight(value, paintedStyle, block, width, painted));
+        LOKA_VERIFY(painted == answer);
+      }
+    }
+  }
   void TextHeightAgreement()
   {
     Rig rig;
     const TextStyle styles[] = {TextStyle(), Monospace, FontSize<24>() + Bold};
-    const short widths[] = {SHRT_MAX, 20, 21, 0, 50, 50, 1, 50};
-    const char *labels[] = {"x", "abc", "abc", "a\nb", "a\n", "", "abcd", "a\nb"};
-    const int lines[] = {1, 2, 1, 2, 2, 1, 1, 1};
+    const TextWrap wraps[] = {TEXT_WRAP_NONE, TEXT_WRAP_CHAR, TEXT_WRAP_WORD};
     for (unsigned key = 0; key < sizeof(styles) / sizeof(styles[0]); ++key)
     {
       const WebTextDescriptor descriptor = WebMetricDescriptor(WebFontKey(styles[key]));
       const int ascent = 10 + key * 3;
       webtest::descriptorMetrics[webtest::MetricKey(descriptor.data(), descriptor.data() + descriptor.count())] =
           std::make_pair(ascent, 3);
-      for (unsigned i = 0; i < sizeof(widths) / sizeof(widths[0]); ++i)
+      for (unsigned i = 0; i < sizeof(wraps) / sizeof(wraps[0]); ++i)
       {
-        // Case 7: an ellipsis keeps one line, so a query that dropped truncation would answer two.
-        const BlockStyle block = i == 7 ? BlockStyle().wrap(TEXT_WRAP_CHAR).truncation(TEXT_TRUNCATION_ELLIPSIS)
-                                        : BlockStyle().wrap(i == 6 ? TEXT_WRAP_NONE : TEXT_WRAP_CHAR);
-        rig.apply(labels[i], styles[key], block);
-        rig.state.width = widths[i];
-        rig.visit();
-        const loka::core::String value(labels[i]);
-        int answer = -1;
-        LOKA_VERIFY(rig.controller->queryTextHeight(value, styles[key], block, widths[i], answer));
-        LOKA_VERIFY(answer == rig.state.height && answer == lines[i] * (ascent + 3));
-        int painted = -1;
-        LOKA_VERIFY(rig.controller->queryTextHeight(value, styles[key] + Red, block, widths[i], painted));
-        LOKA_VERIFY(painted == answer);
+        BlockStyle block;
+        block.wrap(wraps[i]);
+        SweepTextHeight(rig, styles[key], block);
+        SweepTextHeight(rig, styles[key], block.truncation(TEXT_TRUNCATION_ELLIPSIS));
       }
     }
+
+    // The fake system font advances 7 pixels per character and 13 per line.
+    const TextStyle system;
+    BlockStyle chars = BlockStyle().wrap(TEXT_WRAP_CHAR);
+    const BlockStyle words = BlockStyle().wrap(TEXT_WRAP_WORD);
+    int answer = -1;
+    LOKA_VERIFY(rig.controller->queryTextHeight(loka::core::String("ab\n"), system, chars, 0, answer)
+                && answer == 2 * 13);
+    const loka::core::String phrase("aa bb cc");
+    LOKA_VERIFY(rig.controller->queryTextHeight(phrase, system, words, 28, answer) && answer == 3 * 13);
+    LOKA_VERIFY(rig.controller->queryTextHeight(phrase, system, chars, 28, answer) && answer == 2 * 13);
+    const BlockStyle ellipsis = chars.truncation(TEXT_TRUNCATION_ELLIPSIS);
+    LOKA_VERIFY(rig.controller->queryTextHeight(loka::core::String("a\nb"), system, ellipsis, SHRT_MAX, answer)
+                && answer == 13);
   }
   void TextHeightRefusals()
   {
@@ -447,13 +471,13 @@ namespace
     }
     webtest::measureStatus = WEB_MEASURE_REFUSED;
     loka::core::LokaAllocSetBackend(&Allocate, &Free);
+    const int entryBlocks = outstandingSnapshotBlocks;
     for (int stage = 1; stage <= 5; ++stage)
     {
       failAllocation = stage;
       LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out == -77);
+      LOKA_VERIFY(outstandingSnapshotBlocks == entryBlocks);
     }
-    // A successful query releases every snapshot block it took before returning.
-    const int entryBlocks = outstandingSnapshotBlocks;
     LOKA_VERIFY(rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out > 0);
     LOKA_VERIFY(outstandingSnapshotBlocks == entryBlocks);
     loka::core::LokaAllocSetBackend(0, 0);
