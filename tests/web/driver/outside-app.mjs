@@ -32,10 +32,10 @@ for (const app of catalog.apps) {
     ? `const img = document.querySelector('img');
        await img.decode();
        const box = img.getBoundingClientRect();
-       if (img.checkVisibility({visibilityProperty: true}) && box.width > 0 && box.height > 0)
+       if (img.checkVisibility({visibilityProperty: true, opacityProperty: true}) && box.width > 0 && box.height > 0)
          document.body.dataset.observed = img.naturalWidth + 'x' + img.naturalHeight;`
     : `const pane = document.querySelector('body > div[data-loka-token]');
-       if (pane.checkVisibility({visibilityProperty: true})) document.body.dataset.observed = pane.textContent.trim();`;
+       if (pane.checkVisibility({visibilityProperty: true, opacityProperty: true})) document.body.dataset.observed = pane.innerText.trim();`;
   const host = `<script nonce="outside">
     window.acquireVsCodeApi = () => ({async postMessage(message) {
       if (message.type === 'started' && message.status === 0) { ${observe} }
