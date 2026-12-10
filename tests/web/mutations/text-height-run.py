@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and test ten Web text-height mutations, then restore and verify the candidate."""
+"""Build and test twelve Web text-height mutations, then restore and verify the candidate."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -23,6 +23,9 @@ mutations = [
     ("drop-truncation", "const WebTextConstraint constraint(WebFontKey(style), block,",
      "BlockStyle plain = block;\n  plain.hasTruncation_ = false;\n  const WebTextConstraint constraint(WebFontKey(style), plain,"),
     ("clamp-width", "static_cast<short>(width)", "static_cast<short>(width < 1 ? 1 : width)"),
+    ("width-low-byte", "constraint(WebFontKey(style), block, static_cast<short>(width))",
+     "constraint(WebFontKey(style), block, static_cast<short>(width & 0xff))"),
+    ("take-token", "  WebTextSnapshot *built = 0;\n", "  WebTextSnapshot *built = 0;\n  (void)this->session_.tokens().take();\n"),
     ("word-as-char", "const WebTextConstraint constraint(WebFontKey(style), block,",
      "BlockStyle wrapping = block;\n  if (wrapping.hasWrap_ && wrapping.wrap_ == TEXT_WRAP_WORD)\n"
      "    wrapping.wrap(TEXT_WRAP_CHAR);\n  const WebTextConstraint constraint(WebFontKey(style), wrapping,"),

@@ -435,6 +435,8 @@ namespace
     int answer = -1;
     LOKA_VERIFY(rig.controller->queryTextHeight(loka::core::String("ab\n"), system, chars, 0, answer)
                 && answer == 2 * 13);
+    // Width 257 keeps one line; a query that lost the width's high byte would wrap at 1.
+    LOKA_VERIFY(rig.controller->queryTextHeight(loka::core::String("abc"), system, chars, 257, answer) && answer == 13);
     const loka::core::String phrase("aa bb cc");
     LOKA_VERIFY(rig.controller->queryTextHeight(phrase, system, words, 28, answer) && answer == 3 * 13);
     LOKA_VERIFY(rig.controller->queryTextHeight(phrase, system, chars, 28, answer) && answer == 2 * 13);
@@ -448,6 +450,7 @@ namespace
     rig.visit();
     const loka::core::String value("other");
     const unsigned probes = webtest::routeProbes;
+    const uint32_t tokenBefore = rig.session.tokens().take();
     webtest::calls.clear();
     int out = -77;
     const unsigned builds = webtest::textBuilds;
@@ -482,6 +485,7 @@ namespace
     LOKA_VERIFY(outstandingSnapshotBlocks == entryBlocks);
     loka::core::LokaAllocSetBackend(0, 0);
     LOKA_VERIFY(webtest::calls.empty() && webtest::routeProbes == probes && !webtest::task(loka::web::RETRY));
+    LOKA_VERIFY(rig.session.tokens().take() == tokenBefore + 1);
     const unsigned afterQueries = webtest::textBuilds;
     rig.visit();
     LOKA_VERIFY(webtest::textBuilds == afterQueries && rig.text() == "old");
