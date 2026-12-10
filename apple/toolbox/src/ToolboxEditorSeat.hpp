@@ -6,6 +6,14 @@
 #include <Events.h>
 #include <cstddef>
 
+namespace loka
+{
+  namespace app
+  {
+    class TextDocumentEditorNode;
+  }
+} // namespace loka
+
 /** Borrowed editor behavior. The controller ledger owns native-handle facts;
     native focus belongs to the controller ledger, never the seat. */
 class ToolboxEditorSeat
@@ -37,6 +45,8 @@ public:
   /** Offer an Edit command; false means this seat did not handle it. */
   virtual bool editVerb(loka::app::EditVerb) = 0;
   /** Unicode-row admission only; TE admission uses the captured ledger handle. */
+  /** Controller transition for a store-backed row. Legacy rows use their native ledger. */
+  virtual void documentFocus(bool) {}
   virtual bool hasNativeHandle() const = 0;
 };
 #endif

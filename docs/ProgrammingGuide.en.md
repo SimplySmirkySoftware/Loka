@@ -1212,6 +1212,97 @@ and writing the fact state yourself makes the app a second writer of a rail
 result channel (a recorded debt in SimpleViewer, not a pattern). The rails'
 ranges, bars and commit rules are in [ScrollViewDesign.md](ScrollViewDesign.md).
 
+### Vertical rows of different heights
+
+Include `app/nodes/nestable/LazyList.hpp`. Give the component Props an exact
+`int lazyHeight(const loka::app::LazyItemOffer &offer) const` member. Compute a
+height in 1..SHRT_MAX from the offered width and the fields copied and compared
+by the Props. The measurement runs synchronously and must be deterministic and
+side-effect free. It can run for an item that has never had a component.
+
+```cpp
+c.declare(ScrollView(this->viewport_)
+          << LazyList(cards, reservation::SeatNodes<CardNodes>(), maximum)
+                 .margin(1).viewport(*this->viewport_.state()));
+```
+
+For plain Text, call `offer.queryTextHeight(text, style, block, leafWidth, out)`
+inside `lazyHeight`. Share the functions that produce the text and style values
+with the component's composition. Subtract horizontal padding from
+`offer.width` to get the leaf width. A negative leaf width clamps to zero.
+On success, `out` holds the logical vertical advance of that Text leaf at that
+width, including any rail-specific minimum or inset. Add the row's own
+vertical padding, siblings and gaps to obtain the row height. Keep both widths
+within SHRT_MAX and the final height in 1..SHRT_MAX.
+
+The offer and its address are borrowed only for the callback. A refused query
+leaves `out` untouched. Later successful queries still write their own answers. Even if the
+row returns a fallback or another query has invalid dimensions, a source refusal empties the selection until the next distinct input
+change, including a scroll. A resident-only refusal skips child placement until
+another Canvas traversal. An eligible immediate delta from a READY predecessor
+reads one source row for UPDATE or INSERT and zero for REMOVE. A rebuild reads
+up to N rows and reuses any delta sample.
+
+Null supports this query. Its multiline line frames use `std::vector::reserve`,
+whose allocation failure cannot be reported as a refusal. Other rails currently
+decline it. The planned Win32 measurement uses origin zero, so even at default
+scaling its height will be an estimate near wrap thresholds.
+
+The seat recipe covers one complete component. Size its positive maximum for the
+largest window you intend to display. For viewport height H ≥ 1, minimum row
+height h, margin m and N items, the window contains at most
+`min(N, 1 + ceil((H - 1) / h) + 2*m)` items. A five-pixel viewport can intersect
+three three-pixel rows. Margin defaults to one row per side and applies only to
+a nonempty intersection. A demand beyond the maximum asserts in
+assertion-enabled builds. In Release the seat refuses that demand and preserves
+any installed generation. Reserved list capacity has a separate admission
+limit.
+
+Scroll position stays in content coordinates. There is no scroll anchoring:
+growing an earlier row shifts the rows below it. The native range follows the
+current source extent. During refused replacement the installed generation can
+still show its old components and base. Refused retained Props assert in
+assertion-enabled builds. In Release the component keeps its old Props and
+height. If it cannot supply a valid height at the new width, layout skips that
+generation's children and preserves the full bottom.
+
+### A chat list with several component types
+
+Include `app/nodes/nestable/LazyMatch.hpp`. Give each message a
+`Kind lazyKind() const` member. It returns a copyable, assignable value whose
+`<` result works as a condition (an enum is the usual choice), and it must be a
+pure function of the row value. Include the kind, text and other rendering and
+height inputs in the row's equality. Each arm supplies component Props with
+an allocation-free, callback-free `explicit UserBubble(const Message &)`
+constructor (substitute the arm's Props type) and the same `lazyHeight`
+contract as LazyList.
+
+```cpp
+c.declare(ScrollView(this->viewport_)
+          << LazyMatch(messages, ChatSeats(), 35)
+                 .arm<UserBubble>(Message::USER)
+                 .arm<BotBubble>(Message::BOT)
+                 .otherwise<DayHeader>()
+                 .margin(2).viewport(*this->viewport_.state()));
+```
+
+The first matching arm wins. Use the discriminator's exact type for case
+values. You can declare up to eight arms including the optional, terminal
+`otherwise`. Without a fallback, an unmatched row anywhere in the source
+makes the list extent invalid. Edit a message through the ordinary list
+update. A switch between two visible arms replaces the entire window, even
+when both arms use the same Props type and height. Every row in that window
+loses its local state and focus. Keep anything that must survive in the model.
+
+Declare each arm's component and all its outer-bank descendants in
+`ChatSeats`, including multiplicities. The reservation scales their **sum**
+by M. There is room for 29 authored leaf descriptors before grouping equal
+slot classes. M must be in 1..64 and cover the largest supported viewport
+including both margins. At 480 pixels with margin two, rows at least 16 pixels
+tall need at most 35 slots. Eight-pixel rows can demand 65 at an unaligned
+origin. Increase the minimum height or reduce the supported viewport or margin
+to fit. Release preserves the installed window when demand exceeds M.
+
 ### `LazyView()` / `LazyColumn()` / `LazyRow()`
 
 A typed per-item node recipe and positive maximum window are required, including
@@ -1681,6 +1772,20 @@ fixed-at-creation rule. For example:
 ```cpp
 ClipBox().height(240) << ImageView().image(this->photo_.state());
 ```
+
+To show a picture shipped with the app, write `ImageView().file("Pictures/map.png").size(240, 160)`.
+Use one file name or one folder and a file name, separated by `/`. Empty names, `.`, `..`,
+backslashes and colons are refused. You can also pass a `File` directly. Supported image
+formats depend on the target. Web accepts PNG, GIF and baseline or progressive JPEG
+headers. A failed load keeps the previous picture, or leaves the view
+empty on its first load. Hiding the picture with `Show` drops it. Showing it again reads the file anew.
+
+On Web, put read-only files in the app's `assets/` folder. For example,
+`ImageView().file("Pictures/map.png")` opens `assets/Pictures/map.png`.
+Previews also include files from `previews/assets/` under the same names.
+Give preview-only files names distinct from the app's files.
+Web file names use ASCII letters, digits, spaces, `.`, `_`, `-` and `@`; the build stops
+and names the file otherwise. These files cannot be saved over.
 
 SmirkyCard's JavaScript has `ClipBox(child, options?)` with the same options as its `Box`.
 
@@ -2373,6 +2478,14 @@ inspectable, it is moving in the right direction for Loka.
 
 ## Documents
 
+The native Linux testing build provides `LokaDocGen <in.md> <out.hpp> <ClassName>`
+for authoring a static page in UTF-8 Markdown. It reads the document writer’s
+headings, plain text, emphasis, inline code, and links with styled labels. It also reads
+bullet and numbered lists with nested lists or
+fenced code, tables, rules, quotes, and standalone images. Use backtick fences
+without a language tag. The FieldGuide example commits the generated header
+alongside its Markdown source so cross builds can include it directly.
+
 Include `app/doc/Heading.hpp`, `Paragraph.hpp`, `CodeBlock.hpp`, and `Inline.hpp`
 from the same directory. Document blocks keep their meaning in the scene tree
 and display through the existing text and Card nodes:
@@ -2387,14 +2500,52 @@ Column()
   << doc::CodeBlock("Column() << Text(\"hello\")");
 ```
 
+Include `app/doc/Rule.hpp` to use `doc::Rule()` for a change of topic. Place
+it at the document root or inside a `doc::Quote()`. A `Box` or `Column` can
+wrap it in either place. Both exports refuse a rule inside a list or list
+item. Markdown writes `***` on its own line, and HTML writes `<hr>`. On screen
+the break appears as a centered, unwrapped `* * *`.
+
+Include `app/doc/Table.hpp` for a table at the document root or in a quote.
+A `Box` or `Column` may wrap it in either place. Put parentheses around the
+whole table when placing it in a parent. The first row is the header and sets
+the width, from one to eight columns. Give each later row that many single-line
+cells. Use `""` for an empty cell. Cells can include links, inline code, and
+styled text.
+
+```cpp
+Column() << (doc::Table()
+    | doc::Row | "Platform" | "Toolchain"
+    | doc::Row | "System 7" | "Retro68");
+```
+
+The Markdown export uses CommonMark plus GFM tables. It writes a pipe table
+with a delimiter line below the header. HTML writes a table with a header
+and includes a table body when there are data rows.
+
 Include `app/doc/Image.hpp` to write an image block. For example,
 `doc::Image("map.png", "Trail map")` writes `![Trail map](<map.png>)` in
-Markdown and `<p><img src="map.png" alt="Trail map"></p>` in HTML. On screen
-it currently shows the alternative text in italics. The alternative text is
-required. Pass `""` for a decorative image. An image cannot be a list item.
+Markdown and `<p><img src="map.png" alt="Trail map"></p>` in HTML. On screen,
+an app that registers `doc::Pictures(pack)` resolves the source in that pack's
+catalog for every window. A refused pack, a missing name, or a failed decode
+leaves an initial picture empty. An app with no registered pack reads the
+source like `ImageView().file(...)`: one file name, or one folder and a file
+name, relative to the application's shipped files. Either source keeps the
+previous picture if a replacement fails. The Web target does not show document
+images yet. When the authored width and height
+are both in the range 1 through 32767, the view keeps that size even if empty.
+Otherwise it uses the decoded picture's own size. Supply alternative text for the
+exports, or pass `""` for a decorative image. An image cannot be a list item.
 Pass `doc::ImageSize(480, 320)` as the third argument to supply a positive
 width and height in CSS pixels. HTML adds both attributes to the image, and
 Markdown emits the same raw HTML image tag as its own block.
+
+A Classic application draws PICT files, not PNG. The host tool
+`LokaPictGen map.png map.pict --size 480 320` turns a PNG into a 1-bit PICT
+that `ImageView().file("map.pict")` can show. At 480 x 320 the picture is at
+most 20,436 bytes and is held in memory while it is shown, so keep Classic
+pictures within the application's memory partition. The tool's output has been
+checked on a Mac II class machine only.
 
 Include `app/doc/List.hpp` and `app/doc/Quote.hpp` to group document blocks.
 
@@ -2485,9 +2636,13 @@ already mounted subtree on the main thread, include `app/doc/Html.hpp` or
 `app/doc/Markdown.hpp` and call `doc::WriteHtml(root, out)` or
 `doc::WriteMarkdown(root, out)`. [Sample tool](../example/DocumentPage/main.cpp)
 
+In `doc::RenderHtmlSlides(page, out)`, a root-level `doc::Rule` separates slides.
+A rule inside a quote stays a horizontal rule. If any slide emits no blocks,
+the render refuses and preserves `out`. Markdown still writes a rule as `***`.
+
 To make a standalone HTML page, wrap the fragment in a document with a title
-and place it inside `main`. The two-page example links its pages with relative
-`doc::Link` destinations and shares one stylesheet. [DocumentSite](../example/DocumentSite/main.cpp)
+and place it inside `main`. The example links two pages with relative
+`doc::Link` destinations and shares one stylesheet with its slide deck. [DocumentSite](../example/DocumentSite/main.cpp)
 The repository’s own pages use the same document vocabulary. Their source lives in
 [`site/`](../site/). Build the `LokaSite` target, then run it with an existing output
 directory and the stylesheet: `build/Testing/LokaSite build/site tools/site/site.css`

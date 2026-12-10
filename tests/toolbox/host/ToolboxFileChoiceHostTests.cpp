@@ -4,7 +4,10 @@
 #include "ToolboxPlatformContext.hpp"
 #include "ToolboxFileChoice.hpp"
 #include "ToolboxByteSource.hpp"
+#include "core/util/ScopedPtr.hpp"
+#include "platform/file/FileByteSource.hpp"
 #include "app/FileImageSource.hpp"
+#include "app/nodes/ImageView.hpp"
 #include "app/TextDocumentFile.hpp"
 #include "support/TestVerify.hpp"
 #include "support/FileRefusalPin.hpp"
@@ -151,6 +154,18 @@ static void Tuple()
     LOKA_VERIFY(bytes[0] == 'B' && bytes[1] == 'B');
   }
   LOKA_VERIFY(OpenCount() == 0); // Destruction closes both independent marks.
+  FileHandle handle;
+  handle.spec = specs[1];
+  LOKA_VERIFY(!OpenByteSource(handle));
+  handle.hasSpec = true;
+  {
+    loka::core::ScopedPtr<loka::core::resource::lrpk::ByteSource> source(OpenByteSource(handle));
+    unsigned char byte = 0;
+    LOKA_VERIFY(source.get() && source->readAt(2, &byte, 1) && byte == 'B');
+  }
+  LOKA_VERIFY(OpenCount() == 0);
+  handle.spec = Spec(-7, 999, "Photo.PICT");
+  LOKA_VERIFY(!OpenByteSource(handle));
   short ref = 0;
   LOKA_VERIFY(FSpOpenDF(&specs[0], fsRdPerm, &ref) == noErr);
   unsigned char partial[4] = {};
@@ -735,6 +750,12 @@ int main(int argc, char **argv)
            || !std::strcmp(argv[1], "close-during-pending-revokes-both-payloads"))
     ConfirmPinTest(argv[1]);
   else if (!std::strncmp(argv[1], "present-", 8)) PresentPin(argv[1] + 8);
+  else if (!std::strcmp(argv[1], "image-path"))
+  {
+    const File portable = loka::app::ImageView().file("Pictures/map.png").props.file;
+    LOKA_VERIFY(!(portable != (File::Application() << File("Pictures") << File("map.png"))));
+    LOKA_VERIFY(portable.relativePath().equals(loka::core::String("Pictures:map.png")));
+  }
   else if (!std::strcmp(argv[1], "tuple")) Tuple();
   else if (!std::strcmp(argv[1], "single")) Single();
   else if (!std::strcmp(argv[1], "application")) Application(false, false);

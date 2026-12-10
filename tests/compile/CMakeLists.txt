@@ -121,6 +121,16 @@ loka_compile_pin(branch-seat-registration-plan-copy
   ACCEPTS pins/accepts_branch-seat-registration-plan-copy.cpp
 )
 
+loka_compile_pin(scene-set-window
+  REFUSES pins/refuses_scene-set-window.cpp
+  ACCEPTS pins/accepts_scene_requests.cpp
+)
+
+loka_compile_pin(scene-manager-set-window
+  REFUSES pins/refuses_scene-manager-set-window.cpp
+  ACCEPTS pins/accepts_scene_requests.cpp
+)
+
 loka_compile_pin(scene-detach-is-seat-owned
   REFUSES pins/refuses_scene_detach.cpp
   ACCEPTS pins/accepts_scene_requests.cpp
@@ -1014,6 +1024,18 @@ loka_compile_pin(document-block-reader
   REFUSES pins/refuses_document_block_reader.cpp
   ACCEPTS pins/accepts_document_block_reader.cpp)
 
+loka_compile_pin(document-rule-reader
+  REFUSES pins/refuses_document_rule_reader.cpp
+  ACCEPTS pins/accepts_document_block_reader.cpp)
+
+loka_compile_pin(document-item-rule
+  REFUSES pins/refuses_document_item_rule.cpp
+  ACCEPTS pins/accepts_document_item_rule.cpp)
+
+loka_compile_pin(document-numbered-list-rule
+  REFUSES pins/refuses_document_numbered_list_rule.cpp
+  ACCEPTS pins/accepts_document_numbered_list_rule.cpp)
+
 loka_compile_pin(document-image-reader
   REFUSES pins/refuses_document_image_reader.cpp
   ACCEPTS pins/accepts_document_block_reader.cpp)
@@ -1070,3 +1092,283 @@ loka_compile_pin(document-tagged-direct-list
 loka_compile_pin(document-nested-parentheses
   REFUSES pins/refuses_document_nested_parentheses.cpp
   ACCEPTS pins/accepts_document_nested_parentheses.cpp)
+
+loka_compile_pin(document-table-bare
+  REFUSES pins/refuses_document_table_bare.cpp
+  ACCEPTS pins/accepts_document_table_bare.cpp)
+
+loka_compile_pin(document-table-bare-mark
+  REFUSES pins/refuses_document_table_bare_mark.cpp
+  ACCEPTS pins/accepts_document_table_bare_mark.cpp)
+
+loka_compile_pin(document-table-mark-only
+  REFUSES pins/refuses_document_table_mark_only.cpp
+  ACCEPTS pins/accepts_document_table_mark_only.cpp)
+
+loka_compile_pin(document-table-empty-first
+  REFUSES pins/refuses_document_table_empty_first.cpp
+  ACCEPTS pins/accepts_document_table_empty_first.cpp)
+
+loka_compile_pin(document-table-empty-middle
+  REFUSES pins/refuses_document_table_empty_middle.cpp
+  ACCEPTS pins/accepts_document_table_empty_middle.cpp)
+
+loka_compile_pin(document-table-empty-last
+  REFUSES pins/refuses_document_table_empty_last.cpp
+  ACCEPTS pins/accepts_document_table_empty_last.cpp)
+
+loka_compile_pin(document-table-ninth
+  REFUSES pins/refuses_document_table_ninth.cpp
+  ACCEPTS pins/accepts_document_table_ninth.cpp)
+
+loka_compile_pin(document-table-short-middle
+  REFUSES pins/refuses_document_table_short_middle.cpp
+  ACCEPTS pins/accepts_document_table_short_middle.cpp)
+
+loka_compile_pin(document-table-long-middle
+  REFUSES pins/refuses_document_table_long_middle.cpp
+  ACCEPTS pins/accepts_document_table_long_middle.cpp)
+
+loka_compile_pin(document-table-short-last
+  REFUSES pins/refuses_document_table_short_last.cpp
+  ACCEPTS pins/accepts_document_table_short_last.cpp)
+
+loka_compile_pin(document-table-long-last
+  REFUSES pins/refuses_document_table_long_last.cpp
+  ACCEPTS pins/accepts_document_table_long_last.cpp)
+
+loka_compile_pin(document-table-parentheses
+  REFUSES pins/refuses_document_table_parentheses.cpp
+  ACCEPTS pins/accepts_document_table_parentheses.cpp)
+
+loka_compile_pin(document-table-early-placement
+  REFUSES pins/refuses_document_table_early_placement.cpp
+  ACCEPTS pins/accepts_document_table_early_placement.cpp)
+
+loka_compile_pin(document-table-paragraph
+  REFUSES pins/refuses_document_table_paragraph.cpp
+  ACCEPTS pins/accepts_document_table_paragraph.cpp)
+
+loka_compile_pin(document-table-list
+  REFUSES pins/refuses_document_table_list.cpp
+  ACCEPTS pins/accepts_document_table_list.cpp)
+
+loka_compile_pin(document-table-integer
+  REFUSES pins/refuses_document_table_integer.cpp
+  ACCEPTS pins/accepts_document_table_integer.cpp)
+
+loka_compile_pin(document-table-zero
+  REFUSES pins/refuses_document_table_zero.cpp
+  ACCEPTS pins/accepts_document_table_zero.cpp)
+
+loka_compile_pin(document-table-null
+  REFUSES pins/refuses_document_table_null.cpp
+  ACCEPTS pins/accepts_document_table_null.cpp)
+
+loka_compile_pin(document-table-pointer
+  REFUSES pins/refuses_document_table_pointer.cpp
+  ACCEPTS pins/accepts_document_table_pointer.cpp)
+
+loka_compile_pin(document-table-early-tag
+  REFUSES pins/refuses_document_table_early_tag.cpp
+  ACCEPTS pins/accepts_document_table_early_tag.cpp)
+
+loka_compile_pin(document-table-short-tag
+  REFUSES pins/refuses_document_table_short_tag.cpp
+  ACCEPTS pins/accepts_document_table_short_tag.cpp)
+
+loka_compile_pin(document-table-old-row
+  REFUSES pins/refuses_document_table_old_row.cpp
+  ACCEPTS pins/accepts_document_table_old_row.cpp)
+
+loka_compile_pin(document-table-list-first
+  REFUSES pins/refuses_document_table_list_first.cpp
+  ACCEPTS pins/accepts_document_table_list_first.cpp)
+
+loka_compile_pin(document-table-table-first
+  REFUSES pins/refuses_document_table_table_first.cpp
+  ACCEPTS pins/accepts_document_table_table_first.cpp)
+
+loka_compile_pin(document-table-reader-enter
+  REFUSES pins/refuses_document_table_reader_enter.cpp
+  ACCEPTS pins/accepts_document_block_reader.cpp)
+
+loka_compile_pin(document-table-reader-leave
+  REFUSES pins/refuses_document_table_reader_leave.cpp
+  ACCEPTS pins/accepts_document_block_reader.cpp)
+
+loka_compile_pin(document-table-reader-read
+  REFUSES pins/refuses_document_table_reader_read.cpp
+  ACCEPTS pins/accepts_document_block_reader.cpp)
+
+loka_compile_pin(image-view-file-image
+  REFUSES pins/refuses_image_view_file_image.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-attr-file-image
+  REFUSES pins/refuses_image_view_attr_file_image.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-file-modifiers-image
+  REFUSES pins/refuses_image_view_file_modifiers_image.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-file-double-attr
+  REFUSES pins/refuses_image_view_file_double_attr.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-attr-file-attr
+  REFUSES pins/refuses_image_view_attr_file_attr.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-image-double-attr
+  REFUSES pins/refuses_image_view_image_double_attr.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(image-view-double-file
+  REFUSES pins/refuses_image_view_double_file.cpp
+  ACCEPTS pins/accepts_image_view_chains.cpp)
+
+loka_compile_pin(lazylist-missing
+  REFUSES pins/refuses_lazylist_missing.cpp
+  ACCEPTS pins/accepts_lazylist_missing_fixed.cpp)
+
+loka_compile_pin(lazylist-signature
+  REFUSES pins/refuses_lazylist_signature.cpp
+  ACCEPTS pins/accepts_lazylist_signature_fixed.cpp)
+
+loka_compile_pin(lazylist-wrap
+  REFUSES pins/refuses_lazylist_wrap.cpp
+  ACCEPTS pins/accepts_lazylist_wrap.cpp)
+
+loka_compile_pin(lazylist-cells
+  REFUSES pins/refuses_lazylist_cells.cpp
+  ACCEPTS pins/accepts_lazylist_cells.cpp)
+
+loka_compile_pin(lazylist-component
+  REFUSES pins/refuses_lazylist_component.cpp
+  ACCEPTS pins/accepts_lazylist_wrap.cpp)
+
+loka_compile_pin(lazylist-handler-owned-pass
+  REFUSES pins/refuses_lazylist_saved_pass.cpp
+  ACCEPTS pins/accepts_lazylist_missing_fixed.cpp)
+
+loka_compile_pin(lazymatch-kind-missing
+  REFUSES pins/refuses_lazymatch_kind_missing.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_missing.cpp)
+
+loka_compile_pin(lazymatch-kind-const
+  REFUSES pins/refuses_lazymatch_kind_const.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_const.cpp)
+
+loka_compile_pin(lazymatch-kind-value
+  REFUSES pins/refuses_lazymatch_kind_value.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_value.cpp)
+
+loka_compile_pin(lazymatch-kind-void
+  REFUSES pins/refuses_lazymatch_kind_void.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_void.cpp)
+
+loka_compile_pin(lazymatch-kind-order
+  REFUSES pins/refuses_lazymatch_kind_order.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_order.cpp)
+
+loka_compile_pin(lazymatch-kind-member-otherwise
+  REFUSES pins/refuses_lazymatch_kind_member_otherwise.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_member_otherwise.cpp)
+
+loka_compile_pin(lazymatch-kind-member-case
+  REFUSES pins/refuses_lazymatch_kind_member_case.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_member_case.cpp)
+
+loka_compile_pin(lazymatch-kind-safe-bool-case
+  REFUSES pins/refuses_lazymatch_kind_safe_bool_case.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_safe_bool_case.cpp)
+
+loka_compile_pin(lazymatch-kind-assign
+  REFUSES pins/refuses_lazymatch_kind_assign.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_assign.cpp)
+
+loka_compile_pin(lazymatch-kind-copy
+  REFUSES pins/refuses_lazymatch_kind_copy.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_copy.cpp)
+
+loka_compile_pin(lazymatch-component
+  REFUSES pins/refuses_lazymatch_component.cpp
+  ACCEPTS pins/accepts_lazymatch_component.cpp)
+
+loka_compile_pin(lazymatch-projection
+  REFUSES pins/refuses_lazymatch_projection.cpp
+  ACCEPTS pins/accepts_lazymatch_projection.cpp)
+
+loka_compile_pin(lazymatch-height-missing
+  REFUSES pins/refuses_lazymatch_height_missing.cpp
+  ACCEPTS pins/accepts_lazymatch_height_missing.cpp)
+
+loka_compile_pin(lazymatch-height-signature
+  REFUSES pins/refuses_lazymatch_height_signature.cpp
+  ACCEPTS pins/accepts_lazymatch_height_signature.cpp)
+
+loka_compile_pin(lazymatch-height-nonconst
+  REFUSES pins/refuses_lazymatch_height_nonconst.cpp
+  ACCEPTS pins/accepts_lazymatch_height_nonconst.cpp)
+
+loka_compile_pin(lazymatch-height-byvalue
+  REFUSES pins/refuses_lazymatch_height_byvalue.cpp
+  ACCEPTS pins/accepts_lazymatch_height_byvalue.cpp)
+
+loka_compile_pin(lazymatch-kind-case
+  REFUSES pins/refuses_lazymatch_kind_case.cpp
+  ACCEPTS pins/accepts_lazymatch_kind_case.cpp)
+
+loka_compile_pin(lazymatch-ninth-case
+  REFUSES pins/refuses_lazymatch_ninth_case.cpp
+  ACCEPTS pins/accepts_lazymatch_ninth_case.cpp)
+
+loka_compile_pin(lazymatch-ninth-otherwise
+  REFUSES pins/refuses_lazymatch_ninth_otherwise.cpp
+  ACCEPTS pins/accepts_lazymatch_ninth_otherwise.cpp)
+
+loka_compile_pin(lazymatch-after-otherwise
+  REFUSES pins/refuses_lazymatch_after_otherwise.cpp
+  ACCEPTS pins/accepts_lazymatch_after_otherwise.cpp)
+
+loka_compile_pin(lazymatch-second-otherwise
+  REFUSES pins/refuses_lazymatch_second_otherwise.cpp
+  ACCEPTS pins/accepts_lazymatch_second_otherwise.cpp)
+
+loka_compile_pin(lazymatch-empty
+  REFUSES pins/refuses_lazymatch_empty.cpp
+  ACCEPTS pins/accepts_lazymatch_empty.cpp)
+
+loka_compile_pin(lazymatch-wrap
+  REFUSES pins/refuses_lazymatch_wrap.cpp
+  ACCEPTS pins/accepts_lazymatch_wrap.cpp)
+
+loka_compile_pin(lazymatch-cells
+  REFUSES pins/refuses_lazymatch_cells.cpp
+  ACCEPTS pins/accepts_lazymatch_cells.cpp)
+
+loka_compile_pin(lazymatch-dependent
+  REFUSES pins/refuses_lazymatch_dependent.cpp
+  ACCEPTS pins/accepts_lazymatch_dependent.cpp)
+
+loka_compile_pin(lazymatch-seat-descriptor-budget
+  REFUSES pins/refuses_lazymatch_seat_descriptor_budget.cpp
+  ACCEPTS pins/accepts_lazymatch_seat_descriptor_budget.cpp)
+
+loka_compile_pin(lazymatch-props-identity
+  REFUSES pins/refuses_lazymatch_props_identity.cpp
+  ACCEPTS pins/accepts_lazymatch_props_identity.cpp)
+
+loka_compile_pin(lazy-offer-copy
+  REFUSES pins/refuses_lazy_offer_copy.cpp
+  ACCEPTS pins/accepts_lazy_offer_copy.cpp)
+
+loka_compile_pin(lazy-offer-assign
+  REFUSES pins/refuses_lazy_offer_assign.cpp
+  ACCEPTS pins/accepts_lazy_offer_assign.cpp)
+
+loka_compile_pin(lazy-offer-construct
+  REFUSES pins/refuses_lazy_offer_construct.cpp
+  ACCEPTS pins/accepts_lazy_offer_construct.cpp)

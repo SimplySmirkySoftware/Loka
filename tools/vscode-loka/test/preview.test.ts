@@ -1,3 +1,4 @@
+import {noSaves} from './fake.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {posix} from 'node:path';
@@ -164,7 +165,7 @@ test('Build lifetime spans Preview close and reopen; second starts stay refused'
   let f = fixture(), calls = 0;
   let resolve!: (execution: object) => void;
   const {createBuild} = await import('../src/build.ts');
-  const newBuild = () => createBuild({prepare: () => ({kind: 'BUILD', cwd: '/workspace', directory: '/build', target: 'Target'}),admitted: () => true,
+  const newBuild = () => createBuild({...noSaves, fileAccepted() {}, prepare: () => ({kind: 'BUILD', origin: 'COMMAND', cwd: '/workspace', directory: '/build', target: 'Target'}),admitted: () => true,
     execute() { ++calls; return new Promise<object>(yes => { resolve = yes; }); },
     reload: () => f.preview.reload(), report: () => {}, fault: () => {}});
   let build = newBuild();
@@ -314,7 +315,7 @@ for (const door of ['cancel', 'nested RELOAD']) {
 test('Preview -> Build -> Preview: outer-before, outer-after, nested', async () => {
   const {createBuild} = await import('../src/build.ts');
   const f = fixture(), trace: string[] = []; let executions = 0;
-  const build = createBuild({prepare: () => ({kind: 'BUILD', cwd: '/workspace', directory: '/build', target: 'Target'}),
+  const build = createBuild({...noSaves, fileAccepted() {}, prepare: () => ({kind: 'BUILD', origin: 'COMMAND', cwd: '/workspace', directory: '/build', target: 'Target'}),
     admitted() { f.receive('started', {status: 0}); return true; },
     execute() { ++executions; return new Promise<object>(() => {}); },
     reload() {}, report() {}, fault() {},
@@ -498,4 +499,17 @@ test('each replacement carries a fresh prepared skin into its document', () => {
   skin = 'classic'; f.preview.reload(); f.receive('completed');
   assert.match(f.panel.html, /lokaSkin: "classic"/);
   assert.equal(f.assignments(), 2);
+});
+
+test('only component preview documents explain a windowless startup', () => {
+  assert.doesNotMatch(fixture().panel.html, /Component preview did not mount/);
+  const f = fixture(true, '/workspace', true, ports => {
+    const prepare = ports.prepare;
+    ports.prepare = () => {
+      const value = prepare();
+      if ('message' in value) return value;
+      return {...value, app: {...value.app, source: 'example/Label/previews/Cell.cpp'}};
+    };
+  });
+  assert.match(f.panel.html, /if \(status === 1\) document.body.append\('Component preview did not mount/);
 });

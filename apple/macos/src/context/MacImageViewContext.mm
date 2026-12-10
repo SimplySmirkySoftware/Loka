@@ -89,72 +89,38 @@ namespace
     return converted;
   }
 
-  int ResolveImageLayoutWidth(const loka::app::ImageViewNode *node, int fallbackWidth,
+  int ResolveImageLayoutWidth(int declaredWidth,
+                              loka::app::ImageViewSizePolicy sizePolicy,
+                              int srcWidth,
+                              int fallbackWidth,
                               const loka::macos::MacProjection &projection)
   {
-    if (!node)
-    {
-      return fallbackWidth;
-    }
-    int sizePolicy = loka::app::IMAGE_VIEW_SIZE_AUTO;
-    if (node->props.hasAttr_ && node->props.attr_.hasSizePolicyValue_)
-    {
-      sizePolicy = static_cast<int>(node->props.attr_.sizePolicyValue_);
-    }
-    const bool hasExplicitWidth = node->props.width_ > 0;
-    int srcWidth = 0;
-    if (node->props.image_)
-    {
-      const loka::core::resource::Image current = node->props.image_->get();
-      srcWidth = current.width();
-    }
-    if (hasExplicitWidth)
-    {
-      return node->props.width_;
-    }
+    if (declaredWidth > 0)
+      return declaredWidth;
     if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC && srcWidth > 0)
     {
       // Keep conversion aligned with MacScenePlatformController::queryNaturalWidth.
       return projection.intrinsicPixelsToLu(srcWidth);
     }
-    if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_FILL_PARENT)
-    {
-      return fallbackWidth;
-    }
     return fallbackWidth;
   }
 
-  int ResolveImageLayoutHeight(const loka::app::ImageViewNode *node, int resolvedWidth, int fallbackHeight,
+  int ResolveImageLayoutHeight(const loka::app::ImageViewProps &props,
+                               loka::app::ImageViewSizePolicy sizePolicy,
+                               const loka::core::resource::Image &image,
+                               int resolvedWidth,
+                               int fallbackHeight,
                                const loka::macos::MacProjection &projection)
   {
-    if (!node)
-    {
-      return fallbackHeight > 0 ? fallbackHeight : loka::app::layout::FallbackControlMetrics::kImageFallbackHeight;
-    }
-    int sizePolicy = loka::app::IMAGE_VIEW_SIZE_AUTO;
-    if (node->props.hasAttr_ && node->props.attr_.hasSizePolicyValue_)
-    {
-      sizePolicy = static_cast<int>(node->props.attr_.sizePolicyValue_);
-    }
-    const bool hasExplicitHeight = node->props.height_ > 0;
-    int srcWidth = 0;
-    int srcHeight = 0;
-    if (node->props.image_)
-    {
-      const loka::core::resource::Image current = node->props.image_->get();
-      srcWidth = current.width();
-      srcHeight = current.height();
-    }
-    if (hasExplicitHeight)
-    {
-      return node->props.height_;
-    }
+    const int srcWidth = image.width();
+    const int srcHeight = image.height();
+    if (props.height_ > 0)
+      return props.height_;
     if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_FILL_PARENT && fallbackHeight > 0)
     {
       return fallbackHeight;
     }
-    if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC
-        && node->props.width_ <= 0 && srcHeight > 0)
+    if (sizePolicy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC && props.width_ <= 0 && srcHeight > 0)
     {
       return projection.intrinsicPixelsToLu(srcHeight);
     }
@@ -376,6 +342,21 @@ void MacImageViewContext::onFactChanged(loka::app::scene::NodeLifecycleFact prev
   }
 }
 
+void MacImageViewContext::onPropsApplied()
+{
+  if (!this->node_ || !this->imageView_)
+    return;
+  if (this->node_->props.image_ != this->imageState_)
+  {
+    this->unbindImage();
+    this->bindImage();
+  }
+  else
+  {
+    this->applyImage();
+  }
+}
+
 void MacImageViewContext::applyAttachedPresentation()
 {
   NSView *view = (NSView *)imageView_;
@@ -396,8 +377,28 @@ void MacImageViewContext::applyDetachedPresentation()
 
 short MacImageViewContext::layout(loka::app::scene::IPlatformController *, loka::app::scene::LayoutState &state)
 {
-  const int imageWidth = ResolveImageLayoutWidth(this->node_, state.width, this->controller()->projection());
-  const int imageHeight = ResolveImageLayoutHeight(this->node_, imageWidth, state.height, this->controller()->projection());
+  int imageWidth = state.width;
+  int imageHeight = state.height > 0 ? state.height : loka::app::layout::FallbackControlMetrics::kImageFallbackHeight;
+  if (this->node_)
+  {
+    const loka::app::ImageViewProps &props = this->node_->props;
+    const loka::app::ImageViewSizePolicy policy = props.hasAttr_ && props.attr_.hasSizePolicyValue_
+                                                      ? props.attr_.sizePolicyValue_
+                                                      : loka::app::IMAGE_VIEW_SIZE_AUTO;
+    const loka::core::resource::Image image = props.image_ ? props.image_->get() : loka::core::resource::Image::Empty();
+    // Empty intrinsic layout twins: ToolboxImageViewContext and Win32ImageViewContext.
+    if (policy == loka::app::IMAGE_VIEW_SIZE_INTRINSIC && props.width_ <= 0 && props.height_ <= 0 && !image.isValid())
+    {
+      imageWidth = 0;
+      imageHeight = 0;
+    }
+    else
+    {
+      const loka::macos::MacProjection &projection = this->controller()->projection();
+      imageWidth = ResolveImageLayoutWidth(props.width_, policy, image.width(), state.width, projection);
+      imageHeight = ResolveImageLayoutHeight(props, policy, image, imageWidth, state.height, projection);
+    }
+  }
   this->relayout(state.x, state.y, imageWidth, imageHeight);
   state.width = static_cast<short>(imageWidth);
   state.height = static_cast<short>(imageHeight);
@@ -427,6 +428,11 @@ void MacImageViewContext::bindImage()
   {
     imageState_->deferBind(&MacImageViewContext::ImageChangedThunk, this);
     applyImage();
+  }
+  else
+  {
+    [(LokaImageView *)this->imageView_ setImage:nil];
+    this->image_ = loka::core::resource::Image::Empty();
   }
 }
 

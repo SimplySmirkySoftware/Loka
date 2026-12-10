@@ -4839,10 +4839,103 @@ namespace
       controller.rootNode_ = 0;
     }
   }
+  template <bool Composited> class ImagePaintBoundary : public BoundaryNodeFor<ImagePaintBoundary<Composited> >
+  {
+  public:
+    NodeState<resource::Image> image;
+    explicit ImagePaintBoundary(const BoundaryPropsFor<ImagePaintBoundary> &props)
+        : BoundaryNodeFor<ImagePaintBoundary>(props)
+    {
+      this->state(this->image, resource::Image());
+    }
+    virtual void composeNode(NodeComposition &composition)
+    {
+      if (Composited)
+      {
+        this->noteCompositedPaint();
+        composition.declare(Box().size(60, 20) << ImageView().image(this->image.state()));
+      }
+      else
+        composition.declare(ImageView().image(this->image.state()));
+    }
+  };
+
+  class ImagePaintController : public ToolboxScenePlatformController
+  {
+  public:
+    explicit ImagePaintController(ToolboxWindow *window)
+        : ToolboxScenePlatformController(window)
+    {
+    }
+    // Match the rail's local-paint gate so the base mask exercises the collector.
+    virtual bool canSkipGlobalChangeForBoundaryLocalPaint() const
+    {
+      return true;
+    }
+  };
+
+  template <bool Composited> void verifyImageLayoutFlush()
+  {
+    typedef ImagePaintBoundary<Composited> Root;
+    typedef loka::dsl::testing::SceneTestAccess Access;
+    ToolboxWindow window;
+    HostPortScope port(window.window());
+    ImagePaintController controller(&window);
+    window.scenePlatformController_ = &controller;
+    Scene scene((Boundary<Root>()));
+    LOKA_VERIFY(scene.mount(&controller));
+    Access::updateAttached(scene, true);
+    Root *root = static_cast<Root *>(Access::rootBoundary(scene));
+    while (scene.hasPendingInvalidation())
+      LOKA_VERIFY(scene.flushInvalidation());
+    window.flushInvalidate();
+    LOKA_VERIFY(!window.hasPendingInvalidate());
+
+    const ToolboxSceneDebugStats &stats = controller.debugStatsForTesting();
+    const int renders = stats.totalRenderCalls;
+    const int dirtyRenders = stats.totalRenderDirtyCalls;
+    const unsigned long changes = stats.totalChanges;
+    {
+      StateTrackerGuard transaction(root->tracker());
+      root->image.set(resource::Image::FromNative(root, 24, 12, 0, 0));
+    }
+    while (scene.hasPendingInvalidation())
+      LOKA_VERIFY(scene.flushInvalidation());
+    const unsigned reasons = controller.observation_.reasons();
+    // onChange begins a fresh accounting interval. Sample flush counters after settlement.
+    const int full = stats.windowFlushFullCount;
+    const int dirty = stats.windowFlushDirtyCount;
+    window.flushInvalidate();
+    const int fullFlushes = stats.windowFlushFullCount - full;
+    const int dirtyFlushes = stats.windowFlushDirtyCount - dirty;
+    std::printf("image write: reasons=%u global=%lu full=%d dirty=%d\n",
+                reasons,
+                stats.totalChanges - changes,
+                fullFlushes,
+                dirtyFlushes);
+    std::fflush(stdout);
+    LOKA_VERIFY(fullFlushes == 1 && dirtyFlushes == 0);
+    LOKA_VERIFY(reasons == (1U << TOOLBOX_FULL_DRAW_LAYOUT_DIRTY));
+    LOKA_VERIFY(stats.totalChanges == changes + 1);
+    LOKA_VERIFY(stats.totalRenderCalls == renders + 1 && stats.totalRenderDirtyCalls == dirtyRenders);
+    LOKA_VERIFY(!window.hasPendingInvalidate());
+    Access::unmount(scene);
+    window.scenePlatformController_ = 0;
+  }
 } // namespace
 #include "ToolboxPaintRefusalPins.hpp"
 int main(int argc, char **argv)
 {
+  if (argc == 2 && std::strcmp(argv[1], "ImageLayoutFlush") == 0)
+  {
+    verifyImageLayoutFlush<false>();
+    return 0;
+  }
+  if (argc == 2 && std::strcmp(argv[1], "CompositedImageLayoutFlush") == 0)
+  {
+    verifyImageLayoutFlush<true>();
+    return 0;
+  }
   if (argc == 2 && !std::strncmp(argv[1], "Resume", 6))
   {
     runResumePins(argv[1]);

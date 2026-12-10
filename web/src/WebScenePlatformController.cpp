@@ -9,6 +9,7 @@
 #include "app/nodes/AttributedText.hpp"
 #include "WebCardBandContext.hpp"
 #include "WebRectSurfaceContext.hpp"
+#include "WebImageViewContext.hpp"
 #include "WebTextDescriptor.hpp"
 #include "WebScenePlatformController.hpp"
 #include "WebSession.hpp"
@@ -52,6 +53,7 @@ namespace
       return ctx;
     }
   };
+  Handler<ImageViewNode, WebImageViewContext, loka::web::IMAGE> ImageHandler;
   Handler<CardBandNode, WebCardBandContext, loka::web::CARD_BAND> CardBandHandler;
   Handler<RectSurfaceNode, WebRectSurfaceContext, loka::web::RECT_SURFACE> RectSurfaceHandler;
   Handler<PopupMenuNode, WebPopupContext, loka::web::POPUP> PopupHandler;
@@ -62,7 +64,6 @@ namespace
   Handler<ScrollViewNode, WebScrollContext, loka::web::SCROLL> ScrollHandler;
   RefusedNodeHandler Refused[] = {RefusedNodeHandler(NodeTypeToken<EditTextNode>()),
                                   RefusedNodeHandler(NodeTypeToken<TextEditorNode>()),
-                                  RefusedNodeHandler(NodeTypeToken<ImageViewNode>()),
                                   RefusedNodeHandler(NodeTypeToken<ScrollBarNode>())};
   short Narrow(int n)
   {
@@ -190,6 +191,8 @@ bool WebScenePlatformController::prepareProjectedLayout(Node *node, LayoutState 
   if (!node)
     return false;
   // Cost: projected visit once; one typed handler lookup, no resource rows.
+  if (node->asImageViewNode())
+    return ImageHandler.ensureContext(node, this, state) != 0;
   if (node->asAttributedTextNode())
     return AttributedTextHandler.ensureContext(node, this, state) != 0;
   if (node->asTextNode())
@@ -303,19 +306,27 @@ namespace
 } // namespace
 bool WebScenePlatformController::queryNaturalWidth(Node *node, short &out) const
 {
+  if (node && node->asImageViewNode())
+  {
+    int width = 0;
+    if (!queryIntrinsicImageWidth(node->asImageViewNode()->props, width) || width > SHRT_MAX)
+      return false;
+    out = static_cast<short>(width);
+    return true;
+  }
   if (!node || (!node->asTextNode() && !node->asButtonNode()))
     return false;
   const TextInput input = ReadLeafText(*node);
-  return WebTextLayout::natural(
-      input.text, WebTextConstraint(WebFontKey(input.style), input.block, 0), node->asButtonNode() != 0, false, out);
+  return this->answerNatural(WebTextLayout::natural(
+      input.text, WebTextConstraint(WebFontKey(input.style), input.block, 0), node->asButtonNode() != 0, false, out));
 }
 bool WebScenePlatformController::queryNaturalHeight(Node *node, short &out) const
 {
   if (!node || (!node->asTextNode() && !node->asButtonNode()))
     return false;
   const TextInput input = ReadLeafText(*node);
-  return WebTextLayout::natural(
-      input.text, WebTextConstraint(WebFontKey(input.style), input.block, 0), node->asButtonNode() != 0, true, out);
+  return this->answerNatural(WebTextLayout::natural(
+      input.text, WebTextConstraint(WebFontKey(input.style), input.block, 0), node->asButtonNode() != 0, true, out));
 }
 int WebScenePlatformController::layoutNode(Node *node, const LayoutState &received)
 {
@@ -429,8 +440,7 @@ short WebElementContext::layout(IPlatformController *, LayoutState &state)
   }
   if (status == WEB_MEASURE_REFUSED)
   {
-    this->controller_.refuseTextMeasurement(this->owner(), state);
-    this->controller_.refuseMeasurement();
+    this->controller_.refuseMeasurement(this->owner(), state);
   }
   const int height = LeafHeight(*this->owner(), state.height, this->projection_.get());
   if (!this->controller_.checkCoordinate(height) || !this->controller_.checkCoordinate(state.y + height))
@@ -513,6 +523,22 @@ bool WebScenePlatformController::checkCoordinate(int value)
 void WebScenePlatformController::refuseMeasurement()
 {
   this->projectionParents_.current().markShortRangeRefused();
+}
+void WebScenePlatformController::refuseMeasurement(Node *node, const LayoutState &state)
+{
+  node->requeueLayoutInputs(state.inputs);
+  this->refuseMeasurement();
+  this->owesMeasurementRetry();
+}
+bool WebScenePlatformController::answerNatural(WebNaturalAnswer answer) const
+{
+  if (answer == WEB_NATURAL_REFUSED)
+    this->owesMeasurementRetry();
+  return answer == WEB_NATURAL_ANSWERED;
+}
+void WebScenePlatformController::owesMeasurementRetry() const
+{
+  this->session_.armMeasurementRetry();
 }
 bool WebScenePlatformController::project(const LayoutState &state, LayoutState &projected)
 {

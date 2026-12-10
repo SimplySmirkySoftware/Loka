@@ -10,6 +10,7 @@
 #include "support/MacRetirementProbe.hpp"
 #include "support/TestVerify.hpp"
 #include "support/RailTextLayoutFixture.hpp"
+#include "support/LiveImageColumn.hpp"
 #include "support/MacNativeRefusal.hpp"
 #include <algorithm>
 #include <cmath>
@@ -2317,6 +2318,43 @@ void testMacContainerGapColumnAndPassThrough()
   [pool drain];
 }
 
+namespace
+{
+  void checkMacImageColumnFrames(MacScenePlatformController &controller, int height)
+  {
+    NSArray *children = [(NSView *)controller.rootView() subviews];
+    LOKA_VERIFY([children count] == 2);
+    NSView *image = [children objectAtIndex:0];
+    NSView *following = [children objectAtIndex:1];
+    LOKA_VERIFY([image isKindOfClass:NSClassFromString(@"LokaImageView")]);
+    const int inset = MacSceneLayout::kRootInset;
+    const loka::macos::MacProjection &projection = controller.projection();
+    LOKA_VERIFY(NSEqualRects([image frame], projection.projectFrame(loka::core::Frame(inset, inset, 80, height)).r));
+    LOKA_VERIFY(NSMinY([following frame]) == projection.projectEdge(inset + height + 4).pt);
+  }
+} // namespace
+
+void testMacLiveImageColumnAspectRelayout()
+{
+  NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+  [NSApplication sharedApplication];
+  NSView *root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+  NSImage *wide = [[NSImage alloc] initWithSize:NSMakeSize(40, 20)];
+  NSImage *square = [[NSImage alloc] initWithSize:NSMakeSize(40, 40)];
+  {
+    MacScenePlatformController controller(root, loka::macos::DefaultRailMetrics());
+    typedef loka::core::resource::Image Image;
+    loka::testing::verifyLiveImageColumn(controller,
+                                         Image::FromNative(wide, 40, 20, 0, 0),
+                                         Image::FromNative(square, 40, 40, 0, 0),
+                                         checkMacImageColumnFrames);
+  }
+  [square release];
+  [wide release];
+  [root release];
+  [pool drain];
+}
+
 void testMacContainerGapNoSeats()
 {
   using namespace loka::app;
@@ -3051,6 +3089,7 @@ namespace
   {
     NSRange background, foreground;
     unsigned backgrounds, foregrounds;
+    CGAffineTransform foregroundTransform;
   };
   SubmittedGlyphs submitted;
   IMP drawInk, drawBackground;
@@ -3058,6 +3097,10 @@ namespace
   {
     ++submitted.foregrounds;
     submitted.foreground = range;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    submitted.foregroundTransform = CGContextGetCTM((CGContextRef)[[NSGraphicsContext currentContext] graphicsPort]);
+#pragma clang diagnostic pop
     ((void (*)(id, SEL, NSRange, NSPoint))drawInk)(self, cmd, range, origin);
   }
   void RecordBackground(id self, SEL cmd, NSRange range, NSPoint origin)
@@ -3469,8 +3512,11 @@ void testMacAttributedTextWindow()
         [window displayIfNeeded];
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         LOKA_VERIFY(layerPaints);
-        if ([view respondsToSelector:@selector(layerContentsRedrawPolicy)])
-          LOKA_VERIFY([view layerContentsRedrawPolicy] == LOKA_MAC_LAYER_REDRAW_DURING_VIEW_RESIZE);
+        NSInteger policy = -1;
+        // 2 is NSViewLayerContentsRedrawDuringViewResize in NSView.h (10.6+); the pin spells it independently
+        // of the constant the setter sends, so changing that constant fails here.
+        if (MacQueryLayerRedrawPolicy(view, policy))
+          LOKA_VERIFY(policy == 2);
         else
           std::printf("[skip] attributed resize: redraw policy getter unavailable\n");
         VerifyTextKitWidth(view, 80);
@@ -4861,6 +4907,25 @@ void testMacTextPresentationTranslatedOrigin()
   layout.install(b);
   LOKA_VERIFY(NSEqualRects(frame, [view frame]) && NSEqualPoints([view bounds].origin, glyph));
   VerifyRedFallbackInk(layout);
+  // The ordinary display draws into the leaf's own layer, so the bounds origin is that layer's top-left
+  // device pixel. Measured on 10.9.5: a 10.6-SDK link without the rail's correction lands at
+  // (-origin.x, height - origin.y) * scale, and the correction wrongly applied to a 10.9 link at
+  // (origin.x, height - origin.y) * scale (#1907).
+  // Only a flipped leaf-to-pixel transform (a = scale, d = -scale) tells where the corner lands. macOS 26.6,
+  // whose window is one layer tree, reports identity at the glyph call, which says nothing even at 1x.
+  const CGFloat scale = [window backingScaleFactor];
+  const CGAffineTransform drawn = submitted.foregroundTransform;
+  if (std::fabs(drawn.a - scale) > 0.01 || std::fabs(drawn.d + scale) > 0.01 || drawn.b != 0 || drawn.c != 0)
+    std::printf("[skip] %s: the display's transform does not reach device pixels (a=%g, d=%g, scale %g)\n",
+                __func__,
+                drawn.a,
+                drawn.d,
+                scale);
+  else
+  {
+    const CGPoint corner = CGPointApplyAffineTransform(NSPointToCGPoint(glyph), drawn);
+    LOKA_VERIFY(std::fabs(corner.x) < 0.01 && std::fabs(corner.y - NSHeight(frame) * scale) < 0.01);
+  }
   LOKA_VERIFY(![view wantsUpdateLayer]);
   layout.expect(glyph, MAC_HIT_SOURCE);
   layout.checked(glyph, MAC_HIT_REFUSED);

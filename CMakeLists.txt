@@ -169,6 +169,9 @@ endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
   add_subdirectory(web)
+  if(TEST_BUILD)
+    add_subdirectory(tests/web/FileAssets)
+  endif()
   add_subdirectory(example/HelloWorld)
   add_subdirectory(example/MineSweeper)
   add_subdirectory(example/Tutorial)
@@ -275,6 +278,78 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       ${PROJECT_SOURCE_DIR}/tests/scripts/DocumentImageParseBack.py $<TARGET_FILE:DocumentPage>)
     set_tests_properties(testDocumentImageParseBack PROPERTIES SKIP_RETURN_CODE 77)
 
+    if(NOT CMAKE_CROSSCOMPILING)
+      set(docgen_tests ${PROJECT_SOURCE_DIR}/tests/docgen)
+      set(docgen_guide ${PROJECT_SOURCE_DIR}/example/DocumentPage)
+      set(docgen_output ${CMAKE_CURRENT_BINARY_DIR}/docgen)
+      file(MAKE_DIRECTORY ${docgen_output})
+
+      add_executable(LokaDocGen tools/docgen/main.cpp)
+      add_subdirectory(tools/pictgen)
+      add_subdirectory(tests/pictgen)
+      add_executable(DocGenLimitedWrite ${docgen_tests}/LimitedWrite.cpp)
+      add_executable(DocGenFieldGuideRender ${docgen_tests}/Render.cpp)
+      target_include_directories(DocGenFieldGuideRender PRIVATE ${docgen_guide})
+      target_compile_definitions(DocGenFieldGuideRender PRIVATE
+        DOCGEN_HEADER="FieldGuide.generated.hpp" DOCGEN_PAGE=FieldGuidePage)
+
+      set(docgen_renders DocGenFieldGuideRender)
+      foreach(case Literal ListSiblings Ordinal99 QuoteBlocks PipeParagraphs Inline CompoundLink)
+        set(header ${case}.generated.hpp)
+        add_custom_command(OUTPUT ${docgen_output}/${header}
+          COMMAND LokaDocGen ${docgen_tests}/${case}.md ${docgen_output}/${header} ${case}Page
+          DEPENDS LokaDocGen ${docgen_tests}/${case}.md VERBATIM)
+        set(target DocGen${case}Render)
+        add_executable(${target} ${docgen_tests}/Render.cpp ${docgen_output}/${header})
+        target_include_directories(${target} PRIVATE ${docgen_output})
+        if(case STREQUAL "Literal")
+          set(header LiteralFixture.hpp)
+          target_include_directories(${target} PRIVATE ${docgen_guide})
+          target_compile_options(${target} PRIVATE -trigraphs)
+        endif()
+        target_compile_definitions(${target} PRIVATE DOCGEN_HEADER="${header}" DOCGEN_PAGE=${case}Page)
+        list(APPEND docgen_renders ${target})
+        add_test(NAME testDocGen${case} COMMAND ${CMAKE_COMMAND}
+          -DCASE=Fixture -DEXPECTED=${docgen_tests}/${case}.md -DRENDER=$<TARGET_FILE:${target}>
+          -DWORK=${docgen_output}/${case} -P ${docgen_tests}/Compare.cmake)
+      endforeach()
+      add_test(NAME testDocGenCompoundLinkHtml COMMAND ${CMAKE_COMMAND}
+        -DCASE=Html -DEXPECTED=${docgen_tests}/CompoundLink.html -DRENDER=$<TARGET_FILE:DocGenCompoundLinkRender>
+        -DWORK=${docgen_output}/CompoundLinkHtml -P ${docgen_tests}/Compare.cmake)
+      set(refusal_header ${docgen_output}/RefuseAppend.generated.hpp)
+      add_custom_command(OUTPUT ${refusal_header}
+        COMMAND ${CMAKE_COMMAND} -DINPUT=${docgen_output}/CompoundLink.generated.hpp -DOUTPUT=${refusal_header}
+          -P ${docgen_tests}/RefuseAppend.cmake
+        DEPENDS ${docgen_output}/CompoundLink.generated.hpp ${docgen_tests}/RefuseAppend.cmake VERBATIM)
+      add_executable(DocGenRefuseAppend ${docgen_tests}/Render.cpp ${refusal_header})
+      target_include_directories(DocGenRefuseAppend PRIVATE ${docgen_output})
+      target_compile_definitions(DocGenRefuseAppend PRIVATE
+        DOCGEN_HEADER="RefuseAppend.generated.hpp" DOCGEN_PAGE=CompoundLinkPage)
+      list(APPEND docgen_renders DocGenRefuseAppend)
+      add_test(NAME testDocGenRefuseAppend COMMAND ${CMAKE_COMMAND}
+        -DCASE=RefuseAppend -DRENDER=$<TARGET_FILE:DocGenRefuseAppend>
+        -DWORK=${docgen_output}/RefuseAppend -P ${docgen_tests}/Compare.cmake)
+      foreach(target ${docgen_renders})
+        target_link_libraries(${target} PRIVATE LokaCommonShippingCompileTest)
+      endforeach()
+      foreach(target LokaDocGen DocGenLimitedWrite ${docgen_renders})
+        set_target_properties(${target} PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)
+        target_compile_options(${target} PRIVATE -fno-exceptions)
+        loka_enable_warnings(${target})
+      endforeach()
+
+      foreach(case Freshness Markdown Html)
+        add_test(NAME testDocGen${case} COMMAND ${CMAKE_COMMAND}
+          -DCASE=${case} -DGEN=$<TARGET_FILE:LokaDocGen> -DGUIDE=${docgen_guide}
+          -DRENDER=$<TARGET_FILE:DocGenFieldGuideRender>
+          -DWORK=${docgen_output}/${case} -P ${docgen_tests}/Compare.cmake)
+      endforeach()
+      foreach(case Refusals AtomicWrite)
+        add_test(NAME testDocGen${case} COMMAND ${CMAKE_COMMAND} -DGEN=$<TARGET_FILE:LokaDocGen>
+          -DLIMIT=$<TARGET_FILE:DocGenLimitedWrite> -DWORK=${docgen_output}/${case} -P ${docgen_tests}/${case}.cmake)
+      endforeach()
+    endif()
+
     add_executable(DocumentSite example/DocumentSite/main.cpp)
     add_executable(DocumentSiteFixture tests/DocumentSiteFixture.cpp)
     add_executable(LokaSite site/main.cpp)
@@ -330,9 +405,12 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   list(FILTER LOKA_CONTRACT_TEST_SOURCES EXCLUDE REGEX "/tests/scenarios/RectSurfaceScenarioObservation\\.cpp$")
 
   add_executable(LokaContractTests
+    ${PROJECT_SOURCE_DIR}/tests/FileImageViewTests.cpp
     ${PROJECT_SOURCE_DIR}/tests/ContractTestMain.cpp
     ${LOKA_CONTRACT_TEST_SOURCES}
   )
+  target_link_options(LokaContractTests PRIVATE -Wl,--wrap=fopen)
+  target_compile_definitions(LokaContractTests PRIVATE LOKA_FILE_IMAGE_TESTS)
   loka_enable_warnings(LokaContractTests)
   set_target_properties(LokaContractTests PROPERTIES
     CXX_STANDARD 98
@@ -403,11 +481,13 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   else()
     target_link_options(LokaContractTests PRIVATE -Wl,--wrap=_Znwj)
   endif()
-  # GNU LP64 member ABI: intercept bag entry without adding a production test door.
+  # GNU LP64 member ABI: exercise bag entry, selection and cleanup at the reader seam.
   if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     target_compile_definitions(LokaContractTests PRIVATE LOKA_BAG_READ_FAULT_PINS)
     target_link_options(LokaContractTests PRIVATE
-      -Wl,--wrap=_ZN4loka4core8resource4lrpk6Reader11readBagIntoEmPhm)
+      -Wl,--wrap=_ZN4loka4core8resource4lrpk6Reader11readBagIntoEmPhm
+      -Wl,--wrap=_ZNK4loka4core8resource4lrpk6Reader3getEmRKNS2_5FactsERNS2_5AssetE
+      -Wl,--wrap=_ZN4loka4core8resource4lrpk6Reader8closeBagEm)
   endif()
   # Characterize the real adapter/seam with deterministic stdio failures.
   # Wrapping is confined to this Linux test executable, never a core library.
@@ -489,6 +569,8 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     ${PROJECT_SOURCE_DIR}/tests/AllocPinMain.cpp
     ${PROJECT_SOURCE_DIR}/tests/AllocPinTests.cpp
     ${PROJECT_SOURCE_DIR}/tests/LazyViewTests.cpp
+    ${PROJECT_SOURCE_DIR}/tests/LazyVariableListTests.cpp
+    ${PROJECT_SOURCE_DIR}/tests/LazyMatchTests.cpp
     ${PROJECT_SOURCE_DIR}/tests/SmallObjectPoolTests.cpp
     ${PROJECT_SOURCE_DIR}/tests/StateTrackerAllocationTests.cpp
     ${PROJECT_SOURCE_DIR}/example/HelloWorld/src/MainNode.cpp
@@ -652,7 +734,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     -include ${PROJECT_SOURCE_DIR}/tests/toolbox/host/ToolboxFileChoiceHost.hpp)
   loka_enable_warnings(LokaToolboxFileChoiceTests)
   set_target_properties(LokaToolboxFileChoiceTests PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
-  foreach(_file_case tuple single application viewer smirky refused collision-ab collision-ba decoy canonical validation allocation display copies dialog validity busy prepare prepare-refuses-write save save-retarget present-render present-update present-detach present-destroy present-close present-background present-quit present-fifo present-two-windows present-modal-destroy-suppresses present-save present-reattach present-props present-lifecycle present-borrow present-controller present-no-group present-retire present-phase present-snapshot present-non-toolbox present-show present-scene-replace present-quit-delivery confirm-present-maps-items mixed-fifo-order confirm-newdialog-failure-seals-error close-during-pending-revokes-both-payloads confirm-lifecycle confirm-retarget confirm-modal-destroy-suppresses confirm-items-failure-seals-error confirm-retarget-channels confirm-seals-before-admission confirm-filter-failure-seals-error)
+  foreach(_file_case image-path tuple single application viewer smirky refused collision-ab collision-ba decoy canonical validation allocation display copies dialog validity busy prepare prepare-refuses-write save save-retarget present-render present-update present-detach present-destroy present-close present-background present-quit present-fifo present-two-windows present-modal-destroy-suppresses present-save present-reattach present-props present-lifecycle present-borrow present-controller present-no-group present-retire present-phase present-snapshot present-non-toolbox present-show present-scene-replace present-quit-delivery confirm-present-maps-items mixed-fifo-order confirm-newdialog-failure-seals-error close-during-pending-revokes-both-payloads confirm-lifecycle confirm-retarget confirm-modal-destroy-suppresses confirm-items-failure-seals-error confirm-retarget-channels confirm-seals-before-admission confirm-filter-failure-seals-error)
     add_test(NAME testToolboxFileChoice_${_file_case} COMMAND LokaToolboxFileChoiceTests ${_file_case})
   endforeach()
 
@@ -1033,7 +1115,9 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   endforeach()
 
   add_executable(LokaToolboxFocusTests tests/toolbox/host/ToolboxFocusHostTests.cpp ${_editor_host_sources})
+  target_compile_definitions(LokaToolboxFocusTests PRIVATE LOKA_HOST_DOCUMENT_PLACE)
   target_sources(LokaToolboxFocusTests PRIVATE
+    apple/toolbox/src/context/ToolboxDocumentViewContext.cpp
     ${_toolbox_null_host_sources})
   target_include_directories(LokaToolboxFocusTests PRIVATE tests/toolbox/host tests apple/toolbox/src)
   target_compile_options(LokaToolboxFocusTests PRIVATE -include ${PROJECT_SOURCE_DIR}/tests/toolbox/host/ToolboxHost.hpp)
@@ -1158,7 +1242,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   target_link_libraries(LokaToolboxZStackUnitTests PRIVATE LokaCommonTesting)
   loka_enable_warnings(LokaToolboxZStackUnitTests)
   set_target_properties(LokaToolboxZStackUnitTests PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
-  foreach(_order_case PreservedLateEnabled CopyPreserved BandPolicyFacts BandPolicyBorrow ForegroundTreatments ForegroundArithmetic LiveIneligible CopySealedOne CopySealedFour CopySealedFive SealedRepairBudget CopyOversizedCorner ViewportBarRepair CopyPaintRefusal CopyGrowFailure RepairBudget ButtonRepairRequest CopySuccess CopyAllocation CopyVisibility CopyExposedRecovery CopyClipFailure CopyUpdate RegionEvidence ResumeViewportBandRevisit ResumeColumnRepair ResumeBandRevisit ResumeSiblingShortRange ResumeSiblingPaint ResumeTextClear ResumeTextProjection ResumeBaseDetach ResumeAttributedMissing ResumeAttributedFailure ResumeAttributedProps ResumeButtonNull ResumeTextEdge ResumeEnclosing ResumePortAbsent ResumePortResize ResumeCertificateABC ResumeShow PaintGroundFrozen PaintGroundLive PaintForeground PaintConstructorRegion PaintShellGrow PaintShellDirtyDirect PaintShellDirtyNested PaintEligibility PaintNullRoot PaintResetRoot PaintOversizedPort PaintCaptureFrozen PaintCaptureLive NativePlacement PresentReasons PresentMove PresentForeground PresentUpdateDamage PresentFlushDamage PresentReset PresentOrder ViewportInputReason ViewportInputFollowUp PresentRefusedVisit PresentSiblingViewport PresentLatePublication PresentContentInputs PresentUnsupportedKind PresentContainerInputNotCounted PresentCardBandPhase PresentClipBoxRefused ClipFrameProjection BandGeometry BandLifetime BandDelivery BandSelection StaticNoRequests StaticRefusedReplay StaticCopyFailure PresentViewportReentry PresentHiddenViewport PresentUnitDeparted PresentBatchFence PresentBatchSummary PresentRectAttempts PresentWalkRect PresentRenderReentry PresentLayoutReentry PresentOutsideText PresentOutsideEdit PresentOutsideBox PresentOutsideUnit PresentOutsideGround PresentUnitComparison PresentBatchRequests PresentBatchMaterialization FlushFirstCapture StaticOpportunities ErasedAdmissionMatrix StaticFirstUnit StaticAdmission StaticExternalDraw StaticFailure StaticIneligible StaticMissingRow StaticChangedRect StaticChangedGround StaticAbortedLayout FrostErasedPassAdmission HeightOnlyBoxUnit WidthOnlyBoxDispatch TextDirtyClipStaysBelowUnit IdleRepairOnlyToggledOverlaps LaterChildGetsUnitRow UnitErasesGroundBeforeChild UnitClipsChild RefusedChildHasNoRowAndNoRender NestedZStackInUnitLaysOutNothing ScrollViewRefusedInsideUnit UnitInsideViewportRowIsProjected DirtyTouchingUnitTakesCompositionReplay LedgerRebuiltEachPass UnitFrameInheritsParentClip RetiredGroundHideSuppressed)
+  foreach(_order_case ImageLayoutFlush CompositedImageLayoutFlush PreservedLateEnabled CopyPreserved BandPolicyFacts BandPolicyBorrow ForegroundTreatments ForegroundArithmetic LiveIneligible CopySealedOne CopySealedFour CopySealedFive SealedRepairBudget CopyOversizedCorner ViewportBarRepair CopyPaintRefusal CopyGrowFailure RepairBudget ButtonRepairRequest CopySuccess CopyAllocation CopyVisibility CopyExposedRecovery CopyClipFailure CopyUpdate RegionEvidence ResumeViewportBandRevisit ResumeColumnRepair ResumeBandRevisit ResumeSiblingShortRange ResumeSiblingPaint ResumeTextClear ResumeTextProjection ResumeBaseDetach ResumeAttributedMissing ResumeAttributedFailure ResumeAttributedProps ResumeButtonNull ResumeTextEdge ResumeEnclosing ResumePortAbsent ResumePortResize ResumeCertificateABC ResumeShow PaintGroundFrozen PaintGroundLive PaintForeground PaintConstructorRegion PaintShellGrow PaintShellDirtyDirect PaintShellDirtyNested PaintEligibility PaintNullRoot PaintResetRoot PaintOversizedPort PaintCaptureFrozen PaintCaptureLive NativePlacement PresentReasons PresentMove PresentForeground PresentUpdateDamage PresentFlushDamage PresentReset PresentOrder ViewportInputReason ViewportInputFollowUp PresentRefusedVisit PresentSiblingViewport PresentLatePublication PresentContentInputs PresentUnsupportedKind PresentContainerInputNotCounted PresentCardBandPhase PresentClipBoxRefused ClipFrameProjection BandGeometry BandLifetime BandDelivery BandSelection StaticNoRequests StaticRefusedReplay StaticCopyFailure PresentViewportReentry PresentHiddenViewport PresentUnitDeparted PresentBatchFence PresentBatchSummary PresentRectAttempts PresentWalkRect PresentRenderReentry PresentLayoutReentry PresentOutsideText PresentOutsideEdit PresentOutsideBox PresentOutsideUnit PresentOutsideGround PresentUnitComparison PresentBatchRequests PresentBatchMaterialization FlushFirstCapture StaticOpportunities ErasedAdmissionMatrix StaticFirstUnit StaticAdmission StaticExternalDraw StaticFailure StaticIneligible StaticMissingRow StaticChangedRect StaticChangedGround StaticAbortedLayout FrostErasedPassAdmission HeightOnlyBoxUnit WidthOnlyBoxDispatch TextDirtyClipStaysBelowUnit IdleRepairOnlyToggledOverlaps LaterChildGetsUnitRow UnitErasesGroundBeforeChild UnitClipsChild RefusedChildHasNoRowAndNoRender NestedZStackInUnitLaysOutNothing ScrollViewRefusedInsideUnit UnitInsideViewportRowIsProjected DirtyTouchingUnitTakesCompositionReplay LedgerRebuiltEachPass UnitFrameInheritsParentClip RetiredGroundHideSuppressed)
     add_test(NAME testToolbox${_order_case} COMMAND LokaToolboxZStackUnitTests ${_order_case})
   endforeach()
 
@@ -1282,6 +1366,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     ${PROJECT_SOURCE_DIR}/tools/lrpc/HostFile.cpp
     ${PROJECT_SOURCE_DIR}/tools/lrpc/LrpkStager.cpp
     ${PROJECT_SOURCE_DIR}/tools/lrpc/PackManifest.cpp
+    ${PROJECT_SOURCE_DIR}/tools/lrpc/PictureCatalogHeader.cpp
     ${PROJECT_SOURCE_DIR}/tools/lrpc/ResourceHeader.cpp
     ${PROJECT_SOURCE_DIR}/tools/lrpc/LrpkWriter.cpp
     ${PROJECT_SOURCE_DIR}/tools/lrpc/Utf8Path.cpp
@@ -1362,6 +1447,8 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     add_test(NAME toolbarMeasurement COMMAND LokaToolbarMeasurementTests)
     add_test(NAME toolbarMeasurementWiring
       COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/toolbox/host/CheckToolbarMeasurement.py)
+    add_test(NAME scriptWebFileAssets COMMAND bash ${PROJECT_SOURCE_DIR}/tests/scripts/WebFileAssetsTest.sh)
+    set_tests_properties(scriptWebFileAssets PROPERTIES SKIP_REGULAR_EXPRESSION "\\[skip\\]")
     add_test(NAME scriptWebAppCatalog
       COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/scripts/WebAppCatalogTest.py)
     add_test(NAME scriptWebAppCatalogIntegration
@@ -1425,10 +1512,13 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
         ${PROJECT_SOURCE_DIR}/tests/scripts/LrpcStageWriteFailureTest.py
         $<TARGET_FILE:LokaLrpcTestTool>
         ${PROJECT_SOURCE_DIR}/example/ScrapbookUI/ASSETS.LRP)
+    add_test(NAME scriptToolboxPicturePackDrift
+      COMMAND bash ${PROJECT_SOURCE_DIR}/tests/picture-pack/check-drift.sh
+        $<TARGET_FILE:LokaLrpcTestTool>)
     add_test(NAME scriptLrpcResourceHeader
       COMMAND python3
         ${PROJECT_SOURCE_DIR}/tests/scripts/LrpcResourceHeaderTest.py
-        $<TARGET_FILE:LokaLrpcTestTool>)
+        $<TARGET_FILE:LokaLrpcTestTool> ${CMAKE_CXX_COMPILER})
 
     if(LOKA_MAME_SCENARIOS)
       file(STRINGS

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the two-page shipping tool and its refusal fixture in existing directories."""
+"""Exercise the example site generator and its refusal fixture in existing directories."""
 from html.parser import HTMLParser
 from pathlib import Path
 import resource
@@ -11,9 +11,10 @@ import zlib
 from xml.etree import ElementTree
 
 
-NAMES = {"index.html", "trail.html", "site.css", "map.png"}
-PAGES = [("index.html", "The map room", "trail.html"),
-         ("trail.html", "Above the tide line", "index.html")]
+NAMES = {"index.html", "trail.html", "deck.html", "site.css", "map.png"}
+PAGES = [("index.html", "The map room", ["trail.html"]),
+         ("trail.html", "Above the tide line", ["index.html"]),
+         ("deck.html", "Reading the ridge", [])]
 SHEET = b"body {\r\n  color: navy;\r\n}\r\n"
 
 
@@ -66,14 +67,15 @@ def output(tool, directory, sheet, image, example, stylesheet):
     assert entries(directory) == NAMES
     assert (directory / "map.png").read_bytes() == image.read_bytes()
     assert (directory / "site.css").read_bytes() == SHEET
-    for name, _, peer in PAGES:
+    for name, _, peers in PAGES:
         page = (directory / name).read_bytes()
-        assert page.startswith(b'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        root = b'<html lang="en" class="deck">' if name == "deck.html" else b'<html lang="en">'
+        assert page.startswith(b'<!doctype html>\n' + root + b'\n<head>\n<meta charset="utf-8">\n'
                                b'<meta name="viewport" content="width=device-width, initial-scale=1">\n')
         links = Links()
         links.feed(page.decode())
         links.close()
-        assert links.anchors == [peer] and links.sheets == [("stylesheet", "site.css")]
+        assert links.anchors == peers and links.sheets == [("stylesheet", "site.css")]
         for src, _ in links.images:
             assert src.endswith((".png", ".jpg", ".gif")) and (directory / src).is_file()
         if name == "trail.html":
@@ -93,7 +95,7 @@ def refusal(fixture, directory, sheet):
     good = directory.parent / "control"
     good.mkdir()
     subprocess.run([fixture, "valid", good, sheet], check=True)
-    names = NAMES | {"third.html"}
+    names = {"index.html", "trail.html", "third.html", "map.png", "site.css"}
     assert entries(good) == names
     for name, title in (("index.html", "First"), ("trail.html", "Second"), ("third.html", "Third landmark")):
         assert f"<title>{title}</title>" in (good / name).read_text()
@@ -129,7 +131,7 @@ def files(tool, directory, sheet, image):
         assert subprocess.run([tool, directory, sheet, source]).returncode == 1
         assert {p.name: p.read_bytes() for p in directory.iterdir()} == {n: n.encode() for n in NAMES}
 
-    # Both pages and the PNG fit. The fourth temporary (CSS) hits the limit at write or close.
+    # All three pages and the PNG fit. The fifth temporary (CSS) hits the limit at write or close.
     def limit_file_size():
         resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096))
 
@@ -137,7 +139,7 @@ def files(tool, directory, sheet, image):
     large.write_bytes(SHEET * 512)
     assert subprocess.run([tool, directory, large, image], preexec_fn=limit_file_size).returncode == 1
     assert {p.name: p.read_bytes() for p in directory.iterdir()} == {n: n.encode() for n in NAMES}
-    # An admitted image that cannot be staged: the third temporary hits the limit and nothing is published.
+    # An admitted image that cannot be staged: the fourth temporary hits the limit and nothing is published.
     assert subprocess.run([tool, directory, sheet, large], preexec_fn=limit_file_size).returncode == 1
     assert {p.name: p.read_bytes() for p in directory.iterdir()} == {n: n.encode() for n in NAMES}
 
@@ -156,12 +158,16 @@ def files(tool, directory, sheet, image):
     assert css.read_bytes() == SHEET and unrelated.read_bytes() == b"keep"
     # A directory at the second destination forces rename to fail after index.html was published.
     (directory / "index.html").write_bytes(b"old page")
+    (directory / "deck.html").write_bytes(b"old deck")
     (directory / "map.png").write_bytes(b"old image")
+    css.write_bytes(b"old stylesheet")
     (directory / "trail.html").unlink()
     (directory / "trail.html").mkdir()
-    assert subprocess.run([tool, directory, css, image]).returncode == 1
+    assert subprocess.run([tool, directory, sheet, image]).returncode == 1
     assert (directory / "index.html").read_bytes().startswith(b"<!doctype html>")
+    assert (directory / "deck.html").read_bytes() == b"old deck"
     assert (directory / "map.png").read_bytes() == b"old image"
+    assert css.read_bytes() == b"old stylesheet"
     assert entries(directory) == NAMES | {"keep"} and (directory / "trail.html").is_dir()
 
 
@@ -179,6 +185,9 @@ def parse(tool, directory, sheet, image, example):
         assert root.attrib["lang"] == "en" and root.findtext("head/title") == title
         main = root.find("body/main")
         assert main is not None
+        if name == "deck.html":
+            assert [child.tag for child in main] == ["section"] * 3
+            assert [[child.tag for child in section] for section in main] == [["h1", "p"], ["ul"], ["table"]]
         golden = (example / "expected" / name).read_text(encoding="utf-8")
         fragment = golden.split("<main>", 1)[1].split("</main>", 1)[0]
         forest = html5lib.parseFragment(fragment, namespaceHTMLElements=False)

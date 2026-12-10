@@ -1,3 +1,8 @@
+#ifdef LOKA_TOOLBOX_UNICODE
+#include "text/ToolboxTextStore.hpp"
+#include <Gestalt.h>
+#include "context/ToolboxDocumentViewContext.hpp"
+#endif
 #include "ToolboxPaintDrawerType.hpp"
 #include "ToolboxPaintSuppressScope.hpp"
 #include "app/nodes/controls/Ribbon.hpp"
@@ -303,6 +308,9 @@ static const std::size_t kNativePoolBucketDepthCap = 8;
 ToolboxScenePlatformController::ToolboxScenePlatformController(ToolboxWindow *window)
     : textShaping_(loka::app::PER_RUN),
       window_(window),
+#ifdef LOKA_TOOLBOX_UNICODE
+      textStoreBinding_(*this, this->textParking_.ledger()),
+#endif
       borrowedPaintPass_(0),
       activeViewportContent_(0),
       outerViewportContent_(0),
@@ -344,8 +352,15 @@ ToolboxScenePlatformController::ToolboxScenePlatformController(ToolboxWindow *wi
 ToolboxScenePlatformController::~ToolboxScenePlatformController()
 {
   clearTextBindings();
+#ifdef LOKA_TOOLBOX_UNICODE
+  // Match destroy(): withdraw bindings before either native retirement clock drains.
+  clearEnabledBindings();
+#endif
   clearControls();
   flushRetiredNativeHandles();
+#ifdef LOKA_TOOLBOX_UNICODE
+  this->textParking_.destroy();
+#endif
   drainNativeHandleBuckets();
   if (clipRgn_)
   {
@@ -442,6 +457,9 @@ void ToolboxScenePlatformController::drainNativeRetirements()
     assert(!this->borrowPhase().open());
 #endif
   this->flushRetiredNativeHandles();
+#ifdef LOKA_TOOLBOX_UNICODE
+  this->textParking_.drain();
+#endif
 }
 
 void ToolboxScenePlatformController::destroy()
@@ -456,6 +474,9 @@ void ToolboxScenePlatformController::destroy()
   clearEnabledBindings();
   clearControls();
   flushRetiredNativeHandles();
+#ifdef LOKA_TOOLBOX_UNICODE
+  this->textParking_.destroy();
+#endif
   drainNativeHandleBuckets();
   this->staticBlur_.clear();
   this->bandBlur_.clear();
@@ -1017,3 +1038,178 @@ void ToolboxScenePlatformController::TextStateChangedThunk(void *userData)
   }
   binding->controller->handleTextChanged(binding->state);
 }
+
+#ifdef LOKA_TOOLBOX_UNICODE
+using namespace loka::app;
+bool ToolboxScenePlatformController::admitsDocumentFrame(const Rect &rect) const
+{
+  Rect port, clip;
+  return this->window_ && this->window_->queryPortRect(port) && !EmptyRect(&rect) && SectRect(&rect, &port, &clip)
+         && EqualRect(&clip, &rect) && this->intersectWithProjectionClip(rect, clip) && EqualRect(&clip, &rect);
+}
+bool ToolboxScenePlatformController::prepareDocumentView(scene::TextStoreRow &row,
+                                                         scene::NodeContext &context,
+                                                         const TextViewPresentation &presentation)
+{
+  ToolboxDocumentViewContext &view = static_cast<ToolboxDocumentViewContext &>(context);
+  const Rect rect = view.chromeRect();
+  TXNFeatureBits features;
+  long version = 0;
+  if (&row.controller() != this || !this->textParking_.world() || !this->paintSuppressClipRgn_
+      || Gestalt(gestaltSystemVersion, &version) != noErr || version != 0x0921
+      || TXNVersionInformation(&features) != 0x01308000UL || features != 1 || !this->admitsDocumentFrame(rect))
+    return false;
+  std::size_t index;
+  const bool existing = this->editControls_.find(&view, index);
+  if (!existing && !this->editControls_.prepareAppend())
+    return false;
+  ToolboxPortScope windowPort(this->window_->window());
+  ToolboxPaintSuppressScope suppress(this->paintSuppressClipRgn_);
+  if (!static_cast<ToolboxTextStore &>(row).prepare(this->window_->window(), this->textParking_, rect, presentation))
+  {
+    if (!existing)
+      this->editControls_.cancel();
+    return false;
+  }
+  if (!existing)
+  {
+    EditTextControlBinding binding(&view, &view, 0);
+    binding.placement = ToolboxNativePlacement(rect, rect);
+    binding.usedThisFrame = true;
+    this->editControls_.commitAppend(binding);
+  }
+  return true;
+}
+bool ToolboxScenePlatformController::placeDocumentView(ToolboxDocumentViewContext &view)
+{
+  const Rect rect = view.chromeRect();
+  std::size_t index;
+  const bool existing = this->editControls_.find(&view, index);
+  if (!this->admitsDocumentFrame(rect))
+  {
+    if (existing)
+    {
+      this->retireEditTextControlAt(index, scene::NATIVE_HINT_DEFAULT);
+      this->window_->requestInvalidate();
+    }
+    return false;
+  }
+  ToolboxPortScope windowPort(this->window_->window());
+  if (!existing)
+  {
+    if (!this->editControls_.prepareAppend())
+      return false;
+    if (!view.store()->privileges(view.presentation().readOnly()) || !view.store()->place(rect))
+    {
+      this->editControls_.cancel();
+      return false;
+    }
+    EditTextControlBinding newRow(&view, &view, 0);
+    newRow.placement = ToolboxNativePlacement(rect, rect);
+    this->editControls_.commitAppend(newRow);
+    index = this->editControls_.size() - 1;
+  }
+  EditTextControlBinding &binding = this->editControls_[index];
+  if (!EqualRect(&binding.placement.full(), &rect) && !view.store()->place(rect))
+  {
+    this->retireEditTextControlAt(index, scene::NATIVE_HINT_DEFAULT);
+    this->window_->requestInvalidate();
+    return false;
+  }
+  binding.placement = ToolboxNativePlacement(rect, rect);
+  binding.usedThisFrame = true;
+  this->reachEditControl(&view);
+  view.repaintNative();
+  return true;
+}
+void ToolboxScenePlatformController::settleTextComposition(scene::TextStoreRow &row)
+{
+  ToolboxTextStore &store = static_cast<ToolboxTextStore &>(row);
+  ToolboxTextParking::PortScope port(this->textParking_, store.attachedView() ? this->window_->window() : 0);
+  store.pending();
+}
+void ToolboxScenePlatformController::detachTextView(scene::TextStoreRow &row)
+{
+  ToolboxTextStore &store = static_cast<ToolboxTextStore &>(row);
+  std::size_t index;
+  if (this->editControls_.find(store.attachedView(), index))
+  {
+    // Detach blurs by store identity after revoking all routes, including focus.
+    this->pressLedger_.forget(PressRow::EDIT_CONTROL, index);
+    this->editControls_.erase(index);
+  }
+  store.park(this->window_->window(), this->textParking_.world());
+  this->window_->requestInvalidate();
+}
+void ToolboxScenePlatformController::applyTextViewPresentation(scene::TextStoreRow &row,
+                                                               const TextViewPresentation &presentation)
+{
+  ToolboxTextStore &store = static_cast<ToolboxTextStore &>(row);
+  ToolboxPortScope port(this->window_->window());
+  if (!store.privileges(presentation.readOnly()))
+  {
+    this->retireEditTextControl(store.attachedView(), scene::NATIVE_HINT_DEFAULT);
+    this->window_->requestInvalidate();
+  }
+}
+
+loka::app::scene::TextStoreBirth
+ToolboxScenePlatformController::createTextStore(loka::app::TextStoreSource &source,
+                                                loka::app::scene::TextStoreRow *previous,
+                                                loka::app::scene::TextStoreRow *&fresh,
+                                                loka::app::scene::TextStoreReading &reading)
+{
+  const scene::TextStoreBirth birth = ToolboxTextStore::create(this->textParking_, *this, source, fresh, reading);
+  ToolboxTextStore *old = static_cast<ToolboxTextStore *>(previous);
+  if (birth != scene::TEXT_STORE_BORN || !old || !old->attachedView())
+    return birth;
+  ToolboxDocumentViewContext &view = static_cast<ToolboxDocumentViewContext &>(*old->attachedView());
+  const EditTextControlBinding *focused = this->editControls_.focused();
+  const bool inheritFocus = focused && focused->ownerContext == &view && focused->usedThisFrame
+                            && this->window_->isHilited() && FrontWindow() == this->window_->window()
+                            && scene::IsAttachedCurrentContext(&view);
+  if (!this->prepareDocumentView(*fresh, view, view.presentation()))
+  {
+    fresh->retire();
+    fresh = 0;
+    return scene::TEXT_STORE_REFUSED_UNSUPPORTED;
+  }
+  this->commitDocumentReplacement(*old, static_cast<ToolboxTextStore &>(*fresh), view, inheritFocus);
+  return birth;
+}
+void ToolboxScenePlatformController::retireTextStore(loka::app::scene::TextStoreRow &)
+{
+  // The parked object has no native callback to detach.
+}
+bool ToolboxScenePlatformController::readTextStore(loka::app::scene::TextStoreRow &row,
+                                                   loka::app::scene::TextStoreReading &out)
+{
+  ToolboxTextStore &store = static_cast<ToolboxTextStore &>(row);
+  ToolboxTextParking::PortScope port(this->textParking_, store.attachedView() ? this->window_->window() : 0);
+  return store.read(out);
+}
+bool ToolboxScenePlatformController::peekTextStore(loka::app::scene::TextStoreRow &row)
+{
+  ToolboxTextStore &store = static_cast<ToolboxTextStore &>(row);
+  ToolboxTextParking::PortScope port(this->textParking_, store.attachedView() ? this->window_->window() : 0);
+  return store.pending();
+}
+bool ToolboxScenePlatformController::applyTextRequest(loka::app::scene::TextStoreRow &row, unsigned long target)
+{
+  ToolboxTextStore &store = static_cast<ToolboxTextStore &>(row);
+  ToolboxTextParking::PortScope port(this->textParking_, store.attachedView() ? this->window_->window() : 0);
+  return store.apply(target);
+}
+loka::app::scene::TextChunkResult ToolboxScenePlatformController::readTextChunk(loka::app::scene::TextStoreRow &row,
+                                                                                unsigned long &offset,
+                                                                                unsigned long end,
+                                                                                char *out,
+                                                                                unsigned long capacity,
+                                                                                unsigned long &written)
+{
+  ToolboxTextStore &store = static_cast<ToolboxTextStore &>(row);
+  ToolboxTextParking::PortScope port(this->textParking_, store.attachedView() ? this->window_->window() : 0);
+  return store.chunk(offset, end, out, capacity, written);
+}
+
+#endif

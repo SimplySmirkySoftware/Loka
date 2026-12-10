@@ -54,6 +54,7 @@ JOBS["linux-headless"] = {
 }
 JOBS["linux-asan"] = JOBS["linux-headless"]
 JOBS["linux-release"] = JOBS["linux-headless"]
+JOBS["linux-web"] = JOBS["linux-headless"]
 
 
 # Both Toolbox jobs build the same inputs; keep their policy in one place.

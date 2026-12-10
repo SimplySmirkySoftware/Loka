@@ -1,7 +1,7 @@
 /** One document's immutable rendering input; identity and nonce are independent. */
 export type PreviewInput = Readonly<{
   id: string; nonce: string; cspSource: string;
-} & ({kind: 'module'; skin: string; jsUri: string; wasmUri: string; exportName: string}
+} & ({kind: 'module'; skin: string; jsUri: string; wasmUri: string; exportName: string; source?: string}
   | {kind: 'message'; text: string})>;
 
 function text(value: string): string {
@@ -23,7 +23,7 @@ export function renderPreviewHtml(input: PreviewInput): string {
     ? "default-src 'none'; style-src 'nonce-" + input.nonce + "'"
     : "default-src 'none'; script-src 'nonce-" + input.nonce
     + "' 'wasm-unsafe-eval'; connect-src " + input.cspSource
-    + "; style-src 'nonce-" + input.nonce + "'");
+    + "; img-src blob:; style-src 'nonce-" + input.nonce + "'");
   const head = '<!doctype html><html><head><meta charset="utf-8">'
     + '<meta http-equiv="Content-Security-Policy" content="' + csp + '">'
     + '<style nonce="' + nonce + '">html,body{margin:0;padding:0}body{background:Canvas}\n'
@@ -68,6 +68,7 @@ try {
       else {
         const status = module.web.start();
         post('started', {status});
+        ${input.source === undefined ? '' : "if (status === 1) document.body.append('Component preview did not mount.');"}
         if (status === 2) report('Module start failed');
       }
     } catch (error) { report(error); }

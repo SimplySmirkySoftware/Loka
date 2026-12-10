@@ -1,0 +1,7 @@
+# Black pixels, with (0, 0) at the top left; all others are white.
+# A: columns 0..4 in rows 0..2.
+bag First
+asset 1 image Pictures/probe-a.png a.png
+# B: columns 10..15 in rows 0..3, then columns 0..5 in rows 4..7.
+bag Second
+asset 2 image probe-b.png b.png

@@ -102,6 +102,16 @@
       }
     },
     {
+      "name": "LokaVariableList68K",
+      "path": "example/LazyList/LokaVariableList68K.bin",
+      "baseline": {
+        "total": 465920,
+        "CODE": 422008,
+        "DATA": 25552,
+        "RELA": 17397
+      }
+    },
+    {
       "name": "LokaSmirkyCard68K",
       "path": "example/SmirkyCard/LokaSmirkyCard68K.bin",
       "optional": true,

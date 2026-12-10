@@ -1,5 +1,9 @@
 #include "platform/file/FileIO.hpp"
 #include "ToolboxBusy.hpp"
+#include "ToolboxByteSource.hpp"
+#include "core/util/ScopedPtr.hpp"
+#include "platform/file/FileByteSource.hpp"
+#include <new>
 
 #include <Files.h>
 #include <Script.h>
@@ -68,6 +72,16 @@ namespace loka
           ToolboxWorkingFolderScope &operator=(const ToolboxWorkingFolderScope &);
         };
       } // namespace
+
+      core::resource::lrpk::ByteSource *OpenByteSource(const FileHandle &file)
+      {
+        if (!file.hasSpec)
+          return 0;
+        core::ScopedPtr<toolbox::ToolboxByteSource> source(new (std::nothrow) toolbox::ToolboxByteSource);
+        if (!source.get() || !source->open(file.spec))
+          return 0;
+        return source.release();
+      }
 
       ReadResult ReadBytes(const loka::core::String &path,
                            loka::core::resource::Blob &out,

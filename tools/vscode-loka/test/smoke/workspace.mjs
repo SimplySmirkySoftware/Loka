@@ -17,12 +17,12 @@ export const recommendationExpression = `(() => [...document.querySelectorAll('.
       (a.innerText.trim() || a.getAttribute('aria-label') || a.title) === 'Install Workspace Extension'))))()`;
 /** Failure evidence only: what the Extensions view showed when the expected row never appeared. */
 export const recommendationDiagnostic = `JSON.stringify({view: !!document.querySelector('.extensions-viewlet'),
-  panes: [...document.querySelectorAll('.extensions-viewlet .pane')].map(p => ({
+  panes: [...document.querySelectorAll('.extensions-viewlet .pane')].slice(0, 8).map(p => ({
     header: (p.querySelector('.pane-header')?.textContent || '').trim().slice(0, 60), shown: p.offsetParent !== null,
     expanded: p.querySelector('.pane-header')?.getAttribute('aria-expanded'),
     rows: [...p.querySelectorAll('.monaco-list-row')].slice(0, 6).map(r => r.textContent.trim().slice(0, 90))})),
   message: (document.querySelector('.extensions-viewlet .message')?.textContent || '').trim().slice(0, 120),
-  dialogs: [...document.querySelectorAll('.monaco-dialog-box')].map(d => d.textContent.trim().slice(0, 120))})`;
+  dialogs: [...document.querySelectorAll('.monaco-dialog-box')].slice(0, 4).map(d => d.textContent.trim().slice(0, 120))})`;
 export const cancelInstallExpression = `(() => {
   const dialog = [...document.querySelectorAll('.monaco-dialog-box')].find(d => d.offsetParent !== null &&
     [...d.querySelectorAll('.monaco-button')].some(b => b.textContent.trim() === 'Trust Workspace & Install'));
@@ -46,6 +46,64 @@ export function checkWorkspaceFacts(facts, workspace, {trusted, defined, active 
 async function optionalJSON(file) {
   try { return JSON.parse(await readFile(file, 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
+}
+function diagnosticError(error) {
+  return 'diagnostic failed: ' + String(error?.message ?? error).slice(0, 256);
+}
+async function diagnostic(read) {
+  try { return await read(); }
+  catch (error) { return diagnosticError(error); }
+}
+function shortString(value) {
+  return typeof value === 'string' ? value.slice(0, 160) : null;
+}
+async function fileEvidence(workspace, path, select) {
+  let content;
+  try { content = await readFile(join(workspace, path), 'utf8'); }
+  catch (error) {
+    return error.code === 'ENOENT' ? {exists: false} : {error: diagnosticError(error)};
+  }
+  try { return {exists: true, ...select(JSON.parse(content))}; }
+  catch (error) { return {exists: true, error: diagnosticError(error)}; }
+}
+
+export async function recommendations(owner, cdp, command, facts, workspace) {
+  const label = 'Workspace Recommendations Loka Preview row';
+  const search = () => command('workbench.extensions.search', ['@recommended ']);
+  const row = () => cdp.evaluate(recommendationExpression);
+  const view = () => diagnostic(async () => JSON.parse(await cdp.evaluate(recommendationDiagnostic)));
+  await search();
+  try {
+    // The first hosted-runner launch of a fresh ordinary profile once took longer than 30 s.
+    await owner.wait(row, Date.now() + 90000, label);
+  } catch (error) {
+    const seen = await view();
+    const original = error.message + '; view=' + JSON.stringify(seen);
+    if (error.message !== label + ' timed out') throw new Error(original);
+
+    const manifest = '.vscode/extensions/loka-preview/package.json';
+    const config = '.vscode/extensions.json';
+    const evidence = {
+      facts: await diagnostic(async () => {
+        const {trusted, defined, active} = await facts();
+        return {trusted, defined, active};
+      }),
+      [manifest]: await fileEvidence(workspace, manifest, pkg => ({
+        name: shortString(pkg.name), publisher: shortString(pkg.publisher), version: shortString(pkg.version)})),
+      [config]: await fileEvidence(workspace, config, cfg => ({
+        recommendations: Array.isArray(cfg.recommendations) ? cfg.recommendations.slice(0, 16).map(shortString) : null})),
+      requery: false
+    };
+    try {
+      await search();
+      await owner.wait(row, Date.now() + 15000, label + ' after requery');
+      evidence.requery = true;
+    } catch (probeError) {
+      if (probeError?.message !== label + ' after requery timed out') evidence.requeryError = diagnosticError(probeError);
+    }
+    evidence.requeryView = await view();
+    throw new Error(original + '; diagnostics=' + JSON.stringify(evidence));
+  }
 }
 /** One read per checkpoint; only this cell's workspace storage rows, never global user state. */
 export function installation(directory, workspace) {
@@ -123,16 +181,7 @@ async function session(owner, executable, env, display, directory, workspace, ph
     const result = await request({facts: true}); assert.equal(result.ok, true, result.error); return result.value;
   };
   return {facts, request, command, cdp,
-    async recommendations() {
-      await command('workbench.extensions.search', ['@recommended ']);
-      try {
-        // 90 s: the first hosted-runner launch of a fresh ordinary profile once took longer than 30 s to list the row.
-        await owner.wait(() => cdp.evaluate(recommendationExpression), Date.now() + 90000, 'Workspace Recommendations Loka Preview row');
-      } catch (error) {
-        const seen = await cdp.evaluate(recommendationDiagnostic).catch(e => 'diagnostic failed: ' + e.message);
-        throw new Error(error.message + '; view=' + seen);
-      }
-    },
+    recommendations: () => recommendations(owner, cdp, command, facts, workspace),
     async trust() {
       await command('workbench.trust.manage');
       await owner.wait(() => cdp.evaluate(helpers.trustExpression), Date.now() + 10000, 'Trust button');

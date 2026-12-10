@@ -47,7 +47,46 @@ namespace lazylist
                                                   ? "Lazy list capacity refused"
                                                   : "Ready"));
     }
+
+  private:
+    typedef loka::app::reservation::SeatNodes<loka::app::reservation::Nodes<
+        CardNode,
+        1,
+        loka::app::reservation::Nodes<
+            loka::app::StackNode,
+            1,
+            loka::app::reservation::
+                Nodes<loka::app::TextNode, 1, loka::app::reservation::Nodes<loka::app::ButtonNode, 1> > > > >
+        CardNodes;
+
+  public:
     virtual void composeNode(loka::app::scene::NodeComposition &c)
+    {
+      using namespace loka::app;
+#ifdef LAZYLIST_VARIABLE_ROWS
+      typedef reservation::SeatNodes<reservation::Nodes<
+          ChatLineNode<CardProps::USER>,
+          1,
+          reservation::Nodes<ChatLineNode<CardProps::BOT>,
+                             1,
+                             reservation::Nodes<ChatLineNode<CardProps::DAY>, 1, reservation::Nodes<TextNode, 3> > > > >
+          ChatSeats;
+      this->declareList(c,
+                        LazyMatch(this->props.model->cards, ChatSeats(), 13)
+                            .arm<ChatLine<CardProps::USER> >(CardProps::USER)
+                            .arm<ChatLine<CardProps::BOT> >(CardProps::BOT)
+                            .otherwise<ChatLine<CardProps::DAY> >()
+                            .viewport(*this->viewport_.state()));
+#else
+      this->declareList(c,
+                        LazyColumn(this->props.model->cards, CardNodes(), 12)
+                            .cells(kCellWidth, kCellHeight)
+                            .viewport(this->props.model->viewport()));
+#endif
+    }
+
+  private:
+    void declareList(loka::app::scene::NodeComposition &c, const loka::app::scene::NodeDefinitionBase &cards)
     {
       using namespace loka::app;
       c.declare(Box().padding(kMargin)
@@ -56,20 +95,15 @@ namespace lazylist
                                            << Button("Remove first", &this->remove_).TEST_ID("LazyList.Remove")
                                            << Button("Insert top", &this->insert_).TEST_ID("LazyList.Insert")
                                            << Button("Move first to end", &this->move_).TEST_ID("LazyList.Move")))
-                             << (Box().size(kCellWidth, kViewportHeight)
-                                 << (ScrollView(this->viewport_) << LazyColumn(this->props.model->cards, reservation::SeatNodes<reservation::Nodes<CardNode, 1,
-                                      reservation::Nodes<StackNode, 1, reservation::Nodes<TextNode, 1,
-                                      reservation::Nodes<ButtonNode, 1> > > > >(), 12)
-                                                                            .cells(kCellWidth, kCellHeight)
-                                                                            .wrap(1)
-                                                                            .viewport(this->props.model->viewport())))
+                             << (Box().size(kCellWidth, kViewportHeight) << (ScrollView(this->viewport_) << cards))
                              << Text(this->result_.state()).TEST_ID("LazyList.Result")));
     }
 
-  private:
     virtual void declareBindings(loka::app::scene::BindingToken &token)
     {
+#ifndef LAZYLIST_VARIABLE_ROWS
       token.watch(*this->viewport_.state(), this, &MainNode::reportScrollOffset, true);
+#endif
       token.action(this->rename_, this, &MainNode::rename);
       token.action(this->remove_, this, &MainNode::remove);
       token.action(this->insert_, this, &MainNode::insert);

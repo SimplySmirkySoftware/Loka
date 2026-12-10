@@ -16,7 +16,6 @@
 #include "app/nodes/controls/Card.hpp"
 #include "app/nodes/controls/ScrollBar.hpp"
 #include "app/nodes/controls/TextEditor.hpp"
-#include "app/nodes/ImageView.hpp"
 #include "app/RectSurface.hpp"
 #include <cstdio>
 #include <cstring>
@@ -37,7 +36,8 @@ namespace
   {
     webtest::reset();
     webtest::fixture = &fixture;
-    webtest::routeProbes = webtest::commitsRefused = webtest::installationsRefused = webtest::tails = 0;
+    webtest::routeProbes = webtest::commitsRefused = webtest::installationsRefused = webtest::tails =
+        webtest::inheritedTails = 0;
     webtest::clickProbe = 0;
     webtest::tailProbe = 0;
   }
@@ -248,7 +248,7 @@ namespace
       LOKA_VERIFY(row.x == 19 && row.y == 19 && row.width == 182 && row.height == 82);
     }
     webtest::failMeasure = 0;
-    session.wake(IMMEDIATE, 6);
+    webtest::fire(webtest::task(RETRY), 6);
     // Resize measures before layout; a refused probe keeps the previous geometry.
     webtest::gutterVertical = 9;
     webtest::gutterHorizontal = 8;
@@ -309,7 +309,7 @@ namespace
         LOKA_VERIFY(!unmeasured->apply(loka::core::Frame(0, 90, 0, 0)));
       }
       webtest::failMeasure = 0;
-      refused.wake(IMMEDIATE, 1);
+      webtest::fire(webtest::task(RETRY), 500);
       LOKA_VERIFY(failedBody.innerRequest.get().isNone());
       LOKA_VERIFY(failedBody.viewport.get().width > 0);
       Shutdown(refused);
@@ -578,11 +578,10 @@ namespace
       WebScenePlatformController controller(session, root.token(), width, height, 0);
       EditTextNode edit((EditTextProps()));
       TextEditorNode editor((TextEditorProps()));
-      ImageViewNode image((ImageViewProps()));
       RectSurfaceNode surface((RectSurfaceProps()));
       ScrollBarNode bar((ScrollBarProps()));
       // RectSurface is outside Refused[]: its dedicated placement path bypasses preparation.
-      Node *nodes[] = {&edit, &editor, &image, &surface, &bar};
+      Node *nodes[] = {&edit, &editor, &surface, &bar};
       LayoutState layout;
       for (unsigned i = 0; i < sizeof(nodes) / sizeof(nodes[0]); ++i)
       {
@@ -705,6 +704,13 @@ namespace
     const WebSession::Ingress result = current->click(eventToken, 3);
     LOKA_VERIFY(webtest::fixture->bodyCalls == before);
     LOKA_VERIFY(result == WebSession::REFUSED_COMPLETING);
+    if (!completingCalls)
+    {
+      const unsigned retry = webtest::task(RETRY);
+      LOKA_VERIFY(retry);
+      webtest::fire(retry, 3);
+      LOKA_VERIFY(webtest::task(RETRY) && webtest::task(RETRY) != retry);
+    }
     ++completingCalls;
   }
   void ReentryTest()
@@ -718,11 +724,13 @@ namespace
     nestedCalls = completingCalls = 0;
     const unsigned tails = webtest::tails;
     webtest::clickProbe = &Nested;
+    session.armMeasurementRetry();
     webtest::probe = &CompletingProbe;
     LOKA_VERIFY(session.click(eventToken, 1) == WebSession::ACCEPTED);
     LOKA_VERIFY(nestedCalls == 1 && completingCalls > 0 && webtest::tails == tails + 1);
     webtest::probe = 0;
     Shutdown(session);
+    LOKA_VERIFY(!webtest::task(RETRY));
   }
   void DisposeInInput(WebElementContext &context)
   {
@@ -842,6 +850,11 @@ namespace
     session.click(webtest::token(BUTTON), 1);
     Shutdown(session);
   }
+  void RequestOneContinuation()
+  {
+    webtest::tailProbe = 0;
+    current->routes().find(webtest::token(ROOT))->root->requestSceneRelayout();
+  }
   void ContinuationTest()
   {
     for (unsigned order = 0; order < 2; ++order)
@@ -851,6 +864,7 @@ namespace
       Reset(fixture);
       WebSession session;
       LOKA_VERIFY(session.start(&CreateRoster, 0) == WebSession::STARTED);
+      LOKA_VERIFY(webtest::inheritedTails == 0);
       LOKA_VERIFY(webtest::tails == 5);
       LOKA_VERIFY(webtest::task(IMMEDIATE) != 0 && webtest::task(FRAME) != 0);
       if (order == 0)
@@ -860,6 +874,20 @@ namespace
       LOKA_VERIFY(webtest::tails == 6);
       Shutdown(session);
     }
+
+    webtest::Fixture fixture;
+    Reset(fixture);
+    WebSession session;
+    current = &session;
+    LOKA_VERIFY(session.start(&webtest::CreateCounter, 0) == WebSession::STARTED);
+    const unsigned before = webtest::tails;
+    {
+      loka::core::Operation outer;
+      webtest::tailProbe = &RequestOneContinuation;
+      session.wake(IMMEDIATE, 1);
+      LOKA_VERIFY(webtest::tails == before + 2 && webtest::inheritedTails == 2);
+    }
+    Shutdown(session);
   }
   void QuitTest()
   {
@@ -880,6 +908,52 @@ namespace
     LOKA_VERIFY(webtest::task(SHUTDOWN) != 0);
     webtest::fire(webtest::task(SHUTDOWN), 30);
     LOKA_VERIFY(Access::disposed(session) && webtest::resources.empty() && webtest::completed == 1);
+  }
+  void BootstrapRetryProbe(const char *call, uint32_t handle)
+  {
+    if (std::strcmp(call, "arm") == 0 && webtest::tasks[handle].kind == RETRY)
+      LOKA_VERIFY(current->wake(RETRY, 0) == WebSession::REFUSED_BOOTSTRAP);
+  }
+  void MeasurementRetryTest()
+  {
+    webtest::Fixture fixture;
+    fixture.roots = 2;
+    Reset(fixture);
+    WebSession session;
+    webtest::failMeasure = -1;
+    current = &session;
+    webtest::probe = &BootstrapRetryProbe;
+    LOKA_VERIFY(session.start(&webtest::CreateCounter, 0) == WebSession::STARTED);
+    webtest::probe = 0;
+    LOKA_VERIFY(!webtest::task(IMMEDIATE));
+    const unsigned retry = webtest::task(RETRY);
+    LOKA_VERIFY(retry && webtest::tasks.size() == 1 && webtest::tasks[retry].ms == 500);
+    fixture.policy = loka::app::IdlePolicy::everyTick();
+    session.wake(IMMEDIATE, 1);
+    fixture.policy = loka::app::IdlePolicy::interval(1);
+    session.wake(IMMEDIATE, 2);
+    fixture.policy = loka::app::IdlePolicy::none();
+    session.wake(IMMEDIATE, 3);
+    LOKA_VERIFY(webtest::task(RETRY) == retry);
+    webtest::failMeasure = 0;
+    const unsigned measures = webtest::measureCalls;
+    session.wake(RETRY, 4);
+    LOKA_VERIFY(webtest::measureCalls == measures && webtest::task(RETRY) == retry);
+    webtest::fire(retry, 500);
+    unsigned texts = 0;
+    for (std::map<uint32_t, webtest::Resource>::const_iterator it = webtest::resources.begin();
+         it != webtest::resources.end();
+         ++it)
+      if (it->second.kind == TEXT)
+      {
+        LOKA_VERIFY(it->second.text == "Count: 0");
+        ++texts;
+      }
+    LOKA_VERIFY(texts == fixture.roots && !webtest::task(RETRY));
+    const unsigned tails = webtest::tails;
+    webtest::fire(retry, 501);
+    LOKA_VERIFY(webtest::tails == tails);
+    Shutdown(session);
   }
   void IdleTest()
   {
@@ -1268,6 +1342,7 @@ void WebStackProtocolDeath();
 void WebNaturalProtocolDeath();
 void WebCardFrameTests();
 void WebRectSurfaceTests();
+void WebImageTests();
 void WebPopupTests();
 void WebCellTests();
 void WebCellProtocolDeath();
@@ -1364,9 +1439,11 @@ int main(int argc, char **argv)
     std::fflush(stdout);                                                                                               \
     name();                                                                                                            \
   } while (0)
+  RUN(MeasurementRetryTest);
   RUN(RootMarginTest);
   RUN(WebCardFrameTests);
   RUN(WebRectSurfaceTests);
+  RUN(WebImageTests);
   RUN(WebPopupTests);
   RUN(WebCellTests);
   RUN(WebGridLayoutTests);
@@ -1398,7 +1475,6 @@ int main(int argc, char **argv)
   RUN(RootVisibilityTest);
   RUN(TwoRootTest);
 #undef RUN
-  std::puts("35 Web test groups passed (20 legacy, 6 projection, 1 scroll, 1 stack, 1 grid, 1 Cell, 1 skin, 1 root "
-            "margin, 1 RectSurface, 1 attributed build, 1 Card frame)");
+  std::puts("35 Web test groups passed");
   return 0;
 }

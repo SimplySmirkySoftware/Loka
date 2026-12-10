@@ -22,6 +22,7 @@ App::App(AppConfigurable *config)
       windowSeat_(0),
       urlReceiveSeat_(0),
       urlOpener_(0),
+      pictureSource_(),
       pendingWindowClosures_(),
       flushingWindowWork_(false)
 {
@@ -80,6 +81,7 @@ void App::run()
     menuComposition.finish();
     this->defaultMenuBar_.reset(bar.empty() ? 0 : bar.clone());
     group_ = new AppComponentGroup(composition.build());
+    this->pictureSource_ = composition.pictureSource();
     this->windowSeat_ = composition.takeWindowSeat();
     this->urlReceiveSeat_ = composition.takeURLReceiveSeat();
     this->urlOpener_ = composition.takeURLOpener();
@@ -138,7 +140,7 @@ unsigned short App::admitDocumentWindows(AdoptionPhase phase)
     if (!this->group_->find(id))
     {
       ++attempted;
-      Window *window = seat.createWindow(id, this->config_->getPlatformContext());
+      Window *window = seat.createWindow(id, this->config_->getPlatformContext(), this->pictureSource_);
       if (!window)
       {
         roster.windowGone(id);
@@ -726,11 +728,16 @@ void App::projectMenuSources()
   }
 }
 
-void App::reconcileAtCompletion()
+App::CompletionEntry App::completionEntry()
+{
+  return loka::core::Operation::hasActive() ? COMPLETION_INHERITED_CLOCK : COMPLETION_OUTERMOST;
+}
+
+void App::reconcileAtCompletion(CompletionEntry entry)
 {
   if (this->flushingWindowWork_)
     return;
-  this->visitWindows(&App::reconcileWindow);
+  this->visitWindows(entry == COMPLETION_OUTERMOST ? &App::reconcileOuterWindow : &App::reconcileWindow);
 }
 
 bool App::reconcileWindow(Window &window)
@@ -738,6 +745,14 @@ bool App::reconcileWindow(Window &window)
   window.reconcileFocus();
   if (!this->isWindowClosePending(&window))
     window.reconcileTextDocuments();
+  return true;
+}
+
+bool App::reconcileOuterWindow(Window &window)
+{
+  this->reconcileWindow(window);
+  if (!this->isWindowClosePending(&window))
+    window.reconcileTextEnvironment();
   return true;
 }
 

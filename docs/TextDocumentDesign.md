@@ -235,7 +235,9 @@ The obligations are:
   - Queries refuse while a native change is unreconciled.
 - **Replacing and releasing a store**
   - Open builds the new store completely before swapping it in.
-  - Detaching a view allocates nothing.
+  - Detaching a view allocates nothing. On Toolbox this covers all Loka allocations.
+    MLTE may request temporary storage during blur. Denial must leave the store parked
+    with its post-settle bytes, selection, change count, history and pending mark intact.
   - Reclaim happens at the owning clock's boundary and fires nothing.
 
   Retired store rows make their window eligible for the next admission that passes
@@ -291,6 +293,12 @@ documented behavior that no Loka probe has observed yet.
     when the call returns.
   - `[[view inputContext] discardMarkedText]` changes neither the body nor
     the marked text.
+  - `unmarkText` does not call `discardMarkedText`, so the input method
+    keeps its own composition. With a real Japanese input method that
+    composition came back when the view was focused again and inserted the
+    same text a second time (owner hand check, 4m-3). The macOS
+    `commitMarkedText` therefore uses the same unmark and input-context
+    discard sequence as `settleTextComposition`.
   - The storage delegate reports an edited range and a change in length for
     every change, Loka's own writes included.
   - `textDidChange:` fires for typing and for `unmarkText`. It does not fire
@@ -298,6 +306,10 @@ documented behavior that no Loka probe has observed yet.
     storage.
   - Neither a storage write (`replaceCharactersInRange:withString:`) nor the
     view's `setString:` registers an undo action.
+  - On Tahoe 26.7.1 x86_64 a synthetic mark survived transfer to a field,
+    loss of key-window status and removal from the superview. On a read-only
+    NSTextView subclass AppKit refused both marking selectors, with zero
+    character edits, both focused and unfocused.
   - Not yet observed: the order in which a real input method calls
     `setMarkedText:` and `insertText:`, and Mac OS X 10.4 to 10.6.
 - **Toolbox MLTE 1.3** (Mac OS 9.2):
@@ -335,7 +347,7 @@ command entrance is expected to disable Open while pending and commit compositio
 before opening. Native command API details belong to a later rally.
 
 Initial projection and replacement use the same store-birth door. The rail builds
-completely, transfers any views without allocation, places the selection, and
+completely, transfers any views without allocation (on Toolbox, without Loka allocation), places the selection, and
 consumes construction marks and baselines before returning BORN. The kernel then
 connects the fresh row and retires the old row. Refusal retires any partial row
 through its owner and leaves the old row untouched. As clarified after the page 3
@@ -426,7 +438,9 @@ and sealed-Blob overloads are also outside this page.
 
 `TextDocumentEditor` borrows a root-owned document and an optional ancestor-owned
 `NodeState<TextViewAttachment>` result. The store row owns the editable body;
-the view context supplies its place. Detach returns the body to the store's
+the view context supplies its place. On Toolbox the transfer and detach promises require
+zero Loka allocations and no Loka-visible failure. Native allocation denial during blur,
+fresh focus acquisition or drawing must preserve the required result and input recipient. Detach returns the body to the store's
 parking place without allocation. Attach, detach and presentation preserve the
 body, selection, undo and marks measured after any preceding settle. Parked
 stores continue to accept app requests. Read-only views restrict user input
@@ -497,8 +511,8 @@ P4-2a), so wrap changes are incompatible on every rail and the Win32 view, page 
 refuses `wrap=false` (native view implementation in 4w-2b).
 Other presentation and focus-binding changes remain compatible and update the
 retained context. The kernel and Null pins
-are in `tests/TextDocumentViewTests.cpp`. Toolbox keeps the default refusing view doors.
-The macOS and Win32 store rows are described below.
+are in `tests/TextDocumentViewTests.cpp`. Toolbox keeps the default refusing public attach door. Its private vehicle exercises the production preparation, transfer and teardown paths.
+The macOS, Win32 and Toolbox Unicode store rows are described below.
 
 
 ### macOS store row and parking (4m-1)
@@ -525,7 +539,7 @@ controller exits retire live rows before that drain. Splice returns the inherite
 `UNAVAILABLE`. The 4m-1 store row is runtime-verified on macOS 26 (Tahoe) and build-verified with the 10.9 and 10.6
 SDK toolchains. macOS 10.4–10.6 behavior is not runtime-verified.
 
-### macOS document view (4m-2b)
+### macOS document view and composition (4m-3)
 
 The context owns one scroll view. Initial mount and retained attachment install
 it under the projection parent before the row lends its text view as the
@@ -549,9 +563,15 @@ The controller reserves the document editor handler token. Native focus
 recognition follows the document view's delegate to its live row, checks view
 identity, then reads the linked context. Undo and redo use the same resolution,
 require editability and consult the row's undo manager on validation and again
-on execution. Both marked-text selectors refuse input in every placement and
-editability state until 4m-3. The synthetic marking fixture exercises settlement
-directly. Real IME qualification and runtime verification on 10.4–10.6 remain open.
+on execution. The document view inherits both native marking selectors. The
+kernel settles a surviving row's mark before detachment, read-only attachment
+and read-only presentation. During direct retirement, `TextDocument.cpp` may
+remove a still-marked view when discarding its row. Command entry commits
+marked rows across the App's windows before dispatch. The storage delegate
+notes character edits for the outer publisher. While marked, replacement and
+splice report COMPOSING and a caret request stays pending. The owner's
+Japanese IME hand check is recorded in the PR. Mac OS X 10.4–10.6 composition
+remains unqualified.
 
 ### Win32 store row and parking (4w-1)
 
@@ -603,6 +623,36 @@ and notification probes). `Win32TextStoreTests.cpp` pins the rail contracts;
 door. Win32 build/runtime verification remains the VM handoff's responsibility;
 Linux suite results do not establish native behavior.
 
+
+### Toolbox Unicode store row and parking (4t-1)
+
+Above Textension 1.0, the Unicode controller parks its MLTE objects on one lazy
+offscreen GWorld. Each birth creates an independent windowless object, sets
+bottom-line input, attaches to the GWorld and places the caret. Births run with
+the parking GWorld as the current port so a windowless object cannot paint into
+the caller's window. By Loka
+convention, both Toolbox and Win32 refuse U+0000 at
+birth with NOT_REPRESENTABLE. Textension 1.0 and the TextEdit rail report
+UNSUPPORTED. The view doors still refuse attachment. Retiring a row cuts its kernel links.
+The controller deletes retired objects at the native drain and disposes its
+GWorld after the last object on either exit.
+
+MLTE's change count can decrease on undo. The row latches each observed count
+transition. Peeks preserve the latch and the first successful read consumes it.
+A parked row accepts caret placement. Chunk reads validate both native endpoints,
+including an empty interior interval, with at most two units per endpoint. One
+bounded data window supplies whole UTF-8 scalars and folds CR, LF and CRLF to LF.
+A refusal leaves the cursor in place. Each call disposes its own native handles.
+
+Initial birth and successful replacement both start with empty undo and redo
+histories. An empty body opens directly. On Textension 1.3 and later, a
+nonempty body is staged as UTF-16BE with CR separators in Temporary Items for
+one synchronous create call. The rail removes the file immediately after
+import and verifies the native bytes before attaching the object. A crash or
+persistent deletion failure can leave the staged file behind. Earlier versions
+refuse nonempty births. If staging, import, removal or verification fails,
+the app receives REFUSED in `replaceReply()` for a replacement. The old row
+keeps its body, selection, mark and undo history.
 
 ### Win32 document view (4w-2b)
 

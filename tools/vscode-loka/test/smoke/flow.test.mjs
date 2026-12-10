@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import flow from './flow.cjs';
-import {pickerExpression, pickerMatches, readWebview, webviewMatches, observe, webviewExpression} from './observe.mjs';
-import {observeFlow, statusExpression} from './run.mjs';
+import {editorExpression, pickerExpression, pickerMatches, imagePreviewMatches, readWebview, webviewMatches, observe, webviewExpression} from './observe.mjs';
+import {observeSave, observeFlow, statusExpression} from './run.mjs';
 
 const rows = flow.skins(JSON.parse(await readFile(new URL('../../../style-vocab.json', import.meta.url), 'utf8')));
 const apps = [{id: 'LokaHelloWeb', name: 'HelloWorld', target: 'LokaHelloWeb'},
@@ -136,6 +136,9 @@ test('F plan budgets and reopen checks', () => {
   const plan = flow.plan(rows);
   for (const [cell, budget] of [['F1', 75000], ['F2', 135000], ['F6', 135000]])
     assert.equal(plan.find(([c, phase]) => c === cell && phase === 'observed')[2], budget);
+  assert.deepEqual(plan.filter(([cell]) => cell === 'F8' || cell === 'F9'), [
+    ['F8', 'entry'], ['F8', 'observed', 135000], ['F8', 'terminal-visible'],
+    ['F9', 'entry'], ['F9', 'observed', 135000], ['F9', 'restored', 135000]]);
   for (const cell of ['F4', 'F7']) assert.ok(plan.some(([c, p]) => c === cell && p === 'reopen-closed-after'));
 });
 
@@ -171,7 +174,7 @@ test('webview expression reacquires active-frame and requires a body, including 
   assert.equal(reads, 5);
 });
 
-test('F1–F7 suite and launcher share the existing file handshake end to end', {timeout: 15000}, async () => {
+test('F1–F9 suite and launcher share the existing file handshake end to end', {timeout: 15000}, async () => {
   const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
   const {join} = await import('node:path');
   const {runSuite, Lifetime} = await import('./suite.cjs');
@@ -186,17 +189,40 @@ test('F1–F7 suite and launcher share the existing file handshake end to end', 
   const calls = [], acks = [];
   class ShellExecution { constructor() { this.commandLine = 'fixture configure'; this.options = {cwd: folder.uri.fsPath}; } }
   class ProcessExecution { constructor() { this.process = 'cmake'; this.args = ['--build', directory, '--target', apps[selected].target]; this.options = {cwd: folder.uri.fsPath}; } }
-  const vscode = {ShellExecution, ProcessExecution,
+  let content = 'original', terminal = false, version = 1;
+  const document = {uri: {fsPath: join(folder.uri.fsPath, flow.saveSource)}, getText: () => content,
+    positionAt: n => n, async save() {
+      const exitCode = content.includes('#error smoke') ? 2 : 0;
+      const execution = {task: {name: 'Build', source: 'Loka', definition: {type: 'loka'}, scope: folder,
+        execution: new ProcessExecution(), presentationOptions: {reveal: 3}}};
+      handlers.onDidStartTask({execution});
+      handlers.onDidEndTaskProcess({execution, exitCode});
+      if (!exitCode) version++;
+      status = exitCode ? 'Loka: Build failed: ' + exitCode : 'Loka: Running';
+      return true;
+    }};
+  const editor = {document, async edit(callback) {
+    callback({replace(range, text) { assert.deepEqual([range.start, range.end], [0, content.length]); content = text; }});
+    return true;
+  }};
+  const vscode = {ShellExecution, ProcessExecution, ViewColumn: {One: 1, Two: 2}, TaskRevealKind: {Never: 3},
+    Range: class {constructor(start, end) { this.start = start; this.end = end; }},
     tasks: {taskExecutions: []},
     workspace: {isTrusted: false, workspaceFolders: [folder],
+      async openTextDocument(path) { assert.equal(path, document.uri.fsPath); return document; },
       onDidGrantWorkspaceTrust(cb) { grant = cb; return {dispose() {}}; },
       getConfiguration(section) { return {get(key) {
         return section === 'security.workspace.trust' ? true : key === 'buildDirectory' ? directory : 'fixture configure';
       }}; }},
-    window: {tabGroups: {get all() { return [{tabs: panel ? [{label: 'Loka Preview'}] : []}]; }}},
+    window: {async showTextDocument(doc, options) {
+      assert.equal(doc, document); assert.equal(options.viewColumn, 2);
+      this.activeTextEditor = editor; return editor;
+    }, tabGroups: {get all() { return [{viewColumn: 1, tabs: panel ? [{label: 'Loka Preview'}] : []}]; }}},
     extensions: {getExtension() { return {isActive: true, async activate() {}}; }},
     commands: {async getCommands() { return manifest.contributes.commands.map(c => c.command); }, async executeCommand(name) {
       calls.push(name);
+      if (name.endsWith('toggleTerminal')) terminal = !terminal;
+      if (name.endsWith('closePanel')) terminal = false;
       if (name === 'loka.preview.configure' || name === 'loka.preview.build') {
         const configure = name.endsWith('configure');
         const execution = {task: {name: configure ? 'Configure' : 'Build', source: 'Loka', definition: {type: 'loka'},
@@ -233,12 +259,13 @@ test('F1–F7 suite and launcher share the existing file handshake end to end', 
   const cdp = {async evaluate(expression) {
     if (expression === trustExpression) { vscode.workspace.isTrusted = true; grant(); return true; }
     if (expression === statusExpression) return status;
+    if (expression === editorExpression) return {panelVisible: terminal, editorFocus: !terminal};
     assert.equal(expression, pickerExpression); return pickerUI;
   }, async webview() {
     if (status === 'Loka: ' + flow.message) return {text: flow.message, scripts: 0, total: 0, rows: []};
     const look=rows.find(r=>r.name===skin).look;
     const colour=v=>v.startsWith('#')?'rgb('+v.slice(1).match(/../g).map(x=>parseInt(x,16)).join(', ')+')':v;
-    return {paint:{root:{background:colour(look.ground)},button:{background:colour(look.face),radius:look.radius+'px'},system:{Canvas:'Canvas',ButtonFace:'ButtonFace'}},total: 1, rows: [{tag: selected ? 'button' : 'span', text: flow.markers[apps[selected].id].text, leaf: true,
+    return {version: String(version),paint:{root:{background:colour(look.ground)},button:{background:colour(look.face),radius:look.radius+'px'},system:{Canvas:'Canvas',ButtonFace:'ButtonFace'}},total: 1, rows: [{tag: selected ? 'button' : 'span', text: flow.markers[apps[selected].id].text, leaf: true,
       x: rows.find(r => r.name === skin).spacing[2],
       y: rows.find(r => r.name === skin).spacing[2], width: 10, height: 10, visible: true}]};
   }};
@@ -255,8 +282,48 @@ test('F1–F7 suite and launcher share the existing file handshake end to end', 
     assert.equal(acks.length, flow.plan(rows).length);
     assert.equal(calls.filter(c => c === 'loka.preview.build').length, 2);
     assert.equal(calls.filter(c => c === 'loka.preview.selectSkin').length, 4);
+    assert.equal(content, 'original'); assert.equal(version, 3);
     assert.equal(skin, 'web'); assert.equal(selected, 1);
   } finally { life.terminal = true; for (const timer of life.timers) clearTimeout(timer); await rm(directory, {recursive: true, force: true}); }
+});
+
+test('workbench probe distinguishes a detached, hidden or zero-sized panel from a visible one', () => {
+  const panels = [];
+  let focused = true, inEditor = true;
+  const document = {querySelectorAll(selector) { assert.equal(selector, '.part.panel'); return panels; },
+    hasFocus: () => focused, activeElement: {closest(selector) { assert.equal(selector, '.monaco-editor'); return inEditor; }}};
+  const read = () => runInNewContext(editorExpression, {document});
+  assert.equal(read().panelVisible, false);
+  let visible = false, width = 40;
+  panels.push({checkVisibility: options => options.visibilityProperty && visible,
+    getBoundingClientRect: () => ({width, height: 20})});
+  assert.equal(read().panelVisible, false);
+  visible = true;
+  assert.equal(read().panelVisible, true);
+  width = 0;
+  assert.equal(read().panelVisible, false);
+  assert.equal(read().editorFocus, true);
+  inEditor = false;
+  assert.equal(read().editorFocus, false);
+  inEditor = true; focused = false;
+  assert.equal(read().editorFocus, false);
+});
+
+test('save judge rejects stale reload, focus loss, terminal reveal, wrong task outcome and stale status', async () => {
+  const cell = {skins: rows, workspace: '/ws'};
+  const source = '/ws/' + flow.saveSource;
+  for (const fault of ['version', 'focus', 'active', 'visible', 'toggle', 'reveal', 'exit', 'zero failure', 'status']) {
+    const failure = ['zero failure', 'status'].includes(fault);
+    const facts = {executions: 0, tabs: ['Loka Preview'], activeDocument: fault === 'active' ? '/other' : source,
+      starts: 1, exit: fault === 'exit' || fault === 'status' ? 1 : 0, never: 3, reveal: fault === 'reveal' ? 1 : 3};
+    const status = failure && fault !== 'status' ? 'Loka: Build failed: ' + facts.exit : 'Loka: Running';
+    const body = {version: fault === 'version' ? 'old' : 'new', total: 1, rows: [{tag: 'button', text: 'New Game',
+      visible: true, width: 10, height: 10, x: rows[0].spacing[2], y: rows[0].spacing[2]}]};
+    const cdp = {webview: async () => body, evaluate: async expression => expression === statusExpression ? status
+      : {panelVisible: fault === 'visible', editorFocus: fault !== 'focus'}};
+    await assert.rejects(observeSave(owner(), cell, cdp, failure ? 'F9' : 'F8',
+      fault === 'toggle' ? 'terminal-visible' : 'observed', facts, apps, 10, 'old'), /expected .*last read/, fault);
+  }
 });
 
 test('F entry refuses active tasks and an existing panel before Open', async () => {
@@ -274,7 +341,7 @@ test('CDP expressions are literal strings without interpolated values', async ()
   for (const file of ['observe.mjs', 'run.mjs']) {
     const source = await readFile(new URL(file, import.meta.url), 'utf8');
     const expressions = [...source.matchAll(/export const \w+Expression = `([^`]+)`;/g)];
-    assert.equal(expressions.length, file === 'observe.mjs' ? 2 : 3);
+    assert.equal(expressions.length, 3);
     for (const [, expression] of expressions) assert.ok(!expression.includes('${'));
   }
 });
@@ -300,9 +367,11 @@ test('generic page snapshot bounds rows and text and reports geometry without fi
   const d = {body: {querySelector:()=>null,innerText: 'b'.repeat(5000), getBoundingClientRect: () => ({left: 5, top: 10}),
     querySelectorAll(selector) { assert.equal(selector, '*'); return Array(2050).fill(element); }},
     defaultView: {getComputedStyle: () => ({display: 'block', visibility: 'visible'})},
-    querySelectorAll(selector) { assert.equal(selector, 'script'); return [1, 2]; }};
-  const read = () => runInNewContext(webviewExpression, {document: {querySelector: () => ({contentDocument: d})}});
+    querySelectorAll(selector) { if (selector === 'script[src*="?v="]') return [{src: 'https://example.test/app.js?v=fresh'}];
+      assert.equal(selector, 'script'); return [1, 2]; }};
+  const read = () => runInNewContext(webviewExpression, {URL, document: {querySelector: () => ({contentDocument: d})}});
   const snapshot = read();
+  assert.equal(snapshot.version, 'fresh');
   assert.equal(snapshot.rows.length, 2048);
   assert.equal(snapshot.total, 2050);
   assert.equal(snapshot.text.length, 4096);
@@ -352,4 +421,13 @@ test('F4/F7 paint comparisons reject stale root, Button face and radius independ
     }
     assert.equal(paintMatches(null,look),false);
   }
+});
+
+test('T2 image requires decoded dimensions, frame, blob source and visible pixels', () => {
+  const img={tag:'img',blob:true,visible:true,painted:true,width:30,height:20,naturalWidth:3,naturalHeight:2};
+  assert.equal(imagePreviewMatches({rows:[img]}),true);
+  for (const stale of [{tag:'div'},{blob:false},{visible:false},{painted:false},{width:3},{height:2},
+    {naturalWidth:0},{naturalHeight:0}])
+    assert.equal(imagePreviewMatches({rows:[{...img,...stale}]}),false,JSON.stringify(stale));
+  for (const pending of [null,{unreadable:'transition'},{rows:[]}]) assert.equal(imagePreviewMatches(pending),false);
 });

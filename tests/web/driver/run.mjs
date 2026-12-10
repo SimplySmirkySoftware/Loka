@@ -12,9 +12,12 @@ import {runSkinCells} from './skin-cells.mjs';
 import {runCardCells} from './card-cells.mjs';
 import {runDocumentCells} from './document-cells.mjs';
 import {runAttributedCells} from './attributed-cells.mjs';
+import {runFileAssetCells} from './file-asset-cells.mjs';
+import {runImageCells} from './image-cells.mjs';
 import {runRectSurfaceCells} from './rect-surface-cells.mjs';
 import {runPopupCells} from './popup-cells.mjs';
 import {runCellCells} from './cell-cells.mjs';
+import {runComponentPreviewCells} from './component-preview-cells.mjs';
 import {runGridCells} from './grid-cells.mjs';
 import {renderPreviewHtml} from '../../../tools/vscode-loka/src/previewHtml.ts';
 
@@ -22,9 +25,19 @@ const build=resolve(process.argv[2] || 'build/wasm/testing/web');
 const mineBuild=resolve('build/wasm/web/example/MineSweeper');
 const tutorialBuild=resolve('build/wasm/web/example/Tutorial');
 const helloBuild=resolve('build/wasm/web/example/HelloWorld');
+const catalogRoot=resolve('build/wasm/web');
 const chromium=process.env.CHROMIUM || ['chromium','chromium-browser','google-chrome']
   .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
-if(!chromium) { console.log('[skip] browser driver: no chromium'); process.exit(0); }
+if(!chromium) {
+  // CI sets LOKA_REQUIRE_CHROMIUM=1 so a missing browser fails instead of skipping.
+  // A CHROMIUM value that cannot be spawned already fails at launch.
+  if(process.env.LOKA_REQUIRE_CHROMIUM==='1') {
+    console.error('browser driver: no chromium and LOKA_REQUIRE_CHROMIUM=1');
+    process.exit(1);
+  }
+  console.log('[skip] browser driver: no chromium');
+  process.exit(0);
+}
 if(typeof WebSocket==='undefined') throw new Error('This Node has no built-in WebSocket client; use the emsdk Node.');
 // Emscripten routes wasm stderr to console.error. The debug build's educational
 // diagnostic (common/platform/debug/DebugLog.hpp) about unobserved private state is
@@ -69,6 +82,8 @@ class CDP {
 }
 assert.equal(spawnSync('python3',[join(driverDir,'make-font.py'),join(build,'text-probe.ttf')],{stdio:'inherit'}).status,0);
 assert.equal(spawnSync('python3',[join(driverDir,'make-font.py'),join(build,'stack-probe.ttf'),'--ascii-labels'],{stdio:'inherit'}).status,0);
+const catalog=JSON.parse(await readFile(join(catalogRoot,'loka-web-apps.json'),'utf8'));
+const previews=catalog.apps.filter(row=>row.source);
 const profile=await mkdtemp(join(tmpdir(),'loka-web-chrome-'));
 let helloWasmFetches=0;
 const server=createServer(async(req,res)=>{
@@ -76,7 +91,15 @@ const server=createServer(async(req,res)=>{
     const file=basename(new URL(req.url,'http://localhost').pathname) || 'index.html';
     let data;
     const mode = new URL(req.url, 'http://localhost').searchParams.get('cell');
-    if(file === 'preview.html') {
+    const component=previews.find(row=>row.id===mode);
+    const artifact=previews.find(row=>file===basename(row.js) || file===basename(row.js,'.js')+'.wasm');
+    if(file === 'preview.html' && component) {
+      data=renderPreviewHtml({kind:'module', id:'preview-document', nonce:'preview-nonce',
+        cspSource:"'self'", skin:'web', exportName:component.exportName, source:component.source,
+        jsUri:basename(component.js), wasmUri:basename(component.js,'.js')+'.wasm'});
+    } else if(artifact) {
+      data=await readFile(join(catalogRoot,artifact.js.slice(0,-3)+extname(file)));
+    } else if(file === 'preview.html') {
       data = renderPreviewHtml({kind:'module', id:'preview-document', nonce:'preview-nonce',
         cspSource: "'self'", skin: 'web', exportName: mode === 'mine' ? 'LokaMineWeb' : 'LokaHelloWeb',
         jsUri: mode === 'mine' ? 'preview-mine.js' : mode === 'script-fail' ? 'missing-preview.js' : 'preview-module.js',
@@ -90,13 +113,20 @@ const server=createServer(async(req,res)=>{
     } else if(file === 'missing-preview.js') {
       await new Promise(resolve => setTimeout(resolve, 100));
       res.writeHead(404); res.end(); return;
-    } else if(file === 'csp-allow.html' || file === 'csp-deny.html') {
-      const wasm=file === 'csp-allow.html' ? " 'wasm-unsafe-eval'" : '';
-      res.setHeader('Content-Security-Policy',`script-src 'nonce-X'${wasm}; connect-src 'self'; default-src 'none'`);
+    } else if(file === 'csp-allow.html' || file === 'csp-deny.html' || file.startsWith('csp-image-')) {
+      const wasm=file !== 'csp-deny.html' ? " 'wasm-unsafe-eval'" : '';
+      res.setHeader('Content-Security-Policy',`script-src 'nonce-X'${wasm}; connect-src 'self'; default-src 'none'${file === 'csp-image-allow.html' ? '; img-src blob:' : ''}`);
       data=`<!doctype html><body><script nonce="X" src="LokaHelloWeb.js"></script>
         <script nonce="X">LokaHelloWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{
           window.fixture=m;window.web=m.web;window.ready=true;
         }).catch(error=>{window.loadError=String(error)});</script>`;
+    } else if(file === 'file-assets.html') {
+      const name = mode === 'preview' ? 'LokaFilePreview_FileAssets' : 'LokaFileAssets';
+      data = `<!doctype html><body><script src="${name}.js"></script><script>
+        ${name}().then(m=>{window.fixture=m;window.web=m.web;window.ready=true})
+          .catch(error=>window.loadError=String(error));</script>`;
+    } else if(/^(LokaFileAssets|LokaFilePreview_FileAssets)\.(js|wasm)$/.test(file)) {
+      data = await readFile(join(build,'../tests/web/FileAssets',file));
     } else if(file === 'mine.html') {
       data=`<!doctype html><body><script src="LokaMineWeb.js"></script><script>
         LokaMineWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{window.fixture=m;window.web=m.web;window.ready=true});
@@ -123,6 +153,7 @@ const server=createServer(async(req,res)=>{
         replaceService:service=>{WebDOM.text=service},
         resources:()=>WebDOM.resources.size,
         immediatePending:()=>[...WebDOM.tasks.values()].some(row=>row.kind===2),
+        retryPending:()=>[...WebDOM.tasks.values()].filter(row=>row.kind===4).length,
         admit:()=>LokaWebText.admit(LokaWebStyle.wire.fingerprint,LokaWebStyle.wire.count,
           document,navigator,CSS,message=>console.error(message)),
         badDescriptor:token=>_web_set_text_style(token,0,8)
@@ -246,6 +277,11 @@ try {
     }
     console.log('preview shell '+cell+': passed');
   }
+  client.errors.length = 0;
+  await runComponentPreviewCells(client, async id => {
+    await client.send('Page.navigate', {url:'http://127.0.0.1:'+server.address().port+'/preview.html?cell='+id});
+    await previewWait(`location.search === '?cell=${id}' && window.messages?.some(m=>m.type==='started' && m.status===0)`);
+  }, previewWait, disposePreview);
   await client.send('Page.removeScriptToEvaluateOnNewDocument', {identifier:injection.identifier});
   client.errors.length = 0; // Negative CSP/load cells deliberately produce errors.
   await navigate('index.html');
@@ -295,7 +331,7 @@ try {
     return {before,after:snapshot()};
   })()`);
   assert.deepEqual(failed.after,failed.before,'failed traversal preserves range, content offset and fact');
-  await client.evaluate('fixture.textTest.replaceService(savedScrollService);fixture._web_wake(2,performance.now())');
+  await client.evaluate('fixture.textTest.replaceService(savedScrollService);new Promise(r=>setTimeout(r,800))');
   const fraction=await client.evaluate(`(() => {
     scrollCell.s.style.zoom='1.25';scrollCell.s.scrollTop=10.8;
     const before=scrollCell.s.scrollTop;scrollCell.s.dispatchEvent(new Event('scroll'));
@@ -320,6 +356,8 @@ try {
   await client.evaluate('web.dispose();web.completed.then(()=>true)');
   await runGridCells(client, navigate);
   await runRectSurfaceCells(client, navigate);
+  await runImageCells(client, navigate);
+  await runFileAssetCells(client, navigate);
   await runAttributedCells(client, navigate);
   await runDocumentCells(client, navigate);
   await runCardCells(client, navigate);
@@ -403,7 +441,7 @@ try {
   })()`);
   assert.equal(tutorial.roots,1,'Tutorial root');
   assert(tutorial.leaves.includes('Loka Tutorial'),'Tutorial projected title leaf');
-  assert(tutorial.leaves.includes('Edit DoItYourselfNode.hpp and build the scene yourself.'),
+  assert(tutorial.leaves.includes('Edit DoItYourselfNode.hpp and build it yourself.'),
     'Tutorial projected first hint leaf');
   assert.equal(await client.evaluate(`web.resize(${tutorial.token},320,240)`),0,'Tutorial resize');
   await client.evaluate('web.dispose();web.completed.then(()=>true)');
@@ -424,6 +462,26 @@ try {
       assert.match(await client.evaluate('window.loadError || ""'),/wasm|WebAssembly|CompileError/i);
     }
     console.log('CSP '+(allow ? 'with' : 'without')+" wasm-unsafe-eval: passed (ready="+allow+')');
+  }
+  for (const allow of [true,false]) {
+    await navigate(allow ? 'csp-image-allow.html' : 'csp-image-deny.html');
+    assert.equal(await client.evaluate('!!window.ready'),true,'Wasm admitted on image CSP route');
+    const result=await client.evaluate(`(async()=>{
+      const violations=[];
+      const violation=new Promise(resolve=>document.addEventListener('securitypolicyviolation',e=>{
+        violations.push(e.effectiveDirective); resolve();
+      },{once:true}));
+      const img=new Image();
+      const bytes=Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='),c=>c.charCodeAt(0));
+      const url=URL.createObjectURL(new Blob([bytes],{type:'image/gif'}));
+      try {
+        img.src=url;
+        try { await img.decode(); } catch { await Promise.race([violation,new Promise(r=>setTimeout(r,500))]); }
+        return [img.naturalWidth,violations];
+      } finally { img.removeAttribute('src'); URL.revokeObjectURL(url); }
+    })()`);
+    assert.deepEqual(result,allow ? [1,[]] : [0,['img-src']]);
+    await client.evaluate('web.dispose();web.completed.then(()=>true)');
   }
   client.errors=[];
   await navigate('index.html');

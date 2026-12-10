@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import {readFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {checkWorkspaceFacts, workspaceArgs, recommendationExpression, cancelInstallExpression,
-  normalStatus, markedStatus} from './workspace.mjs';
+  normalStatus, markedStatus, recommendations, recommendationDiagnostic} from './workspace.mjs';
 
 test('workspace launches isolate trust and use an ordinary installed driver', () => {
   for (const shared of [undefined, '/cell/fresh-shared']) {
@@ -42,6 +44,80 @@ test('recommendation row must belong to the Workspace Recommendations pane', () 
   row.offsetParent = null; assert.equal(vm.runInNewContext(recommendationExpression, {document}), false);
   delete row.offsetParent; action.offsetParent = null;
   assert.equal(vm.runInNewContext(recommendationExpression, {document}), false);
+});
+const manifestPath = '.vscode/extensions/loka-preview/package.json';
+const configPath = '.vscode/extensions.json';
+const timeoutPrefix = 'Workspace Recommendations Loka Preview row timed out; view=';
+
+async function timeoutEvidence(t, {appears = false, broken = false} = {}) {
+  const workspace = await mkdtemp(join(tmpdir(), 'loka-recommendations-'));
+  t.after(() => rm(workspace, {recursive: true, force: true}));
+  await mkdir(join(workspace, '.vscode/extensions/loka-preview'), {recursive: true});
+  const manifest = {name: 'observed', publisher: 'on-disk', version: '2.4.6'};
+  if (appears || broken) await writeFile(join(workspace, manifestPath), broken ? '{bad' : JSON.stringify(manifest));
+  if (appears) await writeFile(join(workspace, configPath), '{"recommendations":["test.extension"]}');
+
+  const searches = [], budgets = [], snapshots = [];
+  const command = (...args) => {
+    searches.push(args);
+    if (broken && searches.length === 2) throw new Error('search failed');
+  };
+  const cdp = {evaluate(expression) {
+    if (expression === recommendationDiagnostic) {
+      snapshots.push(searches.length);
+      if (broken) throw new Error('pane unavailable');
+      return JSON.stringify({panes: [searches.length]});
+    }
+    assert.equal(expression, recommendationExpression);
+    return searches.length === 2 && appears;
+  }};
+  const owner = {async wait(read, deadline, label) {
+    budgets.push(deadline - Date.now());
+    if (await read()) return true;
+    throw new Error(label + ' timed out');
+  }};
+  const facts = () => {
+    if (broken) throw new Error('driver unavailable');
+    return {trusted: true, defined: false, active: false};
+  };
+  let evidence, firstView;
+  await assert.rejects(recommendations(owner, cdp, command, facts, workspace), error => {
+    assert.ok(error.message.startsWith(timeoutPrefix), error.message);
+    const [first, rest] = error.message.slice(timeoutPrefix.length).split('; diagnostics=');
+    firstView = JSON.parse(first);
+    evidence = JSON.parse(rest);
+    return true;
+  });
+  assert.deepEqual(searches, Array(2).fill(['workbench.extensions.search', ['@recommended ']]));
+  assert.deepEqual(snapshots, [1, 2]);
+  const limits = broken ? [90000] : [90000, 15000];
+  assert.equal(budgets.length, limits.length);
+  budgets.forEach((ms, i) => assert.ok(ms <= limits[i] && ms >= limits[i] - 1000));
+  if (broken) {
+    assert.match(firstView, /pane unavailable/);
+    assert.match(evidence.requeryView, /pane unavailable/);
+  } else {
+    assert.deepEqual(firstView, {panes: [1]});
+    assert.deepEqual(evidence.requeryView, {panes: [2]});
+    assert.deepEqual(evidence.facts, facts());
+    assert.deepEqual(evidence[manifestPath], appears ? {exists: true, ...manifest} : {exists: false});
+    assert.deepEqual(evidence[configPath], appears ? {exists: true, recommendations: ['test.extension']} : {exists: false});
+  }
+  return evidence;
+}
+for (const appears of [true, false]) {
+  test('recommendation timeout still fails with requery=' + appears, async t => {
+    assert.equal((await timeoutEvidence(t, {appears})).requery, appears);
+  });
+}
+test('independent diagnostic failures preserve the initial recommendation timeout', async t => {
+  const evidence = await timeoutEvidence(t, {broken: true});
+  assert.match(evidence.facts, /driver unavailable/);
+  assert.equal(evidence[manifestPath].exists, true);
+  assert.match(evidence[manifestPath].error, /diagnostic failed/);
+  assert.deepEqual(evidence[configPath], {exists: false});
+  assert.equal(evidence.requery, false);
+  assert.match(evidence.requeryError, /search failed/);
 });
 test('restricted installer cancels only the matching trust modal', () => {
   let clicked = 0, textContent = 'Unrelated action';

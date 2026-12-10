@@ -17,8 +17,15 @@
 
 namespace document_site
 {
+  enum PageMode
+  {
+    OrdinaryPage,
+    SlideDeck
+  };
+
   /** Cost: once per page, scan its title and mount, settle, walk and tear down its own document once. */
-  template <class Page> bool renderPage(const loka::core::String &title, const Page &page, std::string &out)
+  template <class Page>
+  bool renderPage(const loka::core::String &title, const Page &page, std::string &out, PageMode mode = OrdinaryPage)
   {
     namespace doc = loka::app::doc;
     std::string bytes;
@@ -35,12 +42,14 @@ namespace document_site
     } while (doc::detail::EdgeSpace(scalar) || (scalar >= 11 && scalar <= 13) || scalar == 0x85 || scalar == 0x2028
              || scalar == 0x2029);
 
-    std::string staged = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
-                         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>";
+    std::string staged = "<!doctype html>\n";
+    staged += mode == SlideDeck ? "<html lang=\"en\" class=\"deck\">\n" : "<html lang=\"en\">\n";
+    staged += "<head>\n<meta charset=\"utf-8\">\n"
+              "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>";
     for (size_t i = 0; i < bytes.size(); ++i)
       doc::detail::AppendHtmlByte(staged, bytes[i], false);
     staged += "</title>\n<link rel=\"stylesheet\" href=\"site.css\">\n</head>\n<body>\n<main>";
-    if (!doc::RenderHtml(page, staged))
+    if (!(mode == SlideDeck ? doc::RenderHtmlSlides(page, staged) : doc::RenderHtml(page, staged)))
       return false;
     staged += "</main>\n</body>\n</html>\n";
     out += staged;
@@ -219,7 +228,8 @@ namespace document_site
     }
 
   public:
-    /** Cost: addPage calls once per rendered page, scanning this site's page names and copying the admitted bytes. */
+    /** Cost: addPage or addDeck calls once per rendered page, scanning this site's page names and copying the admitted
+     * bytes. */
     bool add(const std::string &name, const std::string &bytes)
     {
       if (!hasStemAndSuffix(name, ".html") || contains(this->pages_, name))
@@ -249,6 +259,13 @@ namespace document_site
   {
     std::string bytes;
     return renderPage(loka::core::String(title), page, bytes) && outputs.add(fileName, bytes);
+  }
+
+  /** Cost: main calls once per deck, rendering its own boundary and offering the completed bytes once. */
+  template <class Page> bool addDeck(SiteOutputs &outputs, const char *fileName, const char *title, const Page &page)
+  {
+    std::string bytes;
+    return renderPage(loka::core::String(title), page, bytes, SlideDeck) && outputs.add(fileName, bytes);
   }
 
   /** Cost: main calls once per site, staging pages, images and stylesheet in order, then publishing all staged files.

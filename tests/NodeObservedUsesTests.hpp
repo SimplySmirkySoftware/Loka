@@ -1,6 +1,9 @@
 #ifndef LOKA_TESTS_NODE_OBSERVED_USES_TESTS_HPP
 #define LOKA_TESTS_NODE_OBSERVED_USES_TESTS_HPP
 void testObservedUsesSharedStateMarksBothNodes();
+void testObservedUseChainUnlinkOrders();
+void testObservedUseChainPruneClear();
+void testObservedUseChainBindingReuse();
 void testObservedUsesRetiredBorrowerWithdrawsBeforeCommit();
 void testObservedUsesSceneRetireHookWithdrawsBeforeWrite();
 void testObservedUsesParkedWriteAndReattach();

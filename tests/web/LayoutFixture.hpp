@@ -7,7 +7,6 @@
 #include "app/nodes/controls/EditText.hpp"
 #include "app/nodes/controls/ScrollBar.hpp"
 #include "app/nodes/controls/Card.hpp"
-#include "app/nodes/ImageView.hpp"
 #include "app/RectSurface.hpp"
 namespace webtest
 {
@@ -108,17 +107,15 @@ namespace webtest
         if (layoutVariant() != 1)
           row.alignVertical(VERTICAL_ALIGNMENT_CENTER);
         if (layoutVariant() == 2)
-          row << EditText() << ImageView();
+          row << EditText() << ScrollBar();
         else if (layoutVariant() == 3)
-          row << ImageView().size(20, 40);
+          row << (Box().width(20).height(40) << ScrollBar());
         else if (layoutVariant() == 4)
           row << RectSurface().size(20, 40);
-        else if (layoutVariant() == 5)
-          row << ScrollBar();
         else if (layoutVariant() == 6)
           row << scene::NodeDefinition<CardBandProps, CardBandNode>(CardBandProps(CARD_BAND_TOP));
         else
-          row << ImageView();
+          row << ScrollBar();
         c.declare(VStack().gap(0) << row << Text("after"));
         break;
       }
@@ -148,14 +145,14 @@ namespace webtest
           row.naturalWidth();
         row << Text("a") << Button("a very long button label that overflows");
         if (layoutVariant() == 2)
-          row << ImageView();
+          row << ScrollBar();
         c.declare(Show(*this->shown.state()) << (ScrollView(this->viewport).scrollTo(this->request) << row));
         break;
       }
       case DEGRADE_SCROLL:
         c.declare(ScrollView(this->viewport).scrollTo(this->request)
-                  << (VStack().gap(0) << (HStack().alignVertical(VERTICAL_ALIGNMENT_CENTER) << ImageView())
-                                      << (HStack().alignVertical(VERTICAL_ALIGNMENT_CENTER) << ImageView())
+                  << (VStack().gap(0) << (HStack().alignVertical(VERTICAL_ALIGNMENT_CENTER) << ScrollBar())
+                                      << (HStack().alignVertical(VERTICAL_ALIGNMENT_CENTER) << ScrollBar())
                                       << Text("after")));
         break;
       case TEXT_ONLY:

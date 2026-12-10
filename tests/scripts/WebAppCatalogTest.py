@@ -66,6 +66,23 @@ add_library(LokaWebCore INTERFACE)
             'exportName': 'HelloFactory', 'sourceDir': 'example/Hello World 日本',
             'js': 'example/Hello World 日本/HelloFactory.js'}]})
 
+    def test_preview_prefix_in_nested_project(self):
+        # Brackets would be a glob character class if the directory were a pattern.
+        directory = 'example/Hello [v2] 日本'
+        # Exercise the Web-only helper in this configure-only native fixture.
+        body = self.app(directory, extra='set(CMAKE_SYSTEM_NAME Emscripten)\n'
+                                        'loka_add_web_previews(HelloPreview)\n')
+        previews = self.root / directory / 'previews'
+        previews.mkdir()
+        (previews / 'Cell.cpp').touch()
+        (self.root / 'web/entry/WebPreviewEntry.cpp').touch()
+        _, preview = self.configure(body)['apps']
+        self.assertEqual(preview, {
+            'id': 'HelloPreview_Cell', 'name': 'Hello [v2] 日本 / Cell',
+            'target': 'HelloPreview_Cell', 'exportName': 'HelloPreview_Cell',
+            'sourceDir': directory, 'js': f'{directory}/HelloPreview_Cell.js',
+            'source': f'{directory}/previews/Cell.cpp'})
+
     def test_empty_and_replacement(self):
         body = self.app()
         self.assertEqual(len(self.configure(body)['apps']), 1)

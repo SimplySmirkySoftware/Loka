@@ -26,15 +26,15 @@ namespace loka
         {
           return context.controller().layoutNode(context.owner(), seat);
         }
-        /** Cost: Cell wall pin once per offer; uses the controller's existing viewport scope. */
-        static bool cellViewportVisit(WebElementContext &context, loka::app::scene::LayoutState seat)
+        /** Cost: Leaf wall pin once per offer; uses the controller's existing viewport scope. */
+        static bool viewportVisit(WebResourceContext &context, loka::app::scene::LayoutState seat, int offsetY = 0)
         {
           WebScenePlatformController &controller = context.controller();
           loka::app::scene::ProjectionParentScope scope;
           if (!controller.projectionParents_.current().deriveScrolled(
                   reinterpret_cast<void *>(static_cast<uintptr_t>(context.token())),
                   0,
-                  0,
+                  offsetY,
                   loka::core::Frame(0, 0, 100, 100),
                   scope))
             return false;
@@ -99,7 +99,7 @@ namespace loka
 } // namespace loka
 namespace webtest
 {
-  extern unsigned routeProbes, commitsRefused, installationsRefused, tails;
+  extern unsigned routeProbes, commitsRefused, installationsRefused, tails, inheritedTails;
   extern void (*clickProbe)(WebElementContext &);
   extern void (*tailProbe)();
 } // namespace webtest

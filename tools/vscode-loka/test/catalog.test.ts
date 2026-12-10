@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decodeCatalog, readCatalog, currentExample} from '../src/catalog.ts';
+import {decodeCatalog, readCatalog, currentExample, previewForFile} from '../src/catalog.ts';
 import type {App} from '../src/catalog.ts';
 
 const app: App = {id: 'Target', target: 'Target', name: 'Display 名; label', exportName: 'Factory',
@@ -62,4 +62,57 @@ test('unknown fields cannot masquerade as a diagnostic in a completed row', () =
   const c = decode([{...app, message: 'injected', kind: 'selection'}]);
   assert.equal(c.kind, 'catalog');
   if (c.kind === 'catalog') assert.deepEqual(currentExample(c, 'Target'), app);
+});
+
+const source = app.sourceDir + '/previews/Cell_2.cpp';
+test('preview retains its source on the frozen row', () => {
+  const row = {...app, source};
+  const c = decode([row]);
+  assert.equal(c.kind, 'catalog');
+  if (c.kind === 'catalog') {
+    assert.deepEqual(c.apps[0], row);
+    assert.ok(Object.isFrozen(c.apps[0]));
+  }
+});
+for (const invalidSource of [null, 1, '', '/' + source, '../' + source, 'example/Other/previews/X.cpp',
+  app.sourceDir + '/Cell_2.cpp', app.sourceDir + '/src/Cell_2.cpp', ...[
+    'sub/X.cpp', '../X.cpp', 'X.hpp', 'X.preview.cpp', '.cpp', 'Bad-Name.cpp', 'X.cpp\n',
+  ].map(file => app.sourceDir + '/previews/' + file)]) {
+  test('reject preview source ' + JSON.stringify(invalidSource), () =>
+    assert.equal(decode([{...app, source: invalidSource}]).kind, 'malformed'));
+}
+test('distinct preview targets cannot share a source', () => {
+  assert.equal(decode([{...app, source}, {...app, id: 'Other', target: 'Other', source}]).kind, 'malformed');
+});
+
+test('file preview lookup compares complete case-sensitive paths and exact stems', () => {
+  const source = 'example/Tutorial/previews/Step3Node.cpp';
+  const preview = {...app, sourceDir: 'example/Tutorial', source};
+  const catalog = {kind: 'catalog', apps: [app, preview]} as const;
+  for (const file of [source, ...['hpp', 'h', 'cpp'].map(ext => 'example/Tutorial/src/Step3Node.' + ext)])
+    assert.deepEqual(previewForFile(catalog, file), {kind: 'found', app: preview}, file);
+  for (const [file, expected] of [
+    ['example/Other/src/Step3Node.hpp', 'example/Other/previews/Step3Node.cpp'],
+    ['example/tutorial/src/Step3Node.cpp', 'example/tutorial/previews/Step3Node.cpp'],
+    ['example/Tutorial/src/step3Node.h', 'example/Tutorial/previews/step3Node.cpp'],
+    ['example/Tutorial/src/Step3.hpp', 'example/Tutorial/previews/Step3.cpp'],
+    ['example/Other/previews/Step3Node.cpp', 'example/Other/previews/Step3Node.cpp'],
+  ]) assert.deepEqual(previewForFile(catalog, file), {kind: 'unregistered', expected}, file);
+  for (const file of ['Step3Node.cpp', 'example/Tutorial/src/sub/Step3Node.hpp',
+    'example/Tutorial/src/Step3Node.hxx', 'example/Tutorial/previews/assets/Step3Node.cpp'])
+    assert.deepEqual(previewForFile(catalog, file), {kind: 'unrelated'}, file);
+});
+
+test('nested project matches its own sibling and reports its full missing row path', () => {
+  const sourceDir = 'example/group/demo', source = sourceDir + '/previews/Card.cpp';
+  const preview = {...app, sourceDir, source};
+  for (const file of [source, sourceDir + '/src/Card.hpp']) {
+    assert.deepEqual(previewForFile({kind: 'catalog', apps: [app, preview]}, file), {kind: 'found', app: preview});
+    assert.deepEqual(previewForFile({kind: 'catalog', apps: [app]}, file), {kind: 'unregistered', expected: source});
+  }
+});
+
+test('an unregistrable stem has a distinct lookup outcome', () => {
+  for (const file of ['src/My-Card.hpp', 'previews/My-Card.cpp', 'src/.hpp'])
+    assert.deepEqual(previewForFile({kind: 'catalog', apps: [app]}, 'example/Tutorial/' + file), {kind: 'invalidName'});
 });

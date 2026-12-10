@@ -169,9 +169,14 @@ void CursorOwner::assertIdle() const
   assert(this->busyDepth_ == 0);
 }
 
+ToolboxWindow *ToolboxApp::nativeFrontWindow() const
+{
+  return FindToolboxWindow(this->group_, FrontWindow());
+}
+
 void ToolboxApp::sampleHover(bool force)
 {
-  ToolboxWindow *front = FindToolboxWindow(this->group_, FrontWindow());
+  ToolboxWindow *front = this->nativeFrontWindow();
   if (front)
     front->updateCursor(force);
   else

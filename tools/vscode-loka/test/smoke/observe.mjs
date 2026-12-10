@@ -17,6 +17,14 @@ export function pickerMatches(value, expected) {
     && JSON.stringify(value.focused) === JSON.stringify([expected.focus]);
 }
 
+// The pinned workbench can detach the panel part when its layout slot is hidden.
+export const editorExpression = `(() => {
+  const panels = [...document.querySelectorAll('.part.panel')];
+  return {panels: panels.length, panelVisible: panels.some(p => p.checkVisibility({visibilityProperty: true})
+    && p.getBoundingClientRect().width > 0 && p.getBoundingClientRect().height > 0),
+    editorFocus: document.hasFocus() && !!document.activeElement?.closest('.monaco-editor')};
+})()`;
+
 // Evaluate in the outer iframe, never the workbench. Reacquire active-frame and body every time.
 export const webviewExpression = `(() => {
   try {
@@ -28,6 +36,8 @@ export const webviewExpression = `(() => {
       const r = e.getBoundingClientRect(), style = d.defaultView.getComputedStyle(e);
       return {tag: e.tagName.toLowerCase(), text: (e.innerText ?? '').trim().slice(0, 256), leaf: e.children.length === 0,
         x: Math.round(r.left - b.left), y: Math.round(r.top - b.top), width: r.width, height: r.height,
+        ...(e.tagName === 'IMG' ? {naturalWidth:e.naturalWidth,naturalHeight:e.naturalHeight,
+          blob:e.currentSrc.startsWith('blob:'),painted:e.checkVisibility({opacityProperty:true,visibilityProperty:true})} : {}),
         visible: style.display !== 'none' && style.visibility !== 'hidden' && style.visibility !== 'collapse' && e.checkVisibility()};
     });
     const root=d.body.querySelector(':scope > div[data-loka-token]'), button=root?.querySelector('button');
@@ -40,7 +50,9 @@ export const webviewExpression = `(() => {
       }probe.remove();
       paint={root:read(root),button:read(button),system};
     }
-    return {paint,text: d.body.innerText.trim().slice(0, 4096), scripts: d.querySelectorAll('script').length, total: all.length, rows};
+    const script = d.querySelectorAll('script[src*="?v="]')[0];
+    const version = script?.src ? new URL(script.src).searchParams.get('v') : null;
+    return {version,paint,text: d.body.innerText.trim().slice(0, 4096), scripts: d.querySelectorAll('script').length, total: all.length, rows};
   } catch { return null; }
 })()`;
 
@@ -49,6 +61,12 @@ function markerRows(value) {
   return Object.fromEntries(Object.entries(flow.markers).map(([id, fixture]) => [id,
     (value?.rows ?? []).filter(row => (fixture.selector === '*' || row.tag === fixture.selector)
       && (!fixture.leaf || row.leaf) && row.text === fixture.text)]));
+}
+
+/** Cost: T2 image poll once per snapshot, inspect only the bounded DOM observation. */
+export function imagePreviewMatches(body) {
+  return body?.rows?.some(p => p.tag === 'img' && p.blob && p.visible && p.painted
+    && p.width === 30 && p.height === 20 && p.naturalWidth === 3 && p.naturalHeight === 2) === true;
 }
 
 export function webviewMatches(value, status, expected) {

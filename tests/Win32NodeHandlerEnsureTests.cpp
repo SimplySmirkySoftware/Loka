@@ -10,6 +10,9 @@
 #include "support/TextEditorStateOwner.hpp"
 #include "app/nodes/controls/TextEditor.hpp"
 #include "Win32NodeHandlerEnsureTests.hpp"
+#include "Win32Window.hpp"
+#include "platform/null/NullPlatformContext.hpp"
+#include "support/WindowAdmissionTestApp.hpp"
 #include "app/nodes/controls/Ribbon.hpp"
 #include "testing/scene/SceneTestFlow.hpp"
 #include "platform/Win32String.hpp"
@@ -19,6 +22,7 @@
 #include "support/ScrollViewSeat.hpp"
 #include "support/TestVerify.hpp"
 #include "support/RailTextLayoutFixture.hpp"
+#include "support/LiveImageColumn.hpp"
 #include <cassert>
 #include <climits>
 #include <cstdio>
@@ -27,7 +31,7 @@
 #include <vector>
 #include <windows.h>
 #include "Win32BuiltInSupport.hpp"
-#include "Win32ScenePlatformController.hpp"
+#include "Win32PlatformLayoutTraversal.hpp"
 #include "app/nodes/Text.hpp"
 #include "app/nodes/ImageView.hpp"
 #include "app/nodes/nestable/RowColumn.hpp"
@@ -1228,6 +1232,48 @@ void testWin32AttributedTextLiveDpiChange()
 #include "support/PropsReconciliation.hpp"
 #include "testing/Win32ScenePlatformTestAccess.hpp"
 
+namespace
+{
+  struct MeasurementTimerCalls
+  {
+    HWND root;
+    UINT_PTR id;
+    unsigned sets, kills;
+    bool refuse;
+  };
+
+  MeasurementTimerCalls *measurementTimerCalls = 0;
+
+  UINT_PTR WINAPI recordMeasurementTimer(HWND hwnd, UINT_PTR id, UINT interval, TIMERPROC callback)
+  {
+    MeasurementTimerCalls &calls = *measurementTimerCalls;
+    LOKA_VERIFY(hwnd == calls.root && id == 854 && interval == 500 && !callback);
+    if (calls.sets)
+      LOKA_VERIFY(id == calls.id);
+    calls.id = id;
+    ++calls.sets;
+    return calls.refuse ? 0 : id;
+  }
+
+  BOOL WINAPI recordMeasurementCancellation(HWND hwnd, UINT_PTR id)
+  {
+    MeasurementTimerCalls &calls = *measurementTimerCalls;
+    LOKA_VERIFY(hwnd == calls.root && id == calls.id);
+    ++calls.kills;
+    return TRUE;
+  }
+
+  bool takeMeasurementWake(HWND root)
+  {
+    // A (0, 0) filter selects every message. WM_CREATE is the adjacent upper bound.
+    MSG message;
+    if (!PeekMessageW(&message, root, WM_NULL, WM_CREATE, PM_REMOVE))
+      return false;
+    LOKA_VERIFY(message.message == WM_NULL);
+    return true;
+  }
+} // namespace
+
 void testWin32AttributedTextPaintRouting()
 {
   using namespace loka::app;
@@ -1306,6 +1352,9 @@ void testWin32AttributedTextPaintRouting()
     while (PeekMessageW(&message, rootWindow, WM_SIZE, WM_SIZE, PM_REMOVE))
     {
     }
+    while (takeMeasurementWake(rootWindow))
+    {
+    }
     node->props = AttributedTextProps(Styled("changed", FontSize<24>()));
     context->onPropsApplied();
     LOKA_VERIFY(!PeekMessageW(&message, rootWindow, WM_SIZE, WM_SIZE, PM_REMOVE));
@@ -1313,24 +1362,112 @@ void testWin32AttributedTextPaintRouting()
     scene.flushInvalidation();
     LOKA_VERIFY(AttributedAccess::table(*context).valid());
     LOKA_VERIFY(AttributedAccess::table(*context).value() == node->props.text_->get());
-    // Repeated refusal stays on the Scene queue, never the native message drain.
+    // The props wake is a positive control for the refusal checks below.
+    LOKA_VERIFY(takeMeasurementWake(rootWindow));
+    MeasurementTimerCalls calls = {rootWindow, 0, 0, 0, true};
+    measurementTimerCalls = &calls;
+    Win32ImportRefusal armHook("user32.dll", "SetTimer", reinterpret_cast<ULONG_PTR>(&recordMeasurementTimer));
+    Win32ImportRefusal cancelHook(
+        "user32.dll", "KillTimer", reinterpret_cast<ULONG_PTR>(&recordMeasurementCancellation));
+    {
+      // Without a root HWND, SetTimer(NULL, ...) would create a thread timer nobody cancels.
+      Win32ScenePlatformController rootless(NULL, loka::win32::Win32DisplayScale(96, loka::app::RailMetrics()));
+      node->takeLayoutInputs();
+      LayoutState refused = attributedSeat(320);
+      refused.inputs = NODE_DIRTY_PROPS;
+      rootless.refuseMeasurement(node, refused);
+      // The inputs survive even though no timer can be armed.
+      LOKA_VERIFY((Node::LayoutInputsCheckpoint(*node).inputs() & NODE_DIRTY_PROPS) != 0);
+      LOKA_VERIFY(calls.sets == 0 && calls.kills == 0);
+    }
     node->requeueLayoutInputs(NODE_DIRTY_PROPS);
     for (int attempt = 0; attempt != 3; ++attempt)
     {
-      while (PeekMessageW(&message, rootWindow, WM_NULL, WM_NULL, PM_REMOVE)) {}
       loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
-      if (attempt == 0) controller.relayout(320, 240);
-      else scene.flushInvalidation();
-      LOKA_VERIFY(!AttributedAccess::table(*context).valid());
-      LOKA_VERIFY(scene.hasPendingInvalidation());
+      controller.relayout(320, 240);
+      LOKA_VERIFY((Node::LayoutInputsCheckpoint(*node).inputs() & NODE_DIRTY_PROPS) != 0);
+      LOKA_VERIFY(!liveTable.valid() && !scene.hasPendingInvalidation());
+      LOKA_VERIFY(!takeMeasurementWake(rootWindow));
       LOKA_VERIFY(!PeekMessageW(&message, rootWindow, WM_SIZE, WM_SIZE, PM_REMOVE));
-      LOKA_VERIFY(PeekMessageW(&message, rootWindow, WM_NULL, WM_NULL, PM_REMOVE));
+      if (attempt == 0)
+      {
+        LOKA_VERIFY(calls.sets == 1 && !controller.consumeMeasurementRetry(rootWindow, calls.id));
+        // With the timer unavailable, a later independent resize can recover.
+        controller.relayout(321, 240);
+        LOKA_VERIFY(liveTable.valid() && !scene.hasPendingInvalidation() && calls.sets == 1);
+        node->requeueLayoutInputs(NODE_DIRTY_PROPS);
+        calls.refuse = false;
+      }
     }
+    // Two refusals after the failed SetTimer share the first successful deadline.
+    LOKA_VERIFY(calls.sets == 2 && calls.kills == 0);
+    LOKA_VERIFY(!controller.consumeMeasurementRetry(context->paintHwnd(), calls.id));
+    LOKA_VERIFY(!controller.consumeMeasurementRetry(rootWindow, calls.id + 1));
+    LOKA_VERIFY(controller.consumeMeasurementRetry(rootWindow, calls.id));
+    LOKA_VERIFY(!controller.consumeMeasurementRetry(rootWindow, calls.id) && calls.kills == 1);
+    controller.requestRelayout();
+    LOKA_VERIFY(scene.hasPendingInvalidation() && takeMeasurementWake(rootWindow));
     loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 0);
     scene.flushInvalidation();
-    LOKA_VERIFY(AttributedAccess::table(*context).valid());
-    LOKA_VERIFY(!scene.hasPendingInvalidation());
+    LOKA_VERIFY(liveTable.valid() && !scene.hasPendingInvalidation());
+
+    controller.refuseMeasurement(node, attributedSeat(320));
+    LOKA_VERIFY(calls.sets == 3);
+    const UINT_PTR oldTimer = calls.id;
     loka::dsl::testing::SceneTestAccess::unmount(scene);
+    LOKA_VERIFY(calls.kills == 2 && !controller.consumeMeasurementRetry(rootWindow, oldTimer));
+
+    Scene replacement((Boundary<Tree<AttributedText> >(Props<AttributedText>(&declaration))));
+    replacement.mount(&controller);
+    loka::dsl::testing::SceneTestAccess::updateAttached(replacement, true);
+    settle(replacement);
+    BoundaryNode *replacementRoot = root(replacement);
+    LOKA_VERIFY(replacementRoot && replacementRoot->childrenHead());
+    controller.onChange(replacementRoot, NODE_DIRTY_NONE, false);
+    controller.relayout(320, 240);
+    while (takeMeasurementWake(rootWindow))
+    {
+    }
+    LOKA_VERIFY(!controller.consumeMeasurementRetry(rootWindow, oldTimer));
+    LOKA_VERIFY(!replacement.hasPendingInvalidation() && !takeMeasurementWake(rootWindow));
+
+    AttributedTextNode *replacementLeaf = replacementRoot->childrenHead()->asAttributedTextNode();
+    LOKA_VERIFY(replacementLeaf);
+    replacementLeaf->requeueLayoutInputs(NODE_DIRTY_PROPS);
+    loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
+    controller.relayout(321, 240);
+    LOKA_VERIFY(calls.sets == 4 && calls.kills == 2);
+
+    HWND otherRoot = attributedHost();
+    MeasurementTimerCalls otherCalls = {otherRoot, 0, 0, 0, false};
+    {
+      Win32ScenePlatformController other(otherRoot, controller.displayScale());
+      AttributedTextNode otherLeaf(declaration.props);
+      measurementTimerCalls = &otherCalls;
+      other.refuseMeasurement(&otherLeaf, attributedSeat(320));
+      LOKA_VERIFY(otherCalls.sets == 1);
+
+      // A stale message on a rearmed HWND may consume that root's new timer once.
+      measurementTimerCalls = &calls;
+      LOKA_VERIFY(controller.consumeMeasurementRetry(rootWindow, oldTimer));
+      LOKA_VERIFY(!controller.consumeMeasurementRetry(rootWindow, oldTimer) && calls.kills == 3);
+      controller.requestRelayout();
+      LOKA_VERIFY(replacement.hasPendingInvalidation() && takeMeasurementWake(rootWindow));
+      loka::core::testing::failLokaAllocRaw("Win32AttributedText", "Break", 1);
+      replacement.flushInvalidation();
+      LOKA_VERIFY(calls.sets == 5 && !replacement.hasPendingInvalidation());
+      loka::dsl::testing::SceneTestAccess::unmount(replacement);
+      LOKA_VERIFY(calls.kills == 4);
+
+      measurementTimerCalls = &otherCalls;
+      LOKA_VERIFY(otherCalls.kills == 0 && other.consumeMeasurementRetry(otherRoot, otherCalls.id));
+      other.refuseMeasurement(&otherLeaf, attributedSeat(320));
+      LOKA_VERIFY(otherCalls.sets == 2 && otherCalls.kills == 1);
+    }
+    // The second controller releases its armed timer without a Scene unmount.
+    LOKA_VERIFY(IsWindow(otherRoot) && otherCalls.kills == 2);
+    LOKA_VERIFY(DestroyWindow(otherRoot));
+    measurementTimerCalls = 0;
   }
   LOKA_VERIFY(loka::core::testing::lokaAllocRawLive() == 0);
   loka::core::testing::allowLokaAllocRaw();
@@ -1390,6 +1527,139 @@ namespace
   };
 }
 
+namespace
+{
+  unsigned refusedButtonExtents = 0;
+  BOOL WINAPI refuseButtonExtent(HDC, LPCWSTR, int, LPSIZE)
+  {
+    ++refusedButtonExtents;
+    return FALSE;
+  }
+
+  // Only the first query refuses. A later Row probe cannot arm for a missed
+  // ScrollView overflow query in this pass.
+  BOOL WINAPI refuseFirstButtonExtent(HDC, LPCWSTR, int, LPSIZE extent)
+  {
+    if (++refusedButtonExtents == 1)
+      return FALSE;
+    extent->cx = 400;
+    return TRUE;
+  }
+
+  LONG reportedButtonExtent = 0;
+  BOOL WINAPI reportButtonExtent(HDC, LPCWSTR, int, LPSIZE extent)
+  {
+    extent->cx = reportedButtonExtent;
+    return TRUE;
+  }
+
+  int WINAPI reportWideTextRect(HDC, LPCWSTR, int, LPRECT rect, UINT)
+  {
+    rect->right = SHRT_MAX + 1;
+    return 20;
+  }
+
+  BOOL WINAPI reportTallFont(HDC, LPTEXTMETRICW metrics)
+  {
+    ZeroMemory(metrics, sizeof(*metrics));
+    metrics->tmHeight = SHRT_MAX + 1;
+    return TRUE;
+  }
+
+  int buttonFrameWidth(loka::app::ButtonNode &button)
+  {
+    Win32ButtonContext *context = static_cast<Win32ButtonContext *>(button.getContext());
+    RECT frame;
+    LOKA_VERIFY(context && GetWindowRect(context->hwnd(), &frame));
+    return frame.right - frame.left;
+  }
+} // namespace
+
+void testWin32NaturalWidthRetry()
+{
+  using namespace loka::app;
+  using namespace loka::app::scene;
+  using namespace PropsReconciliationSupport;
+  HWND hwnd = attributedHost();
+  {
+    Win32ScenePlatformController controller(hwnd, loka::win32::Win32DisplayScale(96, RailMetrics()));
+    Row row;
+    row.naturalWidth() << Button("New") << Button("Save");
+    Scene scene((Boundary<Tree<Row> >(Props<Row>(&row))));
+    LOKA_VERIFY(scene.mount(&controller));
+    loka::dsl::testing::SceneTestAccess::updateAttached(scene, true);
+    settle(scene);
+    BoundaryNode *boundary = root(scene);
+    LOKA_VERIFY(boundary && boundary->childrenHead());
+    StackNode *mountedRow = boundary->childrenHead()->asStackNode();
+    LOKA_VERIFY(mountedRow && mountedRow->childrenHead());
+    ButtonNode *button = mountedRow->childrenHead()->asButtonNode();
+    LOKA_VERIFY(button);
+    controller.onChange(boundary, NODE_DIRTY_NONE, false);
+    controller.relayout(600, 400);
+    const int expected = expectedPushButtonWidth(controller, L"New");
+    LOKA_VERIFY(buttonFrameWidth(*button) == expected);
+    MeasurementTimerCalls calls = {hwnd, 0, 0, 0, false};
+    measurementTimerCalls = &calls;
+    Win32ImportRefusal arm("user32.dll", "SetTimer", reinterpret_cast<ULONG_PTR>(&recordMeasurementTimer));
+    Win32ImportRefusal cancel("user32.dll", "KillTimer", reinterpret_cast<ULONG_PTR>(&recordMeasurementCancellation));
+    for (int pass = 0; pass < 2; ++pass)
+    {
+      calls.refuse = pass == 1;
+      const unsigned before = calls.sets;
+      {
+        Win32ImportRefusal extent(
+            "gdi32.dll", "GetTextExtentPoint32W", reinterpret_cast<ULONG_PTR>(&refuseButtonExtent));
+        refusedButtonExtents = 0;
+        controller.relayout(600, 400);
+        LOKA_VERIFY(refusedButtonExtents >= 2);
+        LOKA_VERIFY(buttonFrameWidth(*button) != expected);
+      }
+      LOKA_VERIFY(!scene.hasPendingInvalidation());
+      if (!calls.refuse)
+      {
+        LOKA_VERIFY(calls.sets == before + 1 && calls.kills == 0);
+        LOKA_VERIFY(controller.consumeMeasurementRetry(hwnd, calls.id) && calls.kills == 1);
+      }
+      else
+      {
+        LOKA_VERIFY(calls.sets > before && !controller.consumeMeasurementRetry(hwnd, calls.id));
+        scene.flushInvalidation();
+        LOKA_VERIFY(buttonFrameWidth(*button) != expected);
+      }
+      // WM_TIMER requests the first pass. The second is an independent root layout.
+      controller.requestRelayout();
+      LOKA_VERIFY(scene.hasPendingInvalidation());
+      scene.flushInvalidation();
+      LOKA_VERIFY(buttonFrameWidth(*button) == expected && !scene.hasPendingInvalidation());
+    }
+    loka::dsl::testing::SceneTestAccess::unmount(scene);
+    calls.refuse = false;
+    for (int inScroll = 0; inScroll <= 1; ++inScroll)
+    {
+      loka::testing::ScrollViewSeat viewport;
+      ScrollViewNode scroll(ScrollViewProps(viewport.state()));
+      StackProps props(STACK_AXIS_ROW);
+      props.rowUndeclaredWidth_ = ROW_UNDECLARED_WIDTH_NATURAL;
+      DirectNaturalWidthRow *direct = new DirectNaturalWidthRow(props);
+      direct->addChild(new ButtonNode(ButtonProps().text("Wide")));
+      scroll.addChild(direct);
+      Node *layoutRoot = inScroll ? static_cast<Node *>(&scroll) : static_cast<Node *>(direct);
+      controller.onChange(layoutRoot, NODE_DIRTY_NONE, false);
+      const unsigned before = calls.sets;
+      refusedButtonExtents = 0;
+      Win32ImportRefusal extent(
+          "gdi32.dll", "GetTextExtentPoint32W", reinterpret_cast<ULONG_PTR>(&refuseFirstButtonExtent));
+      controller.relayout(300, 160);
+      LOKA_VERIFY(refusedButtonExtents > 0 && calls.sets == before + 1);
+      LOKA_VERIFY(controller.consumeMeasurementRetry(hwnd, calls.id));
+      controller.onChange(0, NODE_DIRTY_NONE, false);
+    }
+    measurementTimerCalls = 0;
+  }
+  LOKA_VERIFY(DestroyWindow(hwnd));
+}
+
 void testWin32ButtonNaturalWidthAnswer()
 {
   using namespace loka::app;
@@ -1444,7 +1714,7 @@ void testWin32IntrinsicImageNaturalWidthAnswer()
     ImageViewNode image(props);
     short width = 123;
     LOKA_VERIFY(controller.queryNaturalWidth(&image, width));
-    // ResolveImageLayoutWidth is private to its translation unit; use its public conversion.
+    // Natural width uses the same intrinsic pixel conversion as ImageView layout.
     LOKA_VERIFY(width == scales[i].intrinsicPixelsToLu(640));
     const int overflowPixels = static_cast<int>(SHRT_MAX) * 4;
     LOKA_VERIFY(scales[i].intrinsicPixelsToLu(overflowPixels) > SHRT_MAX);
@@ -2253,6 +2523,82 @@ void testWin32TextNaturalHeightAlignedRow()
         }
 }
 
+void testWin32NaturalQueryTimerOutcomes()
+{
+  using namespace loka::app;
+  using namespace loka::app::scene;
+  HWND hwnd = attributedHost();
+  {
+    Win32ScenePlatformController controller(hwnd, loka::win32::Win32DisplayScale(96, RailMetrics()));
+    Win32PlatformLayoutTraversal layout(&controller);
+    MeasurementTimerCalls calls = {hwnd, 0, 0, 0, false};
+    measurementTimerCalls = &calls;
+    Win32ImportRefusal arm("user32.dll", "SetTimer", reinterpret_cast<ULONG_PTR>(&recordMeasurementTimer));
+    Win32ImportRefusal cancel("user32.dll", "KillTimer", reinterpret_cast<ULONG_PTR>(&recordMeasurementCancellation));
+    TextNode empty(TextProps(""));
+    short size = 123;
+    LOKA_VERIFY(layout.queryNaturalHeight(&empty, size) && size == 20 && calls.sets == 0);
+    ButtonNode emptyButton(ButtonProps().text(""));
+    LOKA_VERIFY(layout.queryNaturalWidth(&emptyButton, size) && size == expectedPushButtonWidth(controller, L""));
+    TextNode missing((TextProps()));
+    ButtonNode missingButton((ButtonProps()));
+    StackNode other((StackProps()));
+    ImageViewNode image((ImageViewProps()));
+    TextNode cr(TextProps("a\rb")), lf(TextProps("a\nb"));
+    TextProps wrappedProps("wrapped");
+    wrappedProps.blockStyle_ = BlockStyle().wrap(TEXT_WRAP_WORD);
+    TextNode wrapped(wrappedProps);
+    size = 123;
+    Node *widthDeclines[] = {0, &missing, &missingButton, &empty, &cr, &lf, &image, &other};
+    for (size_t i = 0; i < sizeof(widthDeclines) / sizeof(widthDeclines[0]); ++i)
+      LOKA_VERIFY(!layout.queryNaturalWidth(widthDeclines[i], size) && size == 123 && calls.sets == 0);
+    Node *heightDeclines[] = {0, &missing, &wrapped, &cr, &lf, &emptyButton, &image, &other};
+    for (size_t i = 0; i < sizeof(heightDeclines) / sizeof(heightDeclines[0]); ++i)
+      LOKA_VERIFY(!layout.queryNaturalHeight(heightDeclines[i], size) && size == 123 && calls.sets == 0);
+    int native = 0;
+    loka::core::MutableState<loka::core::resource::Image> pixels(
+        loka::core::resource::Image::FromNative(&native, 32, 10, 0, 0));
+    ImageViewNode intrinsic(
+        ImageViewProps().image(&pixels).attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC)));
+    LOKA_VERIFY(layout.queryNaturalWidth(&intrinsic, size) && size == 32 && calls.sets == 0);
+    size = 123;
+    {
+      Win32ImportRefusal draw("user32.dll", "DrawTextW", reinterpret_cast<ULONG_PTR>(&reportWideTextRect));
+      LOKA_VERIFY(!layout.queryNaturalWidth(&wrapped, size) && size == 123 && calls.sets == 0);
+    }
+    TextProps styledProps("styled");
+    styledProps.textStyle_ = FontSize<24>();
+    TextNode styled(styledProps);
+    {
+      Win32ImportRefusal extent("gdi32.dll", "GetTextExtentPoint32W", reinterpret_cast<ULONG_PTR>(&reportButtonExtent));
+      const LONG extents[] = {-1, INT_MAX, SHRT_MAX};
+      for (size_t i = 0; i < sizeof(extents) / sizeof(extents[0]); ++i)
+      {
+        reportedButtonExtent = extents[i];
+        LOKA_VERIFY(!layout.queryNaturalWidth(&emptyButton, size) && size == 123 && calls.sets == 0);
+      }
+    }
+    {
+      Win32ImportRefusal metrics("gdi32.dll", "GetTextMetricsW", reinterpret_cast<ULONG_PTR>(&reportTallFont));
+      LOKA_VERIFY(!layout.queryNaturalHeight(&styled, size) && size == 123 && calls.sets == 0);
+    }
+    Win32ImportRefusal metrics("gdi32.dll", "GetTextMetricsW", reinterpret_cast<ULONG_PTR>(&declineButtonTextMetrics));
+    LOKA_VERIFY(!controller.queryNaturalHeight(&styled, size) && calls.sets == 0 && size == 123);
+    LOKA_VERIFY(!layout.queryNaturalHeight(&styled, size) && calls.sets == 1 && size == 123);
+    LOKA_VERIFY(controller.consumeMeasurementRetry(hwnd, calls.id));
+    {
+      // The width twin: a refused Button extent arms only through the layout door.
+      Win32ImportRefusal extent("gdi32.dll", "GetTextExtentPoint32W", reinterpret_cast<ULONG_PTR>(&refuseButtonExtent));
+      ButtonNode labelled(ButtonProps().text("Save"));
+      LOKA_VERIFY(!controller.queryNaturalWidth(&labelled, size) && calls.sets == 1 && size == 123);
+      LOKA_VERIFY(!layout.queryNaturalWidth(&labelled, size) && calls.sets == 2 && size == 123);
+      LOKA_VERIFY(controller.consumeMeasurementRetry(hwnd, calls.id));
+    }
+    measurementTimerCalls = 0;
+  }
+  LOKA_VERIFY(DestroyWindow(hwnd));
+}
+
 void testWin32TextNaturalHeightAnswersAndDeclines()
 {
   using namespace loka::app;
@@ -2449,6 +2795,104 @@ void testWin32ContainerGapColumnAndPassThrough()
       }
       LOKA_VERIFY(DestroyWindow(root));
     }
+}
+
+namespace
+{
+  void checkWin32ImageColumnFrames(Win32ScenePlatformController &controller, int height)
+  {
+    HWND root = controller.rootHwnd();
+    HWND image = FindWindowExW(root, NULL, L"LOKA_IMAGE_VIEW", NULL);
+    HWND following = FindWindowExW(root, NULL, L"STATIC", NULL);
+    LOKA_VERIFY(image && following);
+    const int inset = Win32SceneLayout::kRootInset;
+    const loka::win32::Win32DisplayScale &scale = controller.displayScale();
+    const RECT expected = scale.projectFrame(loka::core::Frame(inset, inset, 80, height)).r;
+    const RECT actual = childRectInParent(image, root);
+    LOKA_VERIFY(EqualRect(&actual, &expected));
+    LOKA_VERIFY(childRectInParent(following, root).top == scale.projectEdge(inset + height + 4));
+  }
+} // namespace
+
+namespace
+{
+  void verifyImageColumnGeometry(const loka::app::ImageViewProps &props, int offeredHeight, int width, int height)
+  {
+    using namespace loka::app;
+    const loka::win32::Win32DisplayScale scale(96, RailMetrics());
+    HWND root = attributedHost();
+    {
+      Win32ScenePlatformController controller(root, scale);
+      StackNode column(StackProps(STACK_AXIS_COLUMN).gap(0));
+      ImageViewNode *image = new ImageViewNode(props);
+      TextNode *following = new TextNode(TextProps("Following"));
+      column.addChild(image);
+      column.addChild(following);
+      controller.onChange(&column, scene::NODE_DIRTY_NONE, false);
+      const int inset = Win32SceneLayout::kRootInset;
+      controller.relayout(200 + 2 * inset, offeredHeight + 2 * inset);
+      LOKA_VERIFY(image->getContext() && following->getContext());
+      const RECT actual = childRectInParent(static_cast<Win32RetirableContext *>(image->getContext())->hwnd(), root);
+      const RECT expected = scale.projectFrame(loka::core::Frame(inset, inset, width, height)).r;
+      LOKA_VERIFY(EqualRect(&actual, &expected));
+      const RECT sibling = childRectInParent(static_cast<Win32TextContext *>(following->getContext())->hwnd(), root);
+      LOKA_VERIFY(sibling.top == scale.projectEdge(inset + height));
+      controller.onChange(0, scene::NODE_DIRTY_NONE, false);
+    }
+    LOKA_VERIFY(DestroyWindow(root));
+  }
+} // namespace
+
+void testWin32ImageViewEmptyIntrinsicColumnGeometry()
+{
+  using namespace loka::app;
+  typedef loka::core::resource::Image Image;
+  loka::core::MutableState<Image> empty(Image::Empty());
+  ImageViewProps props;
+  props.attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
+  verifyImageColumnGeometry(props, 90, 0, 0);
+  props.image(&empty);
+  verifyImageColumnGeometry(props, 90, 0, 0);
+  verifyImageColumnGeometry(props, 0, 0, 0);
+  verifyImageColumnGeometry(props.size(72, 31), 90, 72, 31);
+  verifyImageColumnGeometry(props.size(72, 0), 90, 72, 90);
+  verifyImageColumnGeometry(props.size(0, 31), 90, 200, 31);
+}
+
+void testWin32ImageViewAutoAndValidIntrinsicColumnGeometry()
+{
+  using namespace loka::app;
+  typedef loka::core::resource::Image Image;
+  loka::core::MutableState<Image> image(Image::Empty());
+  ImageViewProps props;
+  props.image(&image);
+  verifyImageColumnGeometry(props, 90, 200, 90);
+  verifyImageColumnGeometry(props, 0, 200, 160);
+  HBITMAP bitmap = CreateBitmap(40, 20, 1, 1, NULL);
+  LOKA_VERIFY(bitmap);
+  image.set(Image::FromNative(bitmap, 40, 20, 0, 0));
+  props.attr(ImageViewAttr().sizePolicy(IMAGE_VIEW_SIZE_INTRINSIC));
+  verifyImageColumnGeometry(props, 90, 40, 20);
+  LOKA_VERIFY(DeleteObject(bitmap));
+}
+
+void testWin32LiveImageColumnAspectRelayout()
+{
+  HWND root = attributedHost();
+  HBITMAP wide = CreateBitmap(40, 20, 1, 1, NULL);
+  HBITMAP square = CreateBitmap(40, 40, 1, 1, NULL);
+  {
+    Win32ScenePlatformController controller(root,
+                                            loka::win32::Win32DisplayScale(96, loka::win32::DefaultRailMetrics()));
+    typedef loka::core::resource::Image Image;
+    loka::testing::verifyLiveImageColumn(controller,
+                                         Image::FromNative(wide, 40, 20, 0, 0),
+                                         Image::FromNative(square, 40, 40, 0, 0),
+                                         checkWin32ImageColumnFrames);
+  }
+  LOKA_VERIFY(DeleteObject(square));
+  LOKA_VERIFY(DeleteObject(wide));
+  LOKA_VERIFY(DestroyWindow(root));
 }
 
 void testWin32ContainerGapNoSeats()
@@ -3191,6 +3635,47 @@ namespace
   }
 } // namespace
 
+void testWin32TextEnvironmentCompletion()
+{
+  using namespace loka::app;
+  using namespace loka::app::scene;
+  NullPlatformContext context;
+  WindowProps props;
+  props.frame(40, 40, 320, 240).visible(true).scene(new Scene(Text("environment").clone()));
+  Win32Window window(&context, props);
+  WindowAdmissionTestApp app(window);
+  app.flush();
+  LOKA_VERIFY(window.hwnd() && window.scene());
+  Win32ScenePlatformController *rail = static_cast<Win32ScenePlatformController *>(
+      loka::dsl::testing::SceneTestAccess::platformController(*window.scene()));
+  LOKA_VERIFY(rail && rail->displayFont());
+  app.reconcileAtCompletion();
+  const unsigned long initial = window.textEnvironmentRevision().get();
+  const UINT dpi = rail->displayScale().dpi() == 144 ? 96 : 144;
+  const HFONT first = rail->displayFont();
+  RECT suggestedFrame = {120, 140, 720, 640};
+  SendMessageW(window.hwnd(), WM_DPICHANGED, MAKEWPARAM(dpi, dpi), reinterpret_cast<LPARAM>(&suggestedFrame));
+  RECT appliedFrame;
+  LOKA_VERIFY(GetWindowRect(window.hwnd(), &appliedFrame) && EqualRect(&appliedFrame, &suggestedFrame));
+  const HFONT installed = rail->displayFont();
+  LOKA_VERIFY(installed && installed != first && window.textEnvironmentRevision().get() == initial);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 1);
+  loka::win32::testing::failDisplayFontCreation(1);
+  rail->updateDisplayScale(loka::win32::Win32DisplayScale(192));
+  LOKA_VERIFY(rail->displayScale().dpi() == 192 && rail->displayFont() == installed);
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 1);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 2);
+  loka::dsl::testing::Win32ScenePlatformTestAccess::performLayout(*rail, 320, 240);
+  LOKA_VERIFY(rail->displayFont() && rail->displayFont() != installed);
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 2);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 3);
+  app.reconcileAtCompletion();
+  LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 3);
+}
+
 void testWin32TextFamilyDpiReplacement()
 {
   using namespace loka::app;
@@ -3311,7 +3796,7 @@ void testWin32TextFamilyGeometry()
         TextNode text(props);
         HWND child = projectFontText(controller, root, text);
         short width = 0;
-        LOKA_VERIFY(Win32TextContext::queryNaturalWidth(&text, &controller, width));
+        LOKA_VERIFY(Win32TextContext::measureNaturalWidth(&text, &controller, width) == WIN32_NATURAL_ANSWERED);
         RECT expected = {0, 0, 0, 0};
         LOKA_VERIFY(Win32TextContext::measureTextRect(child, controller.textFont(Monospace).font(), wide[i], expected));
         LOKA_VERIFY(width == controller.displayScale().measurementToLu(expected.right - expected.left));
@@ -3488,8 +3973,9 @@ void testWin32UnderlineTextProjection()
             LOKA_VERIFY(height == 20);
         }
         short plainWidth = 0, underlineWidth = 0;
-        LOKA_VERIFY(Win32TextContext::queryNaturalWidth(&plain, &controller, plainWidth));
-        LOKA_VERIFY(Win32TextContext::queryNaturalWidth(&underlined, &controller, underlineWidth));
+        LOKA_VERIFY(Win32TextContext::measureNaturalWidth(&plain, &controller, plainWidth) == WIN32_NATURAL_ANSWERED);
+        LOKA_VERIFY(Win32TextContext::measureNaturalWidth(&underlined, &controller, underlineWidth)
+                    == WIN32_NATURAL_ANSWERED);
         LOKA_VERIFY(plainWidth == underlineWidth);
         RECT natural = {0, 0, 0, 0};
         LOKA_VERIFY(Win32TextContext::measureTextRect(u, drawn, L"iiii WWWW sample words for wrapping", natural));

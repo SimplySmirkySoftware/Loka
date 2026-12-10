@@ -1,0 +1,6 @@
+{
+  "emsdk": {"version": "7.0.0", "commit": "1693ce7359fc9694f198694f902a2cc061239b86"},
+  "chromium": {"version": "157.0.8103.38",
+               "url": "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/linux64/chrome-linux64.zip",
+               "sha256": "8cdeb344e9b2cefe59f4aea8d1d93d5d93054c03cde217665c16fc1f62e72a66"}
+}

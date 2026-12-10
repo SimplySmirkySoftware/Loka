@@ -19,8 +19,7 @@ public:
     c << WindowDef(WindowProps()
                        .frame(60, 60, 480, 420)
                        .contentMargin(0)
-                       .scene(loka::app::scene::Boundary<cardshowcase::MainNode>(
-                           cardshowcase::MainProps().platformContext(this->getPlatformContext())))
+                       .scene(loka::app::scene::Boundary<cardshowcase::MainNode>())
                        .title("Card Showcase")
                        .visible(true));
   }

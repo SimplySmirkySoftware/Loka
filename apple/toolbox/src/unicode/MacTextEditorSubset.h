@@ -291,6 +291,8 @@ extern "C"
                         TXNFrameID *oTXNFrameID,
                         TXNObjectRefcon iRefCon);
   void TXNDeleteObject(TXNObject iTXNObject);
+  OSStatus TXNAttachObjectToWindow(TXNObject object, GWorldPtr port, Boolean isWindow);
+  Boolean TXNIsObjectAttachedToWindow(TXNObject object);
   OSStatus TXNSetTXNObjectControls(TXNObject iTXNObject,
                                    Boolean iClearAll,
                                    ItemCount iControlCount,
@@ -347,7 +349,9 @@ extern "C"
   OSStatus TXNPaste(TXNObject iTXNObject);
   OSStatus TXNClear(TXNObject iTXNObject);
   void TXNUndo(TXNObject iTXNObject);
+  void TXNRedo(TXNObject iTXNObject);
   Boolean TXNCanUndo(TXNObject iTXNObject, TXNActionKey *oTXNActionKey);
+  Boolean TXNCanRedo(TXNObject iTXNObject, TXNActionKey *oTXNActionKey);
   Boolean TXNIsScrapPastable(void);
   OSStatus TXNConvertToPublicScrap(void);
   OSStatus TXNConvertFromPublicScrap(void);

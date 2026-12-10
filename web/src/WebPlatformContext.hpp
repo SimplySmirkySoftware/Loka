@@ -24,15 +24,17 @@ public:
   virtual App *createApp(AppConfigurable *, NativeModuleHandle, int) const;
   virtual Window *createWindow(const WindowProps &);
   virtual loka::app::scene::NodeContext *createNodeContext(loka::app::scene::Node *) const;
+#ifdef __EMSCRIPTEN__
+  virtual bool openFile(const loka::file::File &, loka::platform::file::FileHandle &) const;
+#else
   virtual bool openFile(const loka::file::File &, loka::platform::file::FileHandle &) const
   {
     return false;
   }
+#endif
+  /** Cost: one bounded header walk, ticket and encoded browser copy per admitted subrange. */
   virtual bool
-  createImageFromBlob(const loka::core::resource::Blob &, std::size_t, std::size_t, loka::core::resource::Image &)
-  {
-    return false;
-  }
+  createImageFromBlob(const loka::core::resource::Blob &, std::size_t, std::size_t, loka::core::resource::Image &);
 
 private:
   friend struct loka::web::testing::Access;

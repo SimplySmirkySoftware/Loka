@@ -10,6 +10,7 @@
 #include "AttributedFixture.hpp"
 #include "DocumentFixture.hpp"
 #include "CardFixture.hpp"
+#include "ImageFixture.hpp"
 #include "WebTestHooks.hpp"
 #include "WebTestAccess.hpp"
 #include "WebWindow.hpp"
@@ -45,6 +46,8 @@ namespace loka
       vehicle.roots = webtest::staged.roots;
       vehicle.destroy = webtest::staged.destroy;
       session = &testing::Access::session(static_cast<WebPlatformContext &>(*platform));
+      if (webtest::staged.roots == -900)
+        return new webtest::PictureConfig(platform);
       // Cost: once per Card fixture bootstrap; allocates one config, no row walk.
       if (webtest::staged.roots == -800)
         return new webtest::CardConfig<app::CARD_SHADOW_DROP, true>(platform);
@@ -103,7 +106,7 @@ namespace loka
       {
         return false;
       }
-      void tailCompleted() {}
+      void tailCompleted(bool) {}
     } // namespace testing
   } // namespace web
 } // namespace loka
@@ -146,6 +149,17 @@ extern "C"
           .applyPropsToNode(webtest::FindSurfaceNode(&f));
       f.scene()->requestLayoutAfterRun();
     }
+    web_wake(loka::web::IMMEDIATE, emscripten_get_now());
+  }
+  /** Cost: driver command once; one fixture state or its Scene layout request, no rows. */
+  EMSCRIPTEN_KEEPALIVE int fixture_image_command(int action)
+  {
+    loka::core::Operation turn;
+    return webtest::pictureFixture()->command(action);
+  }
+  /** Cost: driver once per image transition; advances one ordinary outer completion. */
+  EMSCRIPTEN_KEEPALIVE void fixture_image_flush()
+  {
     web_wake(loka::web::IMMEDIATE, emscripten_get_now());
   }
   /** Cost: driver command once; one fixture state or its Scene layout request, no rows. */

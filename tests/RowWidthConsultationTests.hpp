@@ -49,6 +49,9 @@ void testRowEllipsisShrinkIntegerRule();
 void testRowEllipsisShrinkClassificationAndSaturation();
 void testContentOverflowShrunkFramesAndNestedSeats();
 
+void testLiveImageIntrinsicRowMovesSibling();
+void testLiveImageFixedHeightRowMovesSibling();
+void testLiveImageFixedSeatRelayout();
 void testMountedNullToolbarShrinksInsideFixedBoxes();
 
 void testRowEllipsisCurrentArmsAndComponent();
@@ -56,6 +59,11 @@ void testRowEllipsisCurrentArmsAndComponent();
 void testRowEllipsisRefusalsAndLiveGaps();
 void testContentOverflowFixedCarouselAndSharedSeat();
 
+void testColumnSingleLeafWidth();
+void testRowSingleLeafWidth();
+void testColumnRetainedSingleLeafWidth();
+void testRowRetainedSingleLeafWidth();
+void testSingleLeafWidthControls();
 void testRowWrappedButtonHeightOffers();
 void testRowShownButtonAndMultipleLeafHeightOffers();
 
@@ -65,6 +73,7 @@ void testSingleLiveLeafStopsAtSecondSeat();
 
 void testRowLabelsShareTables();
 void testRowPolicyShapeWork();
+void testWrappedRowPolicyShapeWork();
 void testRowLabelsShareWrapperFacts();
 void testMountedNullLabelsShareStateAndFloor();
 void testRowLabelsShareFloorsAndCandidates();

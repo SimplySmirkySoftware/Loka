@@ -62,3 +62,13 @@ LazyView borrows the resulting viewport. The former Prev/Next buttons are remove
 ScrollView's programmatic request door is not consumed by the rails yet, and the
 example does not simulate a request by writing a rail fact. Null page/clamp pins
 publish through the same result door as native scrolling.
+
+## VariableList
+
+The companion LokaVariableList target shows user messages, bot replies and day
+headers through three LazyMatch arms. The ScrollView reports its viewport to
+the list. A 256-pixel viewport, 28-pixel minimum height and one margin row per
+side fit the 13-row reservation even at an unaligned scroll origin. The edit
+buttons use the same list operations as the fixed-grid example. Build
+`LokaVariableList68K_APPL` with the `retro68-68k-release` preset, or use the
+VariableList macOS or Windows launch configuration.

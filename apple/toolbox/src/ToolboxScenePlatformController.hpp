@@ -1,5 +1,8 @@
 #ifndef LOKA_TOOLBOX_SCENE_PLATFORM_CONTROLLER_HPP
 #define LOKA_TOOLBOX_SCENE_PLATFORM_CONTROLLER_HPP
+#ifdef LOKA_TOOLBOX_UNICODE
+#include "text/ToolboxTextParking.hpp"
+#endif
 #include "ToolboxNativeFocusMode.hpp"
 #include "ToolboxPresentObservation.hpp"
 #include "ToolboxScrollViewVisit.hpp"
@@ -53,6 +56,24 @@ class ToolboxCellContext;
 class ToolboxEditTextContext;
 class ToolboxTextEditorContext;
 class ToolboxUnicodeTextEditorContext;
+class ToolboxDocumentViewContext;
+namespace loka
+{
+  namespace toolbox
+  {
+    namespace testing
+    {
+      struct TextStoreAccess;
+    }
+  } // namespace toolbox
+} // namespace loka
+namespace loka
+{
+  namespace app
+  {
+    class TextDocumentEditorNode;
+  }
+} // namespace loka
 
 namespace loka
 {
@@ -121,11 +142,47 @@ public:
   /** One registry attempt per flagged Box/Card placement, before children. */
   void ensureClipBoxContext(loka::app::scene::Node *node, const loka::app::scene::LayoutState &state);
   virtual bool registerNodeHandler(loka::app::scene::IPlatformNodeHandler *handler);
+  /** Retained handler, once per new place. Join the root Scene's membership in O(1). */
+  ToolboxDocumentViewContext *createDocumentView(loka::app::TextDocumentEditorNode &,
+                                                 const loka::app::scene::LayoutState &);
   virtual bool readNativeFocus(loka::app::scene::NodeContext *&out);
   virtual bool applyNativeFocus(loka::app::scene::NodeContext &ctx);
   virtual void requestRelayout();
   virtual void synchronize();
   virtual bool hasPendingSync() const;
+#ifdef LOKA_TOOLBOX_UNICODE
+  virtual loka::app::scene::TextStoreBirth createTextStore(loka::app::TextStoreSource &,
+                                                           loka::app::scene::TextStoreRow *,
+                                                           loka::app::scene::TextStoreRow *&,
+                                                           loka::app::scene::TextStoreReading &);
+  virtual void settleTextComposition(loka::app::scene::TextStoreRow &);
+  virtual void detachTextView(loka::app::scene::TextStoreRow &);
+  virtual void applyTextViewPresentation(loka::app::scene::TextStoreRow &, const loka::app::TextViewPresentation &);
+
+private:
+  friend struct loka::toolbox::testing::TextStoreAccess;
+  bool admitsDocumentFrame(const Rect &) const;
+  /** Replacement calls this once after preparing the place. Only the two linked rows participate. */
+  void
+  commitDocumentReplacement(class ToolboxTextStore &, class ToolboxTextStore &, ToolboxDocumentViewContext &, bool);
+  /** Initial admission is reachable through the vehicle. Replacement borrows a linked place. */
+  bool prepareDocumentView(loka::app::scene::TextStoreRow &,
+                           loka::app::scene::NodeContext &,
+                           const loka::app::TextViewPresentation &);
+
+  /** Once per document damage query, look up its placement in this controller's edit rows. */
+  bool documentFramePlaced(const ToolboxTextStore &, const Rect &) const;
+  /** Render visits this controller's edit rows for one claimed place. */
+  bool placeDocumentView(ToolboxDocumentViewContext &);
+
+public:
+  virtual void retireTextStore(loka::app::scene::TextStoreRow &);
+  virtual bool readTextStore(loka::app::scene::TextStoreRow &, loka::app::scene::TextStoreReading &);
+  virtual bool peekTextStore(loka::app::scene::TextStoreRow &);
+  virtual bool applyTextRequest(loka::app::scene::TextStoreRow &, unsigned long);
+  virtual loka::app::scene::TextChunkResult readTextChunk(
+      loka::app::scene::TextStoreRow &, unsigned long &, unsigned long, char *, unsigned long, unsigned long &);
+#endif
   virtual void drainNativeRetirements();
   virtual void destroy();
   virtual void releaseMenu();
@@ -303,6 +360,7 @@ private:
   friend class ToolboxEditTextContext;
   friend class ToolboxTextEditorContext;
   friend class ToolboxUnicodeTextEditorContext;
+  friend class ToolboxDocumentViewContext;
   friend class ToolboxRectSurfaceContext;
 
   typedef ToolboxHitLedger::ButtonHit ButtonHit;
@@ -360,6 +418,10 @@ public:
   ToolboxWindow *window_;
 
 private:
+#ifdef LOKA_TOOLBOX_UNICODE
+  ToolboxTextParking textParking_;
+  TextStoreAdmissionBinding textStoreBinding_;
+#endif
   /** Per-pass projected, clipped opaque unit facts; layout writes, replay reads. */
   ToolboxUnitLedger unitLedger_;
 
@@ -522,6 +584,7 @@ public:
   void drainNativeHandleBuckets();
   void syncNativePoolStats();
   void refreshEditTextBindingForStateChange(EditTextControlBinding &binding);
+  void setTextEditActive(const EditTextControlBinding &row, bool active);
   void syncEditTextFromState(EditTextControlBinding &binding);
   void updateStateFromEdit(EditTextControlBinding &binding, const loka::core::String &before);
   /** Revoke presentation and queue the TE on every native retirement path. */

@@ -29,7 +29,10 @@ set(LOKA_SHARED_TEST_SOURCES
   ${_LOKA_TEST_SOURCE_ROOT}/tests/KeyedGenerationStorageTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/LazyScopeTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/LazyLayoutTests.cpp
+  ${_LOKA_TEST_SOURCE_ROOT}/tests/LazySpansTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/LazyViewTests.cpp
+  ${_LOKA_TEST_SOURCE_ROOT}/tests/LazyVariableListTests.cpp
+  ${_LOKA_TEST_SOURCE_ROOT}/tests/LazyMatchTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/TextDocumentKernelTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/TextDocumentViewTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/TextReaderTests.cpp
@@ -50,6 +53,7 @@ set(LOKA_SHARED_TEST_SOURCES
   ${_LOKA_TEST_SOURCE_ROOT}/tests/platform/null/context/NullRectSurfaceContext.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/RectSurfaceSeatExtentTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/NullLayoutTests.cpp
+  ${_LOKA_TEST_SOURCE_ROOT}/tests/PropsDirtySourceRefreshTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/RowWidthConsultationTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/HelloWorldResponsiveTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/SimpleViewerResponsiveTests.cpp
@@ -131,10 +135,13 @@ set(LOKA_SHARED_TEST_SOURCES
   ${_LOKA_TEST_SOURCE_ROOT}/tests/scenarios/ScenarioTypes.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/LrpkFormatTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/LrpkStagerTests.cpp
+  ${_LOKA_TEST_SOURCE_ROOT}/tests/PicturePackTests.cpp
+  ${_LOKA_TEST_SOURCE_ROOT}/tests/PicturePackDeliveryTests.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/LrpkStager.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/LrpkWriter.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/HostFile.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/PackManifest.cpp
+  ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/PictureCatalogHeader.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/ResourceHeader.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tools/lrpc/Utf8Path.cpp
   ${_LOKA_TEST_SOURCE_ROOT}/tests/PackManifestTests.cpp

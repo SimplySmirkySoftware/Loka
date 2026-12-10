@@ -135,6 +135,11 @@ void WebSession::shutdown()
   this->lifecycle_ = DISPOSED;
   web_completed();
 }
+void WebSession::armMeasurementRetry()
+{
+  if (this->lifecycle_ < QUITTING)
+    this->idle_.armRetry(*this);
+}
 void WebSession::callback(loka::web::Wake kind, unsigned handle, double now)
 {
   if (!this->idle_.consume(kind, handle))
@@ -142,6 +147,15 @@ void WebSession::callback(loka::web::Wake kind, unsigned handle, double now)
   if (kind == loka::web::SHUTDOWN)
   {
     this->shutdown();
+    return;
+  }
+  if (kind == loka::web::RETRY)
+  {
+    const Ingress entry = this->ingress();
+    if (entry == ACCEPTED)
+      WebEntry::run(*this, entry, loka::web::KIND_COUNT, 0, 0, 0, kind, now);
+    else
+      this->armMeasurementRetry();
     return;
   }
   this->wake(kind, now);
@@ -184,10 +198,20 @@ WebSession::Ingress WebSession::wake(loka::web::Wake kind, double now)
   const Ingress entry = this->ingress();
   if (entry != ACCEPTED && entry != NESTED)
     return entry;
+  if (kind == loka::web::RETRY)
+    return REFUSED_TOKEN;
   return WebEntry::run(*this, entry, loka::web::KIND_COUNT, 0, 0, 0, kind, now);
 }
 namespace
 {
+  struct RelayoutRoot
+  {
+    void operator()(WebWindow &window)
+    {
+      if (window.live())
+        window.requestSceneRelayout();
+    }
+  };
   void Dispatch(WebSession &session, loka::web::Kind kind, loka::web::Token token, int width, int height)
   {
     WebResource *row = session.routes().find(token);
@@ -210,6 +234,7 @@ namespace
     case loka::web::POPUP:
       WebInputDoor::popupSelect(*row->popup(), width);
       break;
+    case loka::web::IMAGE:
     case loka::web::CARD_BAND:
     case loka::web::ATTRIBUTED_TEXT:
     case loka::web::RECT_SURFACE:
@@ -239,7 +264,13 @@ WebSession::Ingress WebEntry::run(WebSession &session,
       return result;
     }
     session.execution_ = WebSession::DISPATCHING;
-    Dispatch(session, kind, token, width, height);
+    if (wake == loka::web::RETRY)
+    {
+      RelayoutRoot visitor;
+      session.routes_.forEachRoot(visitor);
+    }
+    else
+      Dispatch(session, kind, token, width, height);
     double elapsed = 0;
     if (session.idle_.sample(*session.app_, now, wake, elapsed))
       session.app_->handleIdle(elapsed);
@@ -251,7 +282,7 @@ WebSession::Ingress WebEntry::run(WebSession &session,
   for (unsigned extra = 0; extra < 4 && session.app_->pending() && session.lifecycle_ == WebSession::RUNNING; ++extra)
   {
     loka::core::Operation turn;
-    session.app_->tail(turn, App::COMPLETION_OUTERMOST);
+    session.app_->tail(turn, entry);
   }
   session.execution_ = WebSession::IDLE;
   session.schedule(now);
@@ -275,17 +306,6 @@ WebSession::Ingress WebSession::scroll(loka::web::Token token, int x, int y, dou
     return REFUSED_TOKEN;
   return WebEntry::run(*this, entry, loka::web::SCROLL, token, x, y, loka::web::WAKE_COUNT, now);
 }
-namespace
-{
-  struct RelayoutRoot
-  {
-    void operator()(WebWindow &window)
-    {
-      if (window.live())
-        window.requestSceneRelayout();
-    }
-  };
-} // namespace
 void WebSession::refreshScrollbarGeometry()
 {
   int vertical = 0, horizontal = 0;

@@ -4,6 +4,7 @@
 #include "FakeBoundary.hpp"
 #include "support/TestVerify.hpp"
 #include "support/LifecycleFactTestAccess.hpp"
+#include "platform/String.hpp"
 #include "app/nodes/Text.hpp"
 #include "app/nodes/controls/Button.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
@@ -18,26 +19,12 @@ using namespace loka::app;
 using namespace loka::app::scene;
 namespace
 {
-  class Controller : public WebScenePlatformController
-  {
-  public:
-    unsigned requests;
-    Controller(WebSession &s, uint32_t root)
-        : WebScenePlatformController(s, root, 320, 200, 0),
-          requests(0)
-    {
-    }
-    virtual void requestRelayout()
-    {
-      ++this->requests;
-    }
-  };
   class Rig
   {
   public:
     WebSession session;
     WebElement root;
-    Controller *controller;
+    WebScenePlatformController *controller;
     TextNode node;
     LayoutState state;
     Rig()
@@ -47,7 +34,7 @@ namespace
       webtest::reset();
       int width = 320, height = 200;
       LOKA_VERIFY(this->root.create(this->session.routes(), this->session.tokens(), loka::web::ROOT, 0, width, height));
-      this->controller = new Controller(this->session, this->root.token());
+      this->controller = new WebScenePlatformController(this->session, this->root.token(), width, height, 0);
       this->node.setPropsTypeId(TextProps::staticTypeId());
       this->state.width = 100;
       LOKA_VERIFY(this->controller->prepareProjectedLayout(&this->node, this->state));
@@ -165,8 +152,9 @@ namespace
       LOKA_VERIFY(webtest::textBuilds == builds + 1);
       builds = webtest::textBuilds;
       scene.flushInvalidation();
-      LOKA_VERIFY(webtest::textBuilds == builds + 1);
+      LOKA_VERIFY(webtest::textBuilds == builds && webtest::task(loka::web::RETRY));
       webtest::failMeasure = 0;
+      controller.requestRelayout();
       scene.flushInvalidation();
 #ifdef NDEBUG
       webtest::measureStatus = WEB_MEASURE_PROTOCOL;
@@ -279,7 +267,7 @@ namespace
     webtest::failMeasure = 1;
     webtest::calls.clear();
     rig.visit();
-    LOKA_VERIFY(rig.text() == "old" && rig.state.height == 13 && rig.controller->requests == 1);
+    LOKA_VERIFY(rig.text() == "old" && rig.state.height == 13 && webtest::task(loka::web::RETRY));
     bool oldFont = false, oldBlock = false;
     for (unsigned i = 0; i < webtest::calls.size(); ++i)
     {
@@ -341,32 +329,36 @@ namespace
   void FailureExits()
   {
     ButtonFailureExits();
-    Rig rig;
-    webtest::failMeasure = 1;
-    rig.visit();
-    LOKA_VERIFY(rig.text().empty() && rig.state.height == 0 && rig.controller->requests == 1);
-    rig.visit();
-    LOKA_VERIFY(rig.text() == "old");
+    {
+      Rig rig;
+      webtest::failMeasure = 1;
+      rig.visit();
+      LOKA_VERIFY(rig.text().empty() && rig.state.height == 0 && webtest::task(loka::web::RETRY));
+      rig.visit();
+      LOKA_VERIFY(rig.text() == "old");
+    }
     // Each injected service stage fails once, then identical input succeeds.
     for (int stage = 1; stage <= 4; ++stage)
     {
+      Rig rig;
       rig.apply("abc");
       rig.visit();
       rig.apply("def");
       webtest::failMeasure = stage;
-      const unsigned before = rig.controller->requests;
       rig.visit();
-      LOKA_VERIFY(rig.text() == "abc" && rig.controller->requests == before + 1);
+      LOKA_VERIFY(rig.text() == "abc" && webtest::task(loka::web::RETRY));
       rig.visit();
       LOKA_VERIFY(rig.text() == "def");
     }
 #ifdef NDEBUG
+    Rig rig;
+    rig.apply("def");
+    rig.visit();
     rig.apply("protocol");
     webtest::measureStatus = WEB_MEASURE_PROTOCOL;
     webtest::failMeasure = 1;
-    const unsigned requests = rig.controller->requests;
     rig.visit();
-    LOKA_VERIFY(rig.text() == "def" && rig.controller->requests == requests);
+    LOKA_VERIFY(rig.text() == "def" && !webtest::task(loka::web::RETRY));
     rig.apply("recovered");
     rig.visit();
     LOKA_VERIFY(rig.text() == "recovered");
@@ -407,6 +399,14 @@ namespace
       loka::core::LokaAllocSetBackend(0, 0);
     }
   }
+  class RefusedBytes : public loka::platform::String
+  {
+  public:
+    virtual bool appendUtf8(std::string &) const
+    {
+      return false;
+    }
+  };
   void NaturalCharacterization()
   {
     webtest::reset();
@@ -414,35 +414,41 @@ namespace
     const WebTextDescriptor descriptor = WebMetricDescriptor(constraint.fontKey);
     short out = 123;
     const loka::core::String value = loka::core::String::Literal("a\tb");
-    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) && out == 13);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_ANSWERED && out == 13);
     LOKA_VERIFY(webtest::measurementOrder.size() == 1 && webtest::measurementOrder[0] == "metrics");
     LOKA_VERIFY(webtest::metricDescriptors.back() == std::vector<int>(descriptor.data(), descriptor.data() + 9));
-    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, false, out) && out == 21);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, false, out) == WEB_NATURAL_ANSWERED && out == 21);
     LOKA_VERIFY(webtest::measurementOrder.size() == 2 && webtest::measurementOrder[1] == "advance");
     LOKA_VERIFY(webtest::measuredText.back() == "a b");
     LOKA_VERIFY(webtest::advanceDescriptors.back() == webtest::metricDescriptors.back());
     webtest::metricAscent = 32757;
-    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) && out == 32760);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_ANSWERED && out == 32760);
     out = 123;
-    LOKA_VERIFY(!WebTextLayout::natural(value, constraint, true, true, out) && out == 123);
+    // Out of range only with chrome: the same on every probe, so nothing to retry.
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, true, true, out) == WEB_NATURAL_DECLINED && out == 123);
     webtest::failMetrics = 1;
-    LOKA_VERIFY(!WebTextLayout::natural(value, constraint, false, true, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_REFUSED && out == 123);
     const unsigned calls = webtest::metricCalls + webtest::measureCalls;
     const loka::core::String lines = loka::core::String::Literal("a\nb");
-    LOKA_VERIFY(!WebTextLayout::natural(lines, constraint, false, true, out) && out == 123);
-    LOKA_VERIFY(!WebTextLayout::natural(lines, constraint, false, false, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(lines, constraint, false, true, out) == WEB_NATURAL_DECLINED && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(lines, constraint, false, false, out) == WEB_NATURAL_DECLINED && out == 123);
     LOKA_VERIFY(webtest::metricCalls + webtest::measureCalls == calls);
     loka::core::LokaAllocSetBackend(&Allocate, &Free);
     failAllocation = 1;
-    LOKA_VERIFY(!WebTextLayout::natural(value, constraint, false, true, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_REFUSED && out == 123);
     loka::core::LokaAllocSetBackend(0, 0);
+    LOKA_VERIFY(webtest::metricCalls + webtest::measureCalls == calls);
+    // Bytes the source could not hand over may arrive next time, as for a leaf build.
+    const loka::core::String refused =
+        loka::core::String::FromPlatform(loka::core::Managed<loka::platform::String>::Wrap(new RefusedBytes()));
+    LOKA_VERIFY(WebTextLayout::natural(refused, constraint, false, false, out) == WEB_NATURAL_REFUSED && out == 123);
     LOKA_VERIFY(webtest::metricCalls + webtest::measureCalls == calls);
 #ifdef NDEBUG
     webtest::measureStatus = WEB_MEASURE_PROTOCOL;
     webtest::failMetrics = 1;
-    LOKA_VERIFY(!WebTextLayout::natural(value, constraint, false, true, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, true, out) == WEB_NATURAL_DECLINED && out == 123);
     webtest::failAdvance = 1;
-    LOKA_VERIFY(!WebTextLayout::natural(value, constraint, false, false, out) && out == 123);
+    LOKA_VERIFY(WebTextLayout::natural(value, constraint, false, false, out) == WEB_NATURAL_DECLINED && out == 123);
 #else
     std::puts("[skip] natural PROTOCOL release: requires NDEBUG; debug death tested separately");
 #endif
@@ -467,9 +473,9 @@ namespace
     LOKA_VERIFY(!rig.controller->queryNaturalHeight(&rig.node, out) && out == 123);
     rig.apply("a", TextStyle(), BlockStyle().wrap(TEXT_WRAP_CHAR));
     LOKA_VERIFY(!rig.controller->queryNaturalHeight(&rig.node, out) && out == 123);
+    // Declined shapes owe nothing: the same text never answers a natural size.
+    LOKA_VERIFY(!webtest::task(loka::web::RETRY));
     rig.apply("a");
-    webtest::measuredWidth = SHRT_MAX + 1;
-    LOKA_VERIFY(!rig.controller->queryNaturalWidth(&rig.node, out) && out == 123);
     webtest::measuredWidth = SHRT_MAX - 1;
     LOKA_VERIFY(rig.controller->queryNaturalWidth(&rig.node, out) && out == SHRT_MAX - 1);
     webtest::measuredWidth = SHRT_MAX;
@@ -479,8 +485,23 @@ namespace
     const uint32_t tokenBefore = rig.session.tokens().take();
     LOKA_VERIFY(rig.controller->queryNaturalWidth(&rig.node, out) && out == 7);
     LOKA_VERIFY(rig.controller->queryNaturalWidth(&rig.node, out) && out == 7);
-    LOKA_VERIFY(webtest::textBuilds == builds && webtest::resources.size() == resources && !rig.controller->requests);
+    LOKA_VERIFY(webtest::textBuilds == builds && webtest::resources.size() == resources
+                && !webtest::task(loka::web::RETRY));
     LOKA_VERIFY(rig.session.tokens().take() == tokenBefore + 1);
+    // An out-of-range answer is the same on every probe and owes nothing.
+    webtest::measuredWidth = SHRT_MAX + 1;
+    LOKA_VERIFY(!rig.controller->queryNaturalWidth(&rig.node, out) && out == 7);
+    webtest::measuredWidth = -1;
+    LOKA_VERIFY(!webtest::task(loka::web::RETRY));
+    // A refused height probe owes one retry on the session clock.
+    webtest::failMetrics = 1;
+    LOKA_VERIFY(!rig.controller->queryNaturalHeight(&rig.node, out) && out == 7);
+    const unsigned retry = webtest::task(loka::web::RETRY);
+    LOKA_VERIFY(retry && webtest::tasks[retry].ms == 500 && !webtest::task(loka::web::IMMEDIATE));
+    // So does a refused width probe; the armed timer is kept, not replaced.
+    webtest::failAdvance = 1;
+    LOKA_VERIFY(!rig.controller->queryNaturalWidth(&rig.node, out) && out == 7);
+    LOKA_VERIFY(webtest::failAdvance == 0 && webtest::task(loka::web::RETRY) == retry);
     const char *labels[] = {"", "abc", "a\nb"};
     for (unsigned i = 0; i < 3; ++i)
     {

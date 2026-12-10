@@ -50,6 +50,8 @@ namespace
     LOKA_VERIFY(out.find("<title>&lt;/title&gt; &amp;amp; 岬</title>") != std::string::npos);
     LOKA_VERIFY(out.find("<main></main>") != std::string::npos);
     const std::string previous = out;
+    LOKA_VERIFY(!document_site::renderPage(String("Empty slide"), empty, out, document_site::SlideDeck));
+    LOKA_VERIFY(out == previous);
     const String blank[] = {
         String(""), String(" \r\t\n"), String("　"), String(std::string("a\0b", 3)), String("\xff")};
     for (size_t i = 0; i < sizeof(blank) / sizeof(blank[0]); ++i)

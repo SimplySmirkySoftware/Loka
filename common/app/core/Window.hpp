@@ -4,6 +4,7 @@
 #include "app/layout/LayoutGap.hpp"
 #include "app/layout/RailSpacing.hpp"
 #include "app/core/DialogResultDelivery.hpp"
+#include "app/core/PictureSource.hpp"
 #include "app/core/DocumentFacts.hpp"
 
 #include <cassert>
@@ -116,6 +117,10 @@ private:
     bool refused_;
     RootDefinition &operator=(const RootDefinition &);
   };
+  friend class Window;
+  template <class PropsT> friend struct WindowDefinition;
+  // The window factory supplies the config borrow in resolved props for Window construction.
+  loka::app::doc::PictureSource pictureSource_;
   RootDefinition root_;
 
   struct InitialSceneHandoff
@@ -168,6 +173,7 @@ public:
         onIdleUserData(0),
         onKeyPressFn(0),
         onKeyPressUserData(0),
+        pictureSource_(),
         initialSceneHandoff_(0)
   {
   }
@@ -191,6 +197,7 @@ public:
         onIdleUserData(rhs.onIdleUserData),
         onKeyPressFn(rhs.onKeyPressFn),
         onKeyPressUserData(rhs.onKeyPressUserData),
+        pictureSource_(rhs.pictureSource_),
         root_(rhs.root_),
         initialSceneHandoff_(rhs.initialSceneHandoff_)
   {
@@ -420,8 +427,10 @@ public:
   }
 
   Window(PlatformContext *context, const WindowProps &props = WindowProps())
-      : context_(context),
+      : pictureSource_(props.pictureSource_),
+        context_(context),
         tracker_(0),
+        textEnvironmentRevision_(0),
         titleStorage_(),
         editedStorage_(false),
         visibilityStorage_(true),
@@ -462,6 +471,7 @@ public:
     pushTracker->addState(visibility_);
     pushTracker->addState(frameStatePtr_);
     pushTracker->addState(&nativeFrame_);
+    pushTracker->addState(&this->textEnvironmentRevision_);
     tracker_ = pushTracker;
     if (props.hasInitialTitle)
     {
@@ -510,6 +520,12 @@ public:
     }
   }
 
+  /** Borrows the picture source selected at window creation. */
+  const loka::app::doc::PictureSource &pictureSource() const
+  {
+    return this->pictureSource_;
+  }
+
   PlatformContext *context() const
   {
     return context_;
@@ -535,6 +551,8 @@ protected:
   virtual bool hasLiveScenePlatform() const { return false; }
 
 private:
+  // Fixed by the constructor before Scene seeding and borrowed by this window's attached nodes.
+  const loka::app::doc::PictureSource pictureSource_;
   friend class ::App;
   /** App admission supplies the surrounding StateTracker transaction. */
   void applyDocumentFacts(const loka::app::DocumentFacts &facts)
@@ -546,9 +564,15 @@ private:
   /** App completion only, after admission has left its flushing gate. */
   void reconcileFocus();
   void reconcileTextDocuments();
+  /** One query per eligible Window per outer completion. Equality walks no rows. A change synchronously
+      notifies each subscribed variable owner once (up to N source rows per rebuild), followed by up to
+      K installed rows at its next independent dirty Canvas preparation, even for non-text rows. */
+  void reconcileTextEnvironment();
+  friend bool loka::app::scene::Scene::queryTextHeight(
+      const loka::core::String &, const loka::app::TextStyle &, const loka::app::BlockStyle &, int, int &) const;
   /** App admission probes the mounted controller in O(1), walking no rows. */
   bool hasRetiredTextStores() const;
-  loka::app::scene::Scene *textDocumentScene();
+  loka::app::scene::Scene *completionScene();
   bool commitTextDocuments();
   /** Rails without deferred dialog delivery carry no transport storage. */
   virtual loka::app::DialogResultDelivery *dialogResultDelivery() { return 0; }
@@ -619,6 +643,12 @@ public:
   const loka::core::State<loka::core::Frame> &nativeFrame() const
   {
     return this->nativeFrame_;
+  }
+
+  /** Window-owned fact sampled by variable row measurement and observed once per owner. */
+  loka::core::State<unsigned long> &textEnvironmentRevision()
+  {
+    return this->textEnvironmentRevision_;
   }
 
   loka::core::StateTracker *getTracker() const
@@ -826,12 +856,19 @@ protected:
 
   PlatformContext *context_;
   loka::core::StateTracker *tracker_;
+
+private:
+  loka::core::MutableState<unsigned long> textEnvironmentRevision_;
+  loka::app::scene::TextEnvironmentStamp publishedTextEnvironment_;
+
+protected:
   SceneManager sceneManager_;
   loka::core::MutableState<loka::core::String> titleStorage_;
   loka::core::MutableState<bool> editedStorage_;
   loka::core::MutableState<bool> visibilityStorage_;
   loka::core::MutableState<loka::core::Frame> frameState_;
   loka::core::MutableState<loka::core::Frame> nativeFrame_;
+
   loka::core::MutableState<loka::core::String> *title_;
   loka::core::State<loka::core::String> *displayTitle_;
   loka::core::MutableState<bool> *visibility_;

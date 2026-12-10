@@ -129,7 +129,7 @@ function fixture(kind, options = {}) {
     return options.noStatus || options.noStatusAt === steps[kind][index][0] ? 'not ready' : stepStatuses[steps[kind][index][0]];
   }});
   return {calls, acks, owner, run: async () => {
-    try { await handshake(owner, cell(kind), files, connect); } finally { Date.now = originalNow; }
+    try { await handshake(owner, {...cell(kind), moduleId: options.moduleId}, files, connect); } finally { Date.now = originalNow; }
   }};
 }
 test('steps: trust once, ordered acks, fresh UI and next-step deadlines, K1 control', async () => {
@@ -141,10 +141,17 @@ test('steps: trust once, ordered acks, fresh UI and next-step deadlines, K1 cont
   assert.deepEqual(f.calls.filter(c => /^step-/.test(c[0])).map(c => c[2] - c[1]),
     [40000, 15000, 15000, 45000, 45000, 15000]);
 });
-test('steps: Restricted Mode never clicks trust; T2 uses the same mechanism', async () => {
+test('steps: Restricted Mode never clicks trust', async () => {
   const r = fixture('R'); await r.run();
   assert.ok(!r.calls.some(c => c[1] === trustExpression));
-  await fixture('T2').run();
+});
+test('T2 reports the selected module when skipping image preview', async () => {
+  const logs = [], original = console.log;
+  console.log = line => logs.push(line);
+  try { await fixture('T2', {moduleId: 'LokaCounter'}).run(); }
+  finally { console.log = original; }
+  assert.deepEqual(logs.filter(line => line.startsWith('[skip]')),
+    ['[skip] T2 image preview: selected module LokaCounter']);
 });
 for (const [name, options, message] of [
   ['missing step', {missing: true}, /step-0 timed out/],
@@ -205,7 +212,7 @@ test('shell Node bootstrap optional and required branches', async () => {
         const run = spawnSync('/bin/bash', [join(repo, 'tests/scripts/VscodeLokaSmokeTest.sh')],
           {env: {PATH: directory, [required]: '1'}, encoding: 'utf8'});
         assert.equal(run.status, required ? 1 : 77, run.stdout + run.stderr);
-        assert.match(run.stdout, /R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 W WR:/);
+        assert.match(run.stdout, /R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 W WR:/);
       }
     }
   } finally { await rm(directory, {recursive: true, force: true}); }
@@ -253,7 +260,7 @@ test('unaudited Node prerequisite gives the exact reason', () => {
     const decision = prerequisiteDecision({...facts, node: '25.0.0'},
       {...env, LOKA_REQUIRE_VSCODE_SMOKE: required ? '1' : '0'});
     assert.equal(decision.code, required ? 1 : 77);
-    assert.equal(decision.lines[0], `[${required ? 'fail' : 'skip'}] R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 W WR: Node 25.0.0 is not in the audited list for child-signal ordering`);
+    assert.equal(decision.lines[0], `[${required ? 'fail' : 'skip'}] R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 W WR: Node 25.0.0 is not in the audited list for child-signal ordering`);
   }
 });
 test('display selection skips live locks and admits stale or absent locks', async () => {
@@ -296,7 +303,7 @@ for (const missing of [['emcmake'], ['cmake'], ['emcmake', 'cmake']]) test('F pr
       {...env, LOKA_REQUIRE_VSCODE_FLOW: required ? '1' : '0'});
     assert.equal(decision.code, required ? 1 : 0);
     assert.equal(decision.flow, false);
-    assert.equal(decision.lines.at(-1), `[${required ? 'fail' : 'skip'}] F1 F2 F3 F4 F5 F6 F7: ${missing.map(k => k + ' not found').join(', ')}`);
+    assert.equal(decision.lines.at(-1), `[${required ? 'fail' : 'skip'}] F1 F2 F3 F4 F5 F6 F7 F8 F9: ${missing.map(k => k + ' not found').join(', ')}`);
   }
 });
 test('flow launch follows T3 R T2 and does not need runtime build input', async () => {
@@ -315,7 +322,7 @@ test('F failure reports later cells as not run and never acknowledges the failed
   try {
     await assert.rejects(handshake(owner, {...cell('F'), skins: [{name: 'web'}, {name: 'macos'}]},
       {go() { assert.fail('failed step acknowledged'); }}), /F1\/ready: step-0 timed out/);
-    assert.equal(logs.length, 6);
+    assert.equal(logs.length, 8);
     assert.ok(logs.every((line, i) => line.startsWith(`[not run] F${i + 2}: an earlier cell failed`)));
   } finally { console.log = original; }
 });

@@ -394,14 +394,41 @@ items, including overlap. There are no per-item visibility states or Show seats.
 All item-local state and focus are lost on a successful key change. Native focus
 acceptance on target systems remains a runtime-verification follow-up.
 
-The stable view owns its viewport copy and key State. A generation borrows the
-current view inputs upward and owns its completed window and a bounded index
-of its own fixed item nodes. Building that index is O(count) per attach. Content
-refresh intersects the published change with the admitted window and directly
-applies props at `global - first`, O(changed ∩ window); a batch visits the window.
-Refresh is skipped while a declaration is pending, including after refusal.
-If demand returns to the installed key, that cancellation refreshes the retained
-window in O(count), recovering content edits skipped while demand was pending.
+The stable view owns its viewport copy and key State. The generation records its
+construction source, full key and content revision. Before any item constructor,
+kind probe or attach, it checks the source structure and bounds and captures the
+window into typed definitions. Each clone owns one value. A refused child capture
+or deep clone rejects the candidate. The public live `LazyItem` requires a valid
+index at each read.
+
+The installed generation indexes its own fixed child chain in O(count) at attach.
+The non-detach owner compose tail services that generation after replacement and
+outgoing detach. A matching sample costs O(1). A new list with the same key or a
+content revision missed during installation requires one full-window pass.
+Settled content delivery visits only the changed range intersecting the window.
+A batch, same-key props rebind or cancellation back to the installed key visits
+the full window once. Pending structural replacement defers delivery.
+
+Every live application checks the source, full key, structure and bounds, then
+copies the row before calling its bindings. Every retained item must accept
+application of its declared component Props, including any specialized Props
+compatibility or application policy. Debug asserts on refusal. Release skips
+the refused application, continues with the remaining rows, and accepts later
+edits to the refused row.
+
+The generation clips every request to its window. Its item index queues each
+owed row once. The walk saves the queue tail on entry and removes each row
+before applying its Props. A nested edit of an unread queued row is covered by
+its upcoming live read. Edits to visited rows (including the current or final
+row) and to visible rows outside this pass append behind the saved tail. Empty
+intersections add no work. A stable pass finishes through its saved tail.
+When rows remain, the generation requests layout after the run. Each owner
+compose tail services at most one walk. A source, structure or key mismatch
+stops the walk and leaves the full window owed. Replacement discards the old
+index and its debt.
+A generation reattached after parking re-indexes its children, drops the old
+queue and owes its full window, since edits made while it was parked may not
+have been delivered.
 
 `LazyLayout` is the props-owned policy value, answering extent, selection and
 placement. `FixedGrid` supplies both axes and a default margin of one main-axis
@@ -422,8 +449,44 @@ list size. A pending declaration requests layout through the existing Scene
 after-run door, so retry needs no fresh scroll and does not spin the current
 scheduler drain. The reserved seat's request phase determines whether the after-run poll asks
 for another run. A terminal warm declaration refusal settles until a key change.
-Cold mount keeps the shared Keyed replay policy: drain-only does not retry;
-an external update may retry by design.
+A stale key or range detected before capture requests layout after the run so a
+cold reset can recover. Genuine cold allocation refusal waits for an external update.
+
+### LazyMatch window identity
+
+LazyMatch extends the variable-height window key with the selected **arm
+ordinal** of each row, in declaration order. Range, structure revision and
+all 32 ordinal bytes participate in equality. Local row zero occupies the
+low nibble of byte zero. Unused nibbles are zero. Empty and over-M windows
+keep the actual range and structure with an empty payload. Each declaration
+and generation captures the complete value. During warm replacement, a candidate that
+becomes stale during ATTACH is cancelled before commit. Returning to the
+installed sequence preserves that generation and replays its compatible Props
+debt. A cold first install publishes its candidate after ATTACH and converges
+on the current selection on the next flush.
+
+The prefix table measures projected Props from the source. Its scan classifies
+each measured row once. A matched full build measures N rows, an eligible immediate
+UPDATE or INSERT from a READY predecessor measures one, and an eligible REMOVE
+measures none. A rebuild reuses any row already sampled. After binary range
+selection the owner classifies W admissible window rows without projecting
+them. With the same completed measurement stamp and range it reuses the last
+desired sequence. A scroll to a new range costs W classifications, an
+off-window text update costs 1+W, and a cold or width rebuild costs N+W.
+One classification tests up to eight arms. Packing an empty or over-M range
+reads zero rows. FixedGrid and homogeneous LazyList retain their scalar key.
+
+Capture and compatible delivery dispatch through each generation's own key.
+Each captured or delivered row constructs its selected Props once. A settled
+full delivery checks the root's key W+3 times across the callback boundaries.
+At W=64 this compares up to 2,144 payload bytes, in addition to seat queries.
+The owner's State and the two snapshot/root pairs during warm overlap hold
+160 bytes of additional ordinal payload. The individual State registration also
+retains its empty key initializer. The Canvas height reader uses the
+**installed** component Props and current width. Extent queries and clean
+layout passes read zero rows. A dirty preparation measures up to R residents
+of that generation and keeps its slice lent through the last child. These
+costs apply even when a refused replacement leaves an older arm on screen.
 
 ### LazyView reserved generations (#704)
 
@@ -480,3 +543,62 @@ header are removed; `LazyColumn` and `LazyRow` are fixed-grid helpers for
 `LazyView`. See [LazyView.hpp](../common/app/nodes/nestable/LazyView.hpp),
 [LazyLayout.hpp](../common/app/layout/LazyLayout.hpp), and the LazyView/LazyLayout
 contract tests for exact surfaces and evidence.
+
+### Vertical variable-height lists
+
+`LazyList` shares LazyView's key, reservation, bounded value capture and
+saved-tail delivery. Each owner maintains one prefix table of capacity+1 ints.
+Cold mount, width/source changes and missed publications cost up to N height
+queries. For eligible immediate deltas from a READY predecessor, UPDATE and
+INSERT sample one source row and repair the suffix, and REMOVE samples none.
+A fallback rebuild reuses any sampled row. Scrolling a completed table needs two binary
+searches and no height queries.
+
+Each source or resident height evaluation borrows a fresh stack offer. Within
+one evaluation the app can issue zero or more plain Text queries. Scene forwards
+each query in constant time from mount, including the first composition. The
+loan closes before the detach or unmount walk and opens again on attach. The rail measures one
+string, synchronously, without pumping or walking rows. A missing Scene or
+unsupported controller declines. LazyMatch classifies a source value before
+projecting it and measures a resident through its installed arm ordinal.
+
+A refused query in a source scan aborts before committing the sampled row.
+The prefix owner discards its completed stamp (earlier ends may already have
+changed), records the attempted stamp and admission, and publishes INVALID.
+Equal notifications and clean drains perform no work. The next distinct
+admission, including position-only scrolling, can retry that stamp. Invalid
+dimensions and sum overflow retain their permanent per-stamp failure. Within
+one row, any rail refusal takes precedence over invalid inputs and later successes.
+
+Each generation allocates K index rows and K+1 aligned integer ends in one
+block (zero bytes for an empty window). Replacement can hold both blocks
+until retirement. Capture seeds the absolute origin from the same checked
+table as the captured values. Each completed matching-source/structure table
+rechecks the installed base, including pending replacement. Source rebinding
+retains the old base until full replay settles. Delivery marks local ends stale
+before calling the item's Props applier. Without an active loan, each admitted
+preparation during delivery measures the currently installed Props and leaves
+the ends stale. Such a layout sees the old height before assignment and the
+new height afterward. The first independent layout after delivery measures
+again. A refusal earns no item wake. The owning entry combines accepted work,
+width, extent/status and base changes into one layout request.
+The compose tail services carried debt and checks the installed base after
+replacement.
+
+Canvas preflight reads the current owner extent in O(1). Only an admitted
+nonempty pass prepares local ends. A new width, attempted Props application or
+reattach costs up to K measurements of actual resident Props. Equal clean
+offers reuse completed results and permanent bad-input failures. A transient
+measurement refusal leaves the local slice incomplete and the preparation key
+empty. Canvas visits zero children and reports the full owner bottom even when
+the owner is READY. Its next actual traversal retries at the same width.
+Previously placed native children can remain visible. Neither failure path
+schedules its own retry. During traversal the generation
+lends its ends and snapshots its base, width and extent. Nested admission of
+the same Canvas borrows the outer pass by reference and queues one later layout
+on release, including when delivery is in progress. After current-extent
+admission, the rail checks the borrowed bottom before visiting a child. A
+successful variable traversal reports width and bottom from that same loan.
+No child can alter its siblings' offers within that pass. Local invalid height
+skips every child while retaining the current source's full bottom. ScrollView
+owns translation and range. Native timing and runtime evidence are rig-specific.

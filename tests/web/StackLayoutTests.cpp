@@ -96,7 +96,32 @@ namespace
       rig.flush();
       const webtest::Resource &a = Label("a"), &b = Label("long label");
       LOKA_VERIFY(a.width == 7 && b.width == 70 && b.x == 13 && b.y == 0);
+      LOKA_VERIFY(!webtest::task(RETRY));
       std::puts("RowNatural passed");
+    }
+    webtest::reset();
+    {
+      // #1809 seed: one refused natural probe lays the row out softly while
+      // every leaf still builds; the refusal alone must owe the retry.
+      Rig rig(webtest::ROW_NATURAL);
+      rig.flush();
+      const unsigned builds = webtest::textBuilds;
+      // The third advance call is the row's second probe of "a"; the first
+      // probe and every leaf build answer.
+      webtest::failAdvance = 3;
+      rig.controller.requestRelayout();
+      rig.flush();
+      LOKA_VERIFY(webtest::failAdvance == 0);
+      LOKA_VERIFY(Label("a").width == 0 && Label("long label").x == 6 && webtest::textBuilds == builds + 1);
+      const unsigned retry = webtest::task(RETRY);
+      LOKA_VERIFY(retry && !webtest::task(IMMEDIATE) && !rig.scene.hasPendingInvalidation());
+      // What the retry's root sweep does (WebSession's RelayoutRoot).
+      rig.controller.requestRelayout();
+      rig.flush();
+      const webtest::Resource &a = Label("a"), &b = Label("long label");
+      LOKA_VERIFY(a.width == 7 && b.width == 70 && b.x == 13 && b.y == 0);
+      LOKA_VERIFY(webtest::task(RETRY) == retry);
+      std::puts("RowNaturalProbeRefusalOwesRetry passed");
     }
     webtest::reset();
     {
@@ -136,34 +161,46 @@ namespace
     rig.flush();
     LOKA_VERIFY(Label("center").y == 0 && Label("Go").y == 6);
     LOKA_VERIFY(Label("bottom").y == 43 && Label("after").y == 60);
-    LOKA_VERIFY(webtest::textBuilds == builds && rig.scene.hasPendingInvalidation());
+    LOKA_VERIFY(webtest::textBuilds == builds && !rig.scene.hasPendingInvalidation());
+    LOKA_VERIFY(webtest::task(RETRY));
+    rig.controller.requestRelayout();
     rig.flush();
     LOKA_VERIFY(Label("center").y == 5 && Label("after").y == 54);
     LOKA_VERIFY(!rig.scene.hasPendingInvalidation());
     webtest::failMetrics = -1;
-    rig.controller.requestRelayout();
     for (unsigned i = 0; i < 3; ++i)
     {
       const unsigned before = webtest::metricCalls;
+      rig.controller.requestRelayout();
       rig.flush();
       LOKA_VERIFY(webtest::metricCalls == before + 6);
       LOKA_VERIFY(Label("center").y == 0 && Label("bottom").y == 27);
-      LOKA_VERIFY(Label("after").y == 54 && rig.scene.hasPendingInvalidation());
+      LOKA_VERIFY(Label("after").y == 54 && !rig.scene.hasPendingInvalidation());
       LOKA_VERIFY(webtest::textBuilds == builds);
     }
     webtest::failMetrics = 0;
+    rig.controller.requestRelayout();
     rig.flush();
     LOKA_VERIFY(Label("center").y == 5 && !rig.scene.hasPendingInvalidation());
+    std::puts("AlignedRowEstimateDegradeAndRecovery passed");
+  }
+  void AlignedRowEstimateProtocolRelease()
+  {
 #ifdef NDEBUG
+    // A fresh rig: the REFUSED cases above leave a retry armed, which would hide a wrong arm here.
+    webtest::reset();
+    Rig rig(webtest::ALIGNED_TEXT_BUTTON);
+    rig.flush();
+    LOKA_VERIFY(!webtest::task(RETRY));
     webtest::measureStatus = WEB_MEASURE_PROTOCOL;
     webtest::failMetrics = 1;
     rig.controller.requestRelayout();
     rig.flush();
-    LOKA_VERIFY(Label("center").y == 0 && !rig.scene.hasPendingInvalidation());
+    LOKA_VERIFY(Label("center").y == 0 && !rig.scene.hasPendingInvalidation() && !webtest::task(RETRY));
+    std::puts("AlignedRowEstimateProtocolRelease passed");
 #else
     std::puts("[skip] estimate PROTOCOL release: requires NDEBUG; debug death tested separately");
 #endif
-    std::puts("AlignedRowEstimateDegradeAndRecovery passed");
   }
   void RowEstimateLimits()
   {
@@ -260,12 +297,12 @@ namespace
       session.wake(IMMEDIATE, 2 + i);
       LOKA_VERIFY(webtest::resources[scroll].extent == 13 && body.viewport.get().y == 0);
       LOKA_VERIFY(Label("after").y == 0 && webtest::textBuilds == builds);
-      LOKA_VERIFY(webtest::task(IMMEDIATE));
+      LOKA_VERIFY(webtest::task(RETRY));
     }
     webtest::failMetrics = 0;
-    webtest::fire(webtest::task(IMMEDIATE), 10);
+    webtest::fire(webtest::task(RETRY), 10);
     LOKA_VERIFY(webtest::resources[scroll].extent == 39 && body.viewport.get().y == 0);
-    LOKA_VERIFY(!webtest::task(IMMEDIATE));
+    LOKA_VERIFY(!webtest::task(RETRY));
     Shutdown(session);
     std::puts("AlignedRowEstimateDegradeAndRecovery ScrollView extent/origin passed");
     webtest::reset();
@@ -279,14 +316,14 @@ namespace
       rootSession.wake(IMMEDIATE, 1);
       LOKA_VERIFY(Label("center").y == 0 && Label("bottom").y == 27);
       LOKA_VERIFY(Label("after").y == 54 && webtest::textBuilds == built);
-      LOKA_VERIFY(webtest::task(IMMEDIATE));
+      LOKA_VERIFY(webtest::task(RETRY));
       webtest::failMetrics = 0;
-      webtest::fire(webtest::task(IMMEDIATE), 2);
-      LOKA_VERIFY(Label("center").y == 5 && !webtest::task(IMMEDIATE));
+      webtest::fire(webtest::task(RETRY), 2);
+      LOKA_VERIFY(Label("center").y == 5 && !webtest::task(RETRY));
       Shutdown(rootSession);
     }
     std::puts("AlignedRowEstimateDegradeAndRecovery started root passed");
-    // Finite callback batches demonstrate persistent retries, not a turn budget.
+    // Each timer that still sees refusal leaves one delayed retry.
     for (int path = 0; path < 2; ++path)
     {
       webtest::reset();
@@ -305,15 +342,15 @@ namespace
       for (int batch = 0; batch < 3; ++batch)
       {
         const unsigned before = webtest::metricCalls;
-        LOKA_VERIFY(webtest::task(IMMEDIATE));
-        webtest::fire(webtest::task(IMMEDIATE), batch + 1);
-        LOKA_VERIFY(webtest::metricCalls > before && webtest::task(IMMEDIATE));
+        LOKA_VERIFY(webtest::task(RETRY));
+        webtest::fire(webtest::task(RETRY), (batch + 1) * 500);
+        LOKA_VERIFY(webtest::metricCalls > before && webtest::task(RETRY));
         if (!path)
           LOKA_VERIFY(webtest::textBuilds == buildsBeforeBatches);
       }
       webtest::failMetrics = 0;
-      webtest::fire(webtest::task(IMMEDIATE), 10);
-      LOKA_VERIFY(!webtest::task(IMMEDIATE));
+      webtest::fire(webtest::task(RETRY), 2000);
+      LOKA_VERIFY(!webtest::task(RETRY));
       Shutdown(persistent);
     }
     std::puts("PersistentStackAndTextRetry passed");
@@ -339,9 +376,9 @@ namespace
       LOKA_VERIFY(leafVisits == (scroll ? 1u : 2u));
       if (scroll)
         LOKA_VERIFY(webtest::layoutFixture()->viewport.get() == loka::core::Frame());
-      LOKA_VERIFY(webtest::task(IMMEDIATE));
+      LOKA_VERIFY(webtest::task(RETRY));
       webtest::failAdvance = 0;
-      webtest::fire(webtest::task(IMMEDIATE), 1);
+      webtest::fire(webtest::task(RETRY), 1);
       LOKA_VERIFY(Label("after").height == 13);
       Shutdown(session);
     }
@@ -658,6 +695,7 @@ namespace
       LOKA_VERIFY(Label("bottom").y == 46 && Label("bottom button").y == 46);
       LOKA_VERIFY(Label("after").y == 69 && webtest::textBuilds == builds);
       webtest::failMetrics = 0;
+      rig.controller.requestRelayout();
       rig.flush();
       LOKA_VERIFY(Label("center").y == 28 && Label("bottom").y == 56);
     }
@@ -670,6 +708,7 @@ namespace
       rig.flush();
       LOKA_VERIFY(Label("Go").y == 20 && Label("after").y == 43);
       webtest::failMetrics = 0;
+      rig.controller.requestRelayout();
       rig.flush();
       LOKA_VERIFY(Label("Go").y == 8 && Label("after").y == 40);
     }
@@ -681,6 +720,7 @@ namespace
       rig.controller.requestRelayout();
       rig.flush();
       LOKA_VERIFY(Label("label").y == 0 && Label("Go").y == 6);
+      rig.controller.requestRelayout();
       rig.flush();
       LOKA_VERIFY(Label("label").y == 5 && Label("Go").y == 0);
     }
@@ -725,6 +765,7 @@ void WebStackLayoutTests()
   Rows();
   AlignedTextButton();
   AlignedRowEstimateDegradeAndRecovery();
+  AlignedRowEstimateProtocolRelease();
   RowEstimateLimits();
   AxisRoundTrip();
   UnalignedNeverAsks();

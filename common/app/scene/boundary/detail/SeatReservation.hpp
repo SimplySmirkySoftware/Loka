@@ -68,6 +68,9 @@ namespace loka
           }
 
         private:
+#ifdef TEST_BUILD
+          friend class ::loka::dsl::testing::SeatBuildRequestAccess;
+#endif
           friend class SeatReservations;
           SeatReservation(const SeatLayoutTable &table, size_t bytes, SeatReplacementPolicy policy)
               : policy_(policy), table_(table),
@@ -124,6 +127,9 @@ namespace loka
           void reclaimPartitionRoots(NodePartition::ReclaimNode reclaim, void *context);
 
         private:
+#ifdef TEST_BUILD
+          friend class ::loka::dsl::testing::SeatBuildRequestAccess;
+#endif
           friend class SeatReservation;
           SeatReservations(const SeatReservations &);
           SeatReservations &operator=(const SeatReservations &);

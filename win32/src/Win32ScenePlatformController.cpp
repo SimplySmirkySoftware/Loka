@@ -9,6 +9,7 @@
 #include "Win32Window.hpp"
 #include "Win32InputDoor.hpp"
 #include "Win32ScenePlatformController.hpp"
+#include "Win32PlatformLayoutTraversal.hpp"
 #include "Win32BitmapCapture.hpp"
 #include "platform/Win32String.hpp"
 #include "context/Win32FocusParticipant.hpp"
@@ -64,6 +65,11 @@
 
 namespace
 {
+  // Root windows only. The editor uses timer 853 on its child HWND.
+  const UINT_PTR kMeasurementRetryId = 854;
+  // Requested interval. Windows may deliver WM_TIMER later.
+  const UINT kMeasurementRetryIntervalMs = 500;
+
   // Deliberate Toolbox twin: eight logical display units per title side.
   const int kPushButtonTitleInsetDips = 8;
 
@@ -100,7 +106,7 @@ namespace
     PushButtonMeasurementDC &operator=(const PushButtonMeasurementDC &);
   };
 
-  // Twin of measurePushButtonNaturalWidth: same font, DC, bound and decline rules.
+  // Twin of measurePushButtonNaturalWidth: same font, DC and bounds. Construction keeps fallback metrics on failure.
   loka::app::layout::RowLayoutMetrics MeasureRowLayoutMetrics(
       HWND root, const loka::win32::Win32DisplayScale &scale, HFONT font)
   {
@@ -296,130 +302,75 @@ private:
   Win32NativeLayoutPass &operator=(const Win32NativeLayoutPass &);
 };
 
-namespace loka
-{
-  namespace app
-  {
-    namespace scene
-    {
-      class Win32PlatformLayoutTraversal : public IPlatformLayoutTraversal
-      {
-      public:
-        explicit Win32PlatformLayoutTraversal(Win32ScenePlatformController *controller)
-            : controller_(controller),
-              layoutResultY_(0)
-        {
-        }
-
-        virtual bool queryNaturalWidth(Node *child, short &width) const
-        {
-          return this->controller_ && this->controller_->queryNaturalWidth(child, width);
-        }
-
-        virtual bool queryNaturalHeight(Node *child, short &height) const
-        {
-          return this->controller_ && this->controller_->queryNaturalHeight(child, height);
-        }
-
-        virtual int layoutChild(Node *child, const LayoutState &state)
-        {
-          if (!this->controller_)
-          {
-            return state.y;
-          }
-          const int result = this->controller_->layoutNodeFromSceneState(child, state);
-          if (this->controller_->refuseNarrowingInScrollScope(result))
-          {
-            return state.y;
-          }
-          this->layoutResultY_ = static_cast<short>(result);
-          return result;
-        }
-
-        // Deliberate twin of MacPlatformLayoutTraversal::refuseLayoutResultY
-        // in apple/macos/src/MacScenePlatformController.mm. Like Null, refusal must reach
-        // the viewport channel even when no projected child is dispatched.
-        // Constant work per handler admission; no rows are walked here.
-        virtual bool refuseLayoutResultY(int y)
-        {
-          if (this->controller_ && this->controller_->refuseNarrowingInScrollScope(y))
-            return true;
-          return IPlatformLayoutTraversal::refuseLayoutResultY(y);
-        }
-
-        virtual void setLayoutResultY(short y)
-        {
-          this->layoutResultY_ = y;
-        }
-
-        virtual short layoutResultY() const
-        {
-          return this->layoutResultY_;
-        }
-
-      private:
-        Win32ScenePlatformController *controller_;
-        short layoutResultY_;
-      };
-    } // namespace scene
-  } // namespace app
-} // namespace loka
-
-bool Win32ScenePlatformController::measurePushButtonNaturalWidth(
-    const loka::core::String &label, short &width) const
+Win32NaturalAnswer Win32ScenePlatformController::measurePushButtonNaturalWidth(const loka::core::String &label,
+                                                                               short &width) const
 {
   const HFONT font = this->displayFont_.get();
   if (!font)
-    return false;
+    return WIN32_NATURAL_REFUSED;
   std::wstring wide;
-  if (!loka::win32::MaterializeWideString(label, wide)
-      || wide.size() > static_cast<std::size_t>(INT_MAX))
-    return false;
+  if (!loka::win32::MaterializeWideString(label, wide))
+    return WIN32_NATURAL_REFUSED;
+  if (wide.size() > static_cast<std::size_t>(INT_MAX))
+    return WIN32_NATURAL_DECLINED;
   PushButtonMeasurementDC dc(this->rootHwnd_, font);
   if (!dc.get())
-    return false;
+    return WIN32_NATURAL_REFUSED;
   SIZE extent = {0, 0};
   const BOOL measured = GetTextExtentPoint32W(dc.get(), wide.c_str(), static_cast<int>(wide.size()), &extent);
-  if (!measured || extent.cx < 0)
-    return false;
+  if (!measured)
+    return WIN32_NATURAL_REFUSED;
+  if (extent.cx < 0)
+    return WIN32_NATURAL_DECLINED;
   const int inset = this->displayScale_.nativeLength(0, kPushButtonTitleInsetDips).px;
   if (inset < 0 || inset > (INT_MAX - extent.cx) / 2)
-    return false;
+    return WIN32_NATURAL_DECLINED;
   // GDI reports pixels; Row seats are logical, and HWND relayout projects edges.
   const int logicalWidth = this->displayScale_.measurementToLu(static_cast<int>(extent.cx) + 2 * inset);
   if (logicalWidth <= 0 || logicalWidth > SHRT_MAX)
-    return false;
+    return WIN32_NATURAL_DECLINED;
   width = static_cast<short>(logicalWidth);
-  return true;
+  return WIN32_NATURAL_ANSWERED;
 }
 
-bool Win32ScenePlatformController::queryNaturalHeight(loka::app::scene::Node *child, short &height) const
+Win32NaturalAnswer Win32ScenePlatformController::measureNaturalHeight(loka::app::scene::Node *child,
+                                                                      short &height) const
 {
-  return child && child->asTextNode() && Win32TextContext::queryNaturalHeight(child->asTextNode(), this, height);
+  return Win32TextContext::measureNaturalHeight(child ? child->asTextNode() : 0, this, height);
 }
 
-bool Win32ScenePlatformController::queryNaturalWidth(loka::app::scene::Node *child, short &width) const
+Win32NaturalAnswer Win32ScenePlatformController::measureNaturalWidth(loka::app::scene::Node *child, short &width) const
 {
   if (child && child->asTextNode())
-    return Win32TextContext::queryNaturalWidth(child->asTextNode(), this, width);
+    return Win32TextContext::measureNaturalWidth(child->asTextNode(), this, width);
   if (loka::app::ImageViewNode *image = child ? child->asImageViewNode() : 0)
   {
     // No HWND, HDC, or font is needed; a controller with a NULL root answers too.
     int pixels = 0;
     if (!loka::app::queryIntrinsicImageWidth(image->props, pixels))
-      return false;
-    // Keep conversion aligned with ResolveImageLayoutWidth in Win32ImageViewContext.cpp.
+      return WIN32_NATURAL_DECLINED;
+    // Win32ImageViewContext::layout reserves zero for Empty; only positive natural widths answer here.
     const int lu = this->displayScale().intrinsicPixelsToLu(pixels);
     if (lu <= 0 || lu > SHRT_MAX)
-      return false;
+      return WIN32_NATURAL_DECLINED;
     width = static_cast<short>(lu);
-    return true;
+    return WIN32_NATURAL_ANSWERED;
   }
   loka::app::ButtonNode *button = child ? child->asButtonNode() : 0;
   // Win32ButtonContext leaves its initial empty title alone without a text State.
   if (!button || !button->props.text_)
-    return false;
+    return WIN32_NATURAL_DECLINED;
   return this->measurePushButtonNaturalWidth(button->props.text_->get(), width);
+}
+
+bool Win32ScenePlatformController::queryNaturalWidth(loka::app::scene::Node *child, short &width) const
+{
+  return this->measureNaturalWidth(child, width) == WIN32_NATURAL_ANSWERED;
+}
+
+bool Win32ScenePlatformController::queryNaturalHeight(loka::app::scene::Node *child, short &height) const
+{
+  return this->measureNaturalHeight(child, height) == WIN32_NATURAL_ANSWERED;
 }
 
 /** Measured 2026-09-19 (#818): the 9 pt message font is 12 px at 96 dpi,
@@ -878,6 +829,7 @@ void Win32ScenePlatformController::drainNativeRetirements()
 
 void Win32ScenePlatformController::destroy()
 {
+  this->measurementRetry_.cancel();
 #ifdef LOKA_LIFECYCLE_AUDIT
     assert(!this->borrowPhase().open());
 #endif
@@ -1067,9 +1019,60 @@ void Win32ScenePlatformController::relayoutNativeClientPixels(int clientWidth,
                  this->displayScale_.clientCapacityToLu(clientHeight));
 }
 
+bool Win32ScenePlatformController::answerLayoutNatural(Win32NaturalAnswer answer)
+{
+  switch (answer)
+  {
+  case WIN32_NATURAL_ANSWERED:
+    return true;
+  case WIN32_NATURAL_DECLINED:
+    return false;
+  case WIN32_NATURAL_REFUSED:
+    this->measurementRetry_.arm(this->rootHwnd_);
+    return false;
+  }
+  return false;
+}
+
+void Win32ScenePlatformController::MeasurementRetry::arm(HWND hwnd)
+{
+  if (hwnd && !this->armed_ && SetTimer(hwnd, kMeasurementRetryId, kMeasurementRetryIntervalMs, NULL))
+    this->armed_ = hwnd;
+}
+
+bool Win32ScenePlatformController::MeasurementRetry::consume(HWND hwnd, UINT_PTR id)
+{
+  if (!this->armed_ || hwnd != this->armed_ || id != kMeasurementRetryId)
+    return false;
+  this->cancel();
+  return true;
+}
+
+void Win32ScenePlatformController::MeasurementRetry::cancel()
+{
+  if (this->armed_)
+  {
+    KillTimer(this->armed_, kMeasurementRetryId);
+    this->armed_ = NULL;
+  }
+}
+
+void Win32ScenePlatformController::refuseMeasurement(loka::app::scene::Node *node,
+                                                     const loka::app::scene::LayoutState &state)
+{
+  if (!node)
+    return;
+  node->requeueLayoutInputs(state.inputs);
+  this->measurementRetry_.arm(this->rootHwnd_);
+}
+
+bool Win32ScenePlatformController::consumeMeasurementRetry(HWND hwnd, UINT_PTR id)
+{
+  return this->measurementRetry_.consume(hwnd, id);
+}
+
 void Win32ScenePlatformController::requestRelayout()
 {
-  // Posting WM_SIZE here re-enters the native message drain on every refusal.
   this->requestSceneRelayout(this->rootNode_);
   // Wake an idle-none loop without doing layout inside its message drain.
   if (this->rootHwnd_)
@@ -1355,9 +1358,10 @@ Win32ScenePlatformController::layoutScrollViewNode(loka::app::ScrollViewNode *sc
     }
   }
 
+  loka::app::scene::Win32PlatformLayoutTraversal traversal(this);
   short contentWidthLu = 0;
   const bool known =
-      loka::app::layout::queryContentOverflowWidth(scrollView, Win32SceneLayout::spacing(), this, contentWidthLu);
+      loka::app::layout::queryContentOverflowWidth(scrollView, Win32SceneLayout::spacing(), &traversal, contentWidthLu);
   // An unknown range must not scroll: otherwise content cannot be brought back
   const int maximumX = known ? (contentWidthLu > childBase.width ? contentWidthLu - childBase.width : 0) : 0;
   const int clampedX = ctx->clampOffset(scrollView->requestedOrigin().x, maximumX);
@@ -1550,12 +1554,13 @@ Win32ScenePlatformController::computeLayoutResult(loka::app::scene::Node *node, 
     }
     else
     {
+      loka::app::scene::Win32PlatformLayoutTraversal traversal(this);
       resultY = loka::app::layout::computeRowLayoutResultY(
           stack,
           state,
           this->rowLayoutMetrics_,
           Win32SceneLayout::spacing(),
-          this,
+          &traversal,
           this,
           &Win32ScenePlatformController::layoutContainerChild,
           loka::app::layout::resolveLayoutGap(stack, state.spacing(), Win32SceneLayout::spacing()),

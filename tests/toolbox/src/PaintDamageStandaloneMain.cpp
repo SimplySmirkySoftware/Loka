@@ -1674,9 +1674,9 @@ namespace
     {
       return cloneWindowDefinition(*this);
     }
-    virtual Window *create(PlatformContext *context) const
+    virtual Window *create(PlatformContext *context, const loka::app::doc::PictureSource &pictureSource) const
     {
-      Window *window = WindowDefinition<WindowProps>::create(context);
+      Window *window = WindowDefinition<WindowProps>::create(context, pictureSource);
       *this->result_ = window;
       return window;
     }
@@ -2833,19 +2833,22 @@ namespace
       GetPort(&previousPort);
       SetPort(native->window());
       const Rect rect = context->rect();
-      // Image-local (30, 40): inside the frame and below the placeholder
-      // label (baseline +14), so after a repaint it belongs to the ground.
       const short sampleH = static_cast<short>(rect.left + 30);
       const short sampleV = static_cast<short>(rect.top + 40);
       if (self->phase_ == IMAGE_VACATED_WRITE)
       {
-        // Stand-in for what a larger, earlier image left behind: ink inside
-        // the ImageView that its next draw does not cover.
-        Rect stale;
-        SetRect(&stale, static_cast<short>(rect.left + 20), static_cast<short>(rect.top + 30),
-                static_cast<short>(rect.left + 60), static_cast<short>(rect.top + 60));
-        PaintRect(&stale);
-        const bool black = GetPixel(sampleH, sampleV) != 0;
+        // Seed the empty view's box with a black PICT and check its ink
+        // before giving the dirty-image replay a chance to restore the ground.
+        bool black = false;
+        PicHandle picture = OpenPicture(&rect);
+        if (picture)
+        {
+          PaintRect(&rect);
+          ClosePicture();
+          DrawPicture(picture, &rect);
+          black = GetPixel(sampleH, sampleV) != 0;
+          KillPicture(picture);
+        }
         SetPort(previousPort);
         self->recordArm("image-vacated-setup", black, IMAGE_VACATED_CHECK);
         if (!black)

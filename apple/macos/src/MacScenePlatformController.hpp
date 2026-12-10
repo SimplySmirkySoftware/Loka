@@ -242,7 +242,9 @@ private:
                          bool applyProjection);
   bool refuseNarrowingInScrollScope(int resultY);
   void refuseScrollViewShortRange();
-  /** Once per completed layout, display each view's own visible rows on W hosts. */
+  /** Once per completed layout, display each view's own visible rows on W hosts.
+      On those hosts it also repairs the rects that SetMacFrame vacates during the
+      pass for every caller that does not mark the old rect itself (#1889). */
   void repaintAfterPlacement();
   void performLayout(int clientWidth, int clientHeight, bool rebuildContexts);
   void clearContexts();

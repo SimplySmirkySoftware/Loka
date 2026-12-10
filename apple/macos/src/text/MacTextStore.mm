@@ -18,6 +18,7 @@ using namespace loka::macos::testing;
 #define MAC_STORE_ALLOC(stage, expression) (expression)
 #endif
 
+/** NSTextView owns composition. Kernel transitions and command entry settle its marked text. */
 @interface LokaTextDocumentView : NSTextView
 @end
 
@@ -87,25 +88,6 @@ MacTextDocumentViewContext *MacTextStore::fromNativeFocus(NSResponder *responder
 }
 
 @implementation LokaTextDocumentView
-// As in LokaTextEditorView (#862, #1264), refuse before AppKit creates a mark.
-- (void)abandonComposition
-{
-  if ([self respondsToSelector:@selector(inputContext)])
-    [[self inputContext] discardMarkedText];
-}
-- (void)setMarkedText:(id)text selectedRange:(NSRange)selection replacementRange:(NSRange)replacement
-{
-  (void)text;
-  (void)selection;
-  (void)replacement;
-  [self abandonComposition];
-}
-- (void)setMarkedText:(id)text selectedRange:(NSRange)selection
-{
-  (void)text;
-  (void)selection;
-  [self abandonComposition];
-}
 - (NSUndoManager *)qualifiedManager:(SEL)action
 {
   MacTextStore *row = MacTextStore::attachedRow(self);
@@ -487,12 +469,10 @@ void MacTextStore::commitMarkedText()
   const bool marked = [view hasMarkedText];
   if (!this->matches(view) || !marked)
     return;
-  [view unmarkText];
-  if (!this->matches(view))
-    return;
-#ifdef LOKA_LIFECYCLE_AUDIT
-  assert(![view hasMarkedText]);
-#endif
+  // unmarkText keeps the text but does not tell the input method (Tahoe 26.7.1): a live
+  // composition would come back when the view is focused again and insert its text a
+  // second time. Settling also discards the input method's own composition.
+  this->settleComposition();
 }
 
 TextChunkResult

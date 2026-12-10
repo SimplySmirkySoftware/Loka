@@ -73,6 +73,11 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
       - run: python3 tools/ci/check_test_asserts.py
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+      # Shipping includes macOS- and Win32-only paths skipped by the build classifier.
+      - name: Check Clang pragma guards
+        run: |
+          python3 -m unittest discover -s tools/ci -p test_check_clang_pragma_guards.py
+          python3 tools/ci/check_clang_pragma_guards.py
       - run: python3 tools/ci/check_style_vocab.py
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
       - run: python3 tools/ci/check_card_shadow_tables.py
@@ -147,3 +152,120 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
       - run: ctest --preset testing-release --output-on-failure
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+
+  linux-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+      # Deliberate twins across platform workflows; ci_paths.py owns the policy.
+      - name: Classify PR paths
+        id: changes
+        if: ${{ github.event_name == 'pull_request' }}
+        shell: bash
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git diff --name-only --no-renames "origin/$BASE...HEAD" -- > "$RUNNER_TEMP/ci-paths.txt"
+          python3 tools/ci/ci_paths.py --job linux-web --summary "$GITHUB_STEP_SUMMARY" \
+            < "$RUNNER_TEMP/ci-paths.txt" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Read Web toolchain pins
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        id: pins
+        run: |
+          pin=tests/web/driver/ci-pins.json
+          emsdk_commit=$(node -p "require('./$pin').emsdk.commit")
+          emsdk_version=$(node -p "require('./$pin').emsdk.version")
+          chromium_sha256=$(node -p "require('./$pin').chromium.sha256")
+          echo "emsdk_commit=$emsdk_commit" >> "$GITHUB_OUTPUT"
+          echo "emsdk_version=$emsdk_version" >> "$GITHUB_OUTPUT"
+          echo "chromium_sha256=$chromium_sha256" >> "$GITHUB_OUTPUT"
+      - name: Cache emsdk
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ steps.pins.outputs.emsdk_commit }}-${{ steps.pins.outputs.emsdk_version }}-${{ runner.os }}
+      - name: Install emsdk
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        env:
+          EMSDK_COMMIT: ${{ steps.pins.outputs.emsdk_commit }}
+          EMSDK_VERSION: ${{ steps.pins.outputs.emsdk_version }}
+        run: |
+          if [[ ! -f ~/emsdk/emsdk ]]; then
+            git clone https://github.com/emscripten-core/emsdk ~/emsdk
+            git -C ~/emsdk checkout --detach "$EMSDK_COMMIT"
+          fi
+          test "$(git -C ~/emsdk rev-parse HEAD)" = "$EMSDK_COMMIT"
+          cd ~/emsdk
+          ./emsdk install "$EMSDK_VERSION"
+          ./emsdk activate "$EMSDK_VERSION"
+      - name: Cache Chromium
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        id: chromium
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/chromium
+          key: chromium-${{ steps.pins.outputs.chromium_sha256 }}
+      - name: Prepare Chromium
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        env:
+          CACHE_HIT: ${{ steps.chromium.outputs.cache-hit }}
+          CHROMIUM_SHA256: ${{ steps.pins.outputs.chromium_sha256 }}
+        run: |
+          pin=tests/web/driver/ci-pins.json
+          root="$RUNNER_TEMP/chromium"
+          if [[ "$CACHE_HIT" != true ]]; then
+            url=$(node -p "require('./$pin').chromium.url")
+            archive="$RUNNER_TEMP/chrome-linux64.zip"
+            curl -fL --retry 3 --max-time 600 "$url" -o "$archive"
+            echo "$CHROMIUM_SHA256  $archive" | sha256sum --check --strict
+            unzip -q "$archive" -d "$root"
+          fi
+          chrome="$root/chrome-linux64/chrome"
+          if ! "$chrome" --version; then
+            mapfile -t dependencies < "$root/chrome-linux64/deb.deps"
+            sudo apt-get update
+            sudo apt-get satisfy -y -- "${dependencies[@]}"
+          fi
+          version=$(node -p "require('./$pin').chromium.version")
+          actual=$("$chrome" --version)
+          [[ "${actual##*Testing }" =~ ^"${version}"[[:space:]]*$ ]]
+      - name: Build wasm fixtures and apps
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: '4'
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          emcmake cmake --preset testing-web
+          cmake --build build/wasm/testing
+          emcmake cmake --preset web
+          cmake --build build/wasm/web
+      - name: Run node fixture
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        run: ctest --preset testing-web --output-on-failure
+      - name: Run Web asset inventory test
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          LOKA_REQUIRE_EMSDK=1 bash tests/scripts/WebFileAssetsTest.sh
+      - name: Run JS adapter tests
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        run: |
+          set -e
+          for test in tests/web/js/*.test.mjs; do
+            node "$test"
+          done
+          python3 tests/web/js/schema.test.py
+      - name: Run browser driver
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        env:
+          CHROMIUM: ${{ runner.temp }}/chromium/chrome-linux64/chrome
+          LOKA_REQUIRE_CHROMIUM: '1'
+        run: node tests/web/driver/run.mjs build/wasm/testing/web

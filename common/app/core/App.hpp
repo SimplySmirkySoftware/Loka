@@ -9,6 +9,7 @@
 #include "app/MenuSources.hpp"
 #include "core/util/OwnedDef.hpp"
 #include "app/core/DialogResultDelivery.hpp"
+#include "app/core/PictureSource.hpp"
 #include <cassert>
 #include "app/url/URLOpenKind.hpp"
 #include "app/url/ReceiveResult.hpp"
@@ -55,8 +56,6 @@ public:
       Flow execution, so no active clock is required. Once per native URL event:
       O(input) conversion and bounded parsing, at most one inbox slot written. */
   loka::app::ReceiveResult receiveURL(const loka::core::String &text);
-  /** Rail completion entry; enumerates current live windows after App work. */
-  void reconcileAtCompletion();
   /** Commit each live window's text input and refresh facts inside a joined turn.
       Takes no requests and performs no admission or completion reconcile. */
   loka::app::TextInputCommit commitTextInput();
@@ -65,6 +64,10 @@ public:
     COMPLETION_OUTERMOST,
     COMPLETION_INHERITED_CLOCK
   };
+  /** Capture before opening a rail turn, or on entry for a standalone completion. O(1). */
+  static CompletionEntry completionEntry();
+  /** Walk live Windows once. Only outer entries publish their text environments. */
+  void reconcileAtCompletion(CompletionEntry entry = completionEntry());
   /** Caller captures inherited clock status before constructing its turn.
       Refuses inherited clocks and busy Scenes. Receives at most one queued
       URL from a registered seat when no quit attempt is active, then opens
@@ -189,6 +192,7 @@ private:
   /** One live App-owned window walk; callbacks may add or close windows. */
   bool visitWindows(bool (App::*visit)(Window &));
   bool reconcileWindow(Window &window);
+  bool reconcileOuterWindow(Window &window);
   bool commitWindowText(Window &window);
   enum AdoptionPhase { ADOPT_AT_LAUNCH, ADOPT_RUNNING };
   /** Returns how many window creates this walk attempted; 0 when it did not
@@ -199,6 +203,8 @@ private:
   loka::app::URLReceiveSeatBase *urlReceiveSeat_;
   /** Config-owned borrow; remains valid through App retirement and destruction. */
   loka::app::URLOpenerBase *urlOpener_;
+  // App::run keeps the config borrow after build for roster windows.
+  loka::app::doc::PictureSource pictureSource_;
   /** One shared walk over this App's rows per completion with work due. */
   bool anySceneBusy() const;
   /** One receive from completion, or each entry in the launch batch. */

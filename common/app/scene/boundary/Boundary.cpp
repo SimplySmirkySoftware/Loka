@@ -16,12 +16,247 @@ namespace loka
         const loka::core::LokaAllocationSite StagedDeclarationSite("BoundaryBranchSeat", "StagedDeclaration");
       }
 
+      void BoundaryObservedState::lowerUnion(ObservedUseChain *chain)
+      {
+        if (!chain || chain == &this->ownInputRoute)
+          return;
+        for (size_t i = 0; i < this->entries.size(); ++i)
+        {
+          BoundaryObservedStateEntry &entry = this->entries[i];
+          if (!entry.binding || &entry.binding->chain != chain)
+            continue;
+          if (!chain->uses)
+          {
+            releaseEntry(entry, entry.binding->changedThunk);
+            this->entries.erase(this->entries.begin() + i);
+          }
+          else
+            rebuildUnion(entry, chain->boundary->isComposingPhase() ? this->pass.generation : 0, entry.flags);
+          return;
+        }
+      }
+
+      void BoundaryObservedState::withdraw(ObservedUse &use)
+      {
+        ObservedUseChain *chain = use.subscription;
+        if (chain)
+        {
+          chain->unlink(use);
+          this->lowerUnion(chain);
+        }
+      }
+
+      namespace
+      {
+        class DirtySourceInstaller : public DirtySourceRegistrar
+        {
+        public:
+          DirtySourceInstaller(BoundaryNode &owner, Node &node, BoundaryObservedState &ledger)
+              : owner_(owner),
+                node_(node),
+                ledger_(ledger),
+                existing_(0),
+                complete_(true)
+          {
+          }
+
+          bool complete() const
+          {
+            return this->complete_;
+          }
+
+          virtual void markDirtyOnChange(core::StateBase *state, NodeDirtyFlags flags)
+          {
+            if (state && flags && this->needsRegistration(DirtySourceKey::ofState(state), flags)
+                && !this->ledger_.registerState(
+                    &this->owner_, state, flags, &BoundaryNode::ObservedStateChangedThunk, &this->node_))
+              this->complete_ = false;
+          }
+
+          virtual void markDirtyOnOwnInput(NodeDirtyFlags flags)
+          {
+            if (flags && acceptsOwnInput(flags) && this->needsRegistration(DirtySourceKey::ownInput(), flags)
+                && !this->ledger_.registerOwnInput(&this->owner_, &this->node_, flags))
+              this->complete_ = false;
+          }
+
+          void declareWithSeats()
+          {
+            this->node_.declareDirtySources(*this);
+            BoundaryNode *boundary = this->node_.asBoundary();
+            if (boundary)
+              boundary->registerBranchSeatDirtySources(*this);
+          }
+
+          /** Keep one stack frame per distinct old mask, independent of the
+              number of consumers or selectors. Each frame remembers its span
+              of node-owned rows while the declaration fills their new masks. */
+          void renew(ObservedUses &uses, ObservedUse *pending)
+          {
+            if (!pending)
+            {
+              this->existing_ = &uses;
+              this->declareWithSeats();
+              this->existing_ = 0;
+              return;
+            }
+            const NodeDirtyFlags oldFlags = pending->flags;
+            ObservedUse *end = uses.head;
+            ObservedUse *otherMasks = 0;
+            while (pending)
+            {
+              ObservedUse *row = pending;
+              pending = row->next;
+              ObservedUse *&group = row->flags == oldFlags ? uses.head : otherMasks;
+              row->next = group;
+              group = row;
+              if (row->flags == oldFlags)
+                row->flags = NODE_DIRTY_NONE;
+            }
+            ObservedUse *first = uses.head;
+            this->renew(uses, otherMasks);
+            for (ObservedUse *row = first; row != end; row = row->next)
+            {
+              if (row->flags == NODE_DIRTY_NONE)
+              {
+                this->ledger_.withdraw(*row);
+                row->source = DirtySourceKey::none();
+              }
+              else
+              {
+                // A current row already contributed its old mask to the union.
+                if (!this->ledger_.alreadyContributed(*row, oldFlags))
+                {
+                  if (row->source.isOwnInput())
+                    this->markDirtyOnOwnInput(row->flags);
+                  else
+                    this->markDirtyOnChange(row->source.stateOrNull(), row->flags);
+                }
+                else if (!row->source.isOwnInput())
+                  this->ledger_.addDirtyFlags(row->flags);
+                if (oldFlags & ~row->flags)
+                  this->ledger_.lowerUnion(row->subscription);
+              }
+            }
+          }
+
+        private:
+          bool needsRegistration(DirtySourceKey key, NodeDirtyFlags flags)
+          {
+            if (!this->existing_)
+              return true;
+            for (ObservedUse *row = this->existing_->head; row; row = row->next)
+              if (row->subscription && row->source == key)
+              {
+                row->flags = static_cast<NodeDirtyFlags>(row->flags | flags);
+                return false;
+              }
+            // Release omitted sources first so a swap reuses its old row.
+            this->complete_ = false;
+            return false;
+          }
+          BoundaryNode &owner_;
+          Node &node_;
+          BoundaryObservedState &ledger_;
+          ObservedUses *existing_;
+          bool complete_;
+        };
+      } // namespace
+
+      void BoundaryNode::registerBranchSeatDirtySources(BoundaryBranchSeatState &scope)
+      {
+        DirtySourceInstaller registrar(*this, *this, this->observedState_);
+        this->registerBranchSeatDirtySources(scope, registrar);
+        if (!registrar.complete())
+          this->noteComposeAllocationFailure();
+      }
+
+      void BoundaryNode::registerBranchSeatDirtySources(BoundaryBranchSeatState &scope, DirtySourceRegistrar &registrar)
+      {
+        const std::vector<BoundaryBranchSeatPlanEntry> &plans = scope.plans();
+        for (size_t i = 0; i < plans.size(); ++i)
+        {
+          if (!plans[i].dirtySource)
+            continue;
+          const detail::SeatReservation *reservation = plans[i].seat()->seatReservation();
+          if (reservation)
+            reservation->request().observe(plans[i].dirtySource);
+          registrar.markDirtyOnChange(plans[i].dirtySource,
+                                      static_cast<NodeDirtyFlags>(NODE_DIRTY_CHILD | NODE_DIRTY_LAYOUT));
+          BoundaryBranchSeatState *nested = plans[i].seat()->declaredBranchSeats();
+          if (nested)
+            this->registerBranchSeatDirtySources(*nested, registrar);
+        }
+      }
+
+      void BoundaryNode::declareBoundaryDirtySources(Node *node, BoundaryNode *owner)
+      {
+        if (!node || !owner)
+          return;
+        node->uses_.owner_ = owner;
+        if (!node->prepareObservedUses())
+        {
+          owner->noteComposeAllocationFailure();
+          return;
+        }
+        DirtySourceInstaller registrar(*owner, *node, owner->observedState_);
+#ifdef TEST_BUILD
+        ++testing::paintBaselineStats().dirtySourceDeclarations;
+#endif
+        node->declareDirtySources(registrar);
+        if (!registrar.complete())
+          owner->noteComposeAllocationFailure();
+      }
+
+      void BoundaryNode::refreshDirtySources(Node &node)
+      {
+        ObservedUses &uses = node.uses_;
+        BoundaryNode *owner = uses.owner_;
+        if (!owner)
+          return;
+#ifdef TEST_BUILD
+        ++testing::paintBaselineStats().registeredRefreshCalls;
+#endif
+        if (node.lifecycleFact() != NODE_FACT_ATTACHED)
+        {
+          uses.withdraw();
+          return;
+        }
+        DirtySourceInstaller renewing(*owner, node, owner->observedState_);
+        ObservedUse *pending = uses.head;
+        uses.head = 0;
+        renewing.renew(uses, pending);
+        if (renewing.complete())
+          return;
+
+        DirtySourceInstaller installing(*owner, node, owner->observedState_);
+        installing.declareWithSeats();
+        if (!installing.complete())
+        {
+          uses.withdraw();
+          if (owner->isComposingPhase())
+            owner->noteComposeAllocationFailure();
+          else
+            owner->requestOwnInputUpdate(NODE_DIRTY_PROPS);
+        }
+      }
+
+      void BoundaryBranchSeatState::cancelReservationRequests() const
+      {
+        for (size_t i = 0; i < this->plans_.size(); ++i)
+        {
+          const detail::SeatReservation *reservation = this->plans_[i].seat()->seatReservation();
+          if (reservation)
+            reservation->request().cancel();
+        }
+      }
+
       struct BoundaryBranchSeatRuntimeRegistrationPlan::StagedDeclarationChain::Entry
       {
         explicit Entry(IBranchSeatDefinition *seatValue)
             : seat(seatValue), declaration(), next(0) {}
         IBranchSeatDefinition *seat;
-        loka::core::OwnedDef<BranchSeatDeclaration> declaration;
+        PendingBranchDeclaration declaration;
         Entry *next;
       };
 
@@ -650,6 +885,9 @@ namespace loka
         }
         for (ObservedUse *use = binding->chain.uses; use; use = use->nextSubscription)
         {
+#ifdef TEST_BUILD
+          ++testing::paintBaselineStats().notificationRowsVisited;
+#endif
 #ifdef LOKA_LIFECYCLE_AUDIT
           assert(use->node->lifecycleFact() != NODE_FACT_RETIRED);
 #endif

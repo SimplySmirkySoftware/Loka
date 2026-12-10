@@ -92,7 +92,8 @@ namespace loka
         for (loka::app::scene::Node *child = it.next(); child; child = it.next())
         {
           LayoutStateT childState = state;
-          const RowChildWidth allocation = widths.next(child);
+          SeatLeaves alignedLeaves;
+          const RowChildWidth allocation = widths.next(child, row->props.hasVerticalAlignment_ ? &alignedLeaves : 0);
           if (allocation.hasGapBefore())
           {
             currentX += gap;
@@ -105,7 +106,7 @@ namespace loka
           childState.width = layoutCoordinate<LayoutStateT>(allocation.width());
           if (row->props.hasVerticalAlignment_)
           {
-            const int childHeight = loka::app::layout::preferredChildHeightForRow(child,
+            const int childHeight = loka::app::layout::preferredChildHeightForRow(alignedLeaves,
                                                                                   rowHeight,
                                                                                   metrics.buttonHeight,
                                                                                   metrics.editTextHeight,

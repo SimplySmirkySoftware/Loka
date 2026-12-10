@@ -56,12 +56,59 @@ addToLibrary({
       return handle;
     }
   },
+  // Module-local picture ids never alias a previously published URL.
+  $WebPictures: { urls: new Map(), next: 1 },
+  web_image_create__deps: ['$WebPictures'],
+  web_image_create(ptr,length,mime) {
+    if (WebPictures.next > 0xffffffff) return 0;
+    let url;
+    try {
+      const bytes=HEAPU8.subarray(ptr>>>0,(ptr>>>0)+(length>>>0));
+      url=URL.createObjectURL(new Blob([bytes],{type:['','image/png','image/gif','image/jpeg'][mime]}));
+      const id=WebPictures.next++;
+      WebPictures.urls.set(id,url);
+      return id;
+    } catch (_) {
+      if(url) URL.revokeObjectURL(url);
+      return 0;
+    }
+  },
+  web_image_dispose__deps: ['$WebPictures'],
+  web_image_dispose(id) {
+    URL.revokeObjectURL(WebPictures.urls.get(id>>>0));
+    WebPictures.urls.delete(id>>>0);
+  },
+  web_set_image__deps: ['$WebDOM','$WebPictures'],
+  web_set_image(token,id,fit) {
+    const row=WebDOM.row(token), element=row.element;
+    element.style.objectFit=['none','contain','cover','fill'][fit];
+    element.style.objectPosition=fit===0 ? '0 0' : 'center';
+    const url=WebPictures.urls.get(id>>>0);
+    if ((element.getAttribute('src') || undefined)===url) return;
+    if (row.imageListener) {
+      element.removeEventListener('load',row.imageListener);
+      element.removeEventListener('error',row.imageListener);
+      row.imageListener=null;
+    }
+    element.style.opacity='0';
+    if (!url) { element.removeAttribute('src'); return; }
+    // Events report only on the current assignment. Opacity is independent of
+    // geometry visibility and lifecycle display, including while parked.
+    const settled=()=>{
+      if (row.imageListener===settled && element.currentSrc===url)
+        element.style.opacity=element.complete && element.naturalWidth>0 ? '1' : '0';
+    };
+    row.imageListener=settled;
+    element.addEventListener('load',settled);
+    element.addEventListener('error',settled);
+    element.src=url;
+  },
   web_create__deps: ['$WebDOM'],
   web_create(kind, token, parent, width, height) {
     token >>>= 0; parent >>>= 0;
     let element, row;
     try {
-      element = document.createElement((kind === 2 || kind === 4) ? 'button' : kind === 1 ? 'span' : kind === 5 ? 'select' : 'div');
+      element = document.createElement((kind === 2 || kind === 4) ? 'button' : kind === 1 ? 'span' : kind === 5 ? 'select' : kind === 9 ? 'img' : 'div');
       row = {element, kind, listener:null, event:null, observer:null};
       element.dataset.lokaToken = String(token);
       element.style.cssText = 'box-sizing:border-box;position:absolute;white-space:pre;visibility:hidden;';
@@ -111,6 +158,11 @@ addToLibrary({
           Object.assign(body.style,{position:'absolute',boxSizing:'border-box',background:'transparent',
             border:'1px solid '+LokaWebStyle.skinLook[WebDOM.skin].button['border-color'],borderRadius:'6px'});
           element.appendChild(body);
+        }
+        if (kind === 9) {
+          element.alt='';
+          element.draggable=false;
+          Object.assign(element.style,{imageOrientation:'none',opacity:'0',pointerEvents:'none',margin:'0',padding:'0',border:'0'});
         }
         if (kind === 7) Object.assign(element.style,{margin:"0",border:"0",padding:"0",overflow:"hidden"});
         if (kind === 5) {

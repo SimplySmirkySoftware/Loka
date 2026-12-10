@@ -4,7 +4,23 @@ struct Reader : BlockReader
 {
   using BlockReader::enter;
   using BlockReader::leave;
+  bool enter(const TableProps &)
+  {
+    return true;
+  }
+  bool read(const RowProps &)
+  {
+    return true;
+  }
+  bool leave(const TableProps &)
+  {
+    return true;
+  }
   bool read(const ImageProps &)
+  {
+    return true;
+  }
+  bool read(const RuleProps &)
   {
     return true;
   }

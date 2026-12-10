@@ -1,3 +1,20 @@
+#ifdef LOKA_FILE_IMAGE_TESTS
+void testDocumentImagePackSelection();
+void testDocumentImagePackRefusals();
+void testDocumentImagePackLifecycle();
+void testDocumentImageFileProjection();
+void testDocumentImageMissingFile();
+void testDocumentImageHeadless();
+void testFileImageViewDetachAndRetire();
+void testFileImageViewAllocationRefusals();
+void testFileImageViewLayout();
+void testImageViewDefinitionChains();
+void testImageViewFileAfterImage();
+void testFileImageViewHeadless();
+void testFileImageViewPark();
+void testFileImageViewRefusals();
+void testFileImageViewLocatorAndPaths();
+#endif
 #include "support/RefusedScrollViewSeat.hpp"
 #include "TextDocumentViewTests.hpp"
 #include "LinkActivationTests.hpp"
@@ -40,6 +57,7 @@
 #include "FocusPublisherTests.hpp"
 #include "TextDocumentKernelTests.hpp"
 #include "support/TextStoreConformance.hpp"
+#include "ToolboxTextStoreTests.hpp"
 #include "TextReaderTests.hpp"
 #include "FocusPostTests.hpp"
 #ifdef __APPLE__
@@ -73,7 +91,10 @@
 #include "CanvasLayoutTests.hpp"
 #include "LazyScopeTests.hpp"
 #include "LazyViewTests.hpp"
+#include "LazyVariableListTests.hpp"
+#include "LazyMatchTests.hpp"
 #include "LazyLayoutTests.hpp"
+#include "LazySpansTests.hpp"
 #include "PropsReconciliationTests.hpp"
 #include "PaintContractTests.hpp"
 #include "PaintBaselineTests.hpp"
@@ -147,6 +168,7 @@
 #include "ScenarioProfileTests.hpp"
 #include "LrpkFormatTests.hpp"
 #include "LrpkStagerTests.hpp"
+#include "PicturePackTests.hpp"
 #include "PackManifestTests.hpp"
 #include "LrpcPathTests.hpp"
 #include "LrpkGoldenBytesTests.hpp"
@@ -168,6 +190,7 @@
 #include "LifecycleDetachTests.hpp"
 #include "NativeLifetimeTests.hpp"
 #include "NullLayoutTests.hpp"
+#include "PropsDirtySourceRefreshTests.hpp"
 #include "RowWidthConsultationTests.hpp"
 #include "HelloWorldResponsiveTests.hpp"
 #include "SimpleViewerResponsiveTests.hpp"
@@ -201,6 +224,7 @@
 #include "DocumentHeadlessTests.hpp"
 #include "DocumentMarkdownTests.hpp"
 #include "DocumentContainerTests.hpp"
+#include "DocumentTableTests.hpp"
 #include "DocumentHtmlTests.hpp"
 #include "TextSpanWin32Tests.hpp"
 #include "RectSurfaceSeatExtentTests.hpp"

@@ -75,23 +75,19 @@ namespace
 
 void testDocumentImageScreen()
 {
-  Fixture<doc::ImageDefinition> f(doc::Image("map", "Route"));
-  doc::ImageNode *node = static_cast<doc::ImageNode *>(f.node());
-  AttributedTextNode *text = leaf(node);
+  const doc::ImageSize size(37, 19);
+  Fixture<doc::ImageDefinition> f(doc::Image("map", "Route", size));
+  Node *node = f.node();
   const char *labels[] = {"Route", "Detour", ""};
   for (size_t i = 0; i < 3; ++i)
   {
     if (i)
-      LOKA_VERIFY(doc::Image("map", labels[i]).applyPropsToNode(node));
-    LOKA_VERIFY(node->childrenHead() == text && !text->nextInComposition);
-    LOKA_VERIFY(text->props.blockStyle_.wrap_ == TEXT_WRAP_WORD);
-    const AttributedString content = value(text);
-    LOKA_VERIFY(content.segmentCount() == 1);
-    bool italic = false;
-    LOKA_VERIFY(content.segment(0).style.queryItalic(italic) && italic);
-    LOKA_VERIFY(content.segment(0).text.equals(String(labels[i])));
-    LOKA_VERIFY(node->props.alt.equals(String(labels[i])));
+      LOKA_VERIFY(doc::Image("map", labels[i], size).applyPropsToNode(node));
+    LOKA_VERIFY(layout::declaredChildWidthForColumn(node) == 37);
+    LOKA_VERIFY(static_cast<doc::ImageNode *>(node)->props.alt.equals(String(labels[i])));
   }
+  LOKA_VERIFY(doc::Image("map", "").applyPropsToNode(node));
+  LOKA_VERIFY(layout::declaredChildWidthForColumn(node) < 0);
 
   const doc::ImageProps a = doc::Image("a", "z").props;
   const doc::ImageProps b = doc::Image("b", "a").props;

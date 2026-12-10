@@ -3,6 +3,14 @@
 #include "WebTestHooks.hpp"
 #include "WebWindow.hpp"
 #include <new>
+#ifdef __EMSCRIPTEN__
+#include "platform/file/AppLocation.hpp"
+
+bool WebPlatformContext::openFile(const loka::file::File &item, loka::platform::file::FileHandle &out) const
+{
+  return loka::platform::file::ResolveApplicationItem(item, out);
+}
+#endif
 App *WebPlatformContext::createApp(AppConfigurable *config, NativeModuleHandle, int) const
 {
   return new (std::nothrow) WebApp(config, this->session_);
@@ -31,12 +39,12 @@ void WebApp::tail(loka::core::Operation &turn, CompletionEntry entry)
   // AppTestAccess::completeTurn. The second admission is unconditional (Win32).
   turn.settle();
   this->admitAndApplyWindows();
-  this->reconcileAtCompletion();
+  this->reconcileAtCompletion(entry);
   (void)this->serveURLsAtCompletion(entry);
   this->admitAndApplyWindows();
   turn.close();
   this->reclaimWindows();
 #ifdef TEST_BUILD
-  loka::web::testing::tailCompleted();
+  loka::web::testing::tailCompleted(entry == COMPLETION_INHERITED_CLOCK);
 #endif
 }

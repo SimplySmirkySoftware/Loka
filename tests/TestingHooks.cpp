@@ -36,6 +36,15 @@ namespace loka
       } textInputCommitObservation;
       unsigned receivePendingTolerances = 0;
       unsigned buttonDrawConversionRefusals = 0;
+    } // namespace
+    static int lazyItemCloneCountdown;
+    void failLazyItemValueClone(int ordinal)
+    {
+      lazyItemCloneCountdown = ordinal;
+    }
+    bool refuseLazyItemValueClone()
+    {
+      return lazyItemCloneCountdown > 0 && --lazyItemCloneCountdown == 0;
     }
     void observeTextInputCommits(void (*probe)(void *), void *data)
     {
@@ -385,14 +394,18 @@ namespace loka
         int g_allocationsUntilFailure = 0;
         int g_allocationLive = 0;
         int g_allocationAttempts = 0;
+        int g_matchingAttempts = 0;
+        std::size_t g_matchingBytes = 0;
 
         void *allocateWithFailures(std::size_t size, const LokaAllocationSite &site)
         {
           ++g_allocationAttempts;
-          if (g_allocationsUntilFailure > 0 && site.ownerTag && site.typeTag
-              && std::strcmp(site.ownerTag, g_failureOwner) == 0 && std::strcmp(site.typeTag, g_failureType) == 0)
+          if (site.ownerTag && site.typeTag && std::strcmp(site.ownerTag, g_failureOwner) == 0
+              && std::strcmp(site.typeTag, g_failureType) == 0)
           {
-            if (--g_allocationsUntilFailure == 0)
+            ++g_matchingAttempts;
+            g_matchingBytes = size;
+            if (g_allocationsUntilFailure > 0 && --g_allocationsUntilFailure == 0)
               return 0;
           }
           void *memory = new (std::nothrow) char[size];
@@ -421,6 +434,8 @@ namespace loka
         g_failureType = type;
         g_allocationsUntilFailure = count;
         g_allocationAttempts = 0;
+        g_matchingAttempts = 0;
+        g_matchingBytes = 0;
         LokaAllocSetBackend(&allocateWithFailures, &freeWithFailures);
       }
 
@@ -431,6 +446,14 @@ namespace loka
         g_allocationsUntilFailure = 0;
       }
 
+      std::size_t lastMatchingAllocationBytes()
+      {
+        return g_matchingBytes;
+      }
+      int lokaAllocMatchingAttempts()
+      {
+        return g_matchingAttempts;
+      }
       int lokaAllocRawLive()
       {
         return g_allocationLive;
@@ -1276,6 +1299,7 @@ namespace loka
 
 #if defined(TEST_BUILD) && defined(__APPLE__)
 #include "../apple/macos/src/text/MacTextStore.hpp"
+#include "support/MacCompositionProbe.hpp"
 namespace loka
 {
   namespace macos
@@ -1312,6 +1336,20 @@ namespace loka
         --viewPreparationFailures;
         return true;
       }
+      namespace
+      {
+        struct CharacterObserver
+        {
+          const MacTextStore *row;
+          void (*callback)(void *);
+          void *context;
+        } nextEdit = {};
+      } // namespace
+      void onNextCharacterEdit(const MacTextStore *row, void (*callback)(void *), void *context)
+      {
+        CharacterObserver observer = {row, callback, context};
+        nextEdit = observer;
+      }
       void observeStoreCalls(const MacTextStore *row, StoreCallObserver observer)
       {
         storeCallObserver = observer;
@@ -1324,6 +1362,12 @@ namespace loka
       }
       void recordStoreCall(const MacTextStore *row, StoreCall call)
       {
+        if (call == NOTE_EDIT && row == nextEdit.row && nextEdit.callback)
+        {
+          CharacterObserver observer = nextEdit;
+          nextEdit = CharacterObserver();
+          observer.callback(observer.context);
+        }
         if (storeCallObserver)
           storeCallObserver(row, call);
         if (row == observedRow)
@@ -1378,5 +1422,59 @@ namespace loka
       return true;
     }
   } // namespace testing
+} // namespace loka
+#endif
+
+#ifdef TEST_BUILD
+namespace loka
+{
+  namespace app
+  {
+    namespace doc
+    {
+      namespace table_detail
+      {
+        namespace testing
+        {
+          namespace
+          {
+            unsigned rows, stores, refuseAt;
+            bool refuseAllocation;
+          } // namespace
+          void observeClones(unsigned refuseRow)
+          {
+            rows = stores = 0;
+            refuseAt = refuseRow;
+          }
+          unsigned rowClones()
+          {
+            return rows;
+          }
+          unsigned storeClones()
+          {
+            return stores;
+          }
+          bool refuseRowClone()
+          {
+            return ++rows == refuseAt;
+          }
+          void noteStoreClone()
+          {
+            ++stores;
+          }
+          void failDraftAllocation()
+          {
+            refuseAllocation = true;
+          }
+          bool refuseDraftAllocation()
+          {
+            bool refused = refuseAllocation;
+            refuseAllocation = false;
+            return refused;
+          }
+        } // namespace testing
+      } // namespace table_detail
+    } // namespace doc
+  } // namespace app
 } // namespace loka
 #endif
