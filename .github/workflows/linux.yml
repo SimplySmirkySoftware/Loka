@@ -255,6 +255,11 @@ jobs:
         run: |
           source ~/emsdk/emsdk_env.sh
           LOKA_REQUIRE_EMSDK=1 bash tests/scripts/WebFileAssetsTest.sh
+      - name: Run outside Web app test
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          LOKA_REQUIRE_EMSDK=1 bash tests/scripts/WebOutsideAppTest.sh
       - name: Run JS adapter tests
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: |
