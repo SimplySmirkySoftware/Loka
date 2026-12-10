@@ -6,6 +6,8 @@ import type {App} from '../src/catalog.ts';
 const app: App = {id: 'Target', target: 'Target', name: 'Display 名; label', exportName: 'Factory',
   sourceDir: 'example/Display 名; label', js: 'nested/Payload.js'};
 const decode = (apps: unknown = [app], version: unknown = 1) => decodeCatalog(JSON.stringify({version, apps}));
+const v2 = <T extends {target: string; exportName: string}>(row: T) =>
+  ({...row, js: 'loka-web/' + row.target + '/' + row.exportName + '.js'});
 test('current example table preserves producer order and explicit identity', () => {
   const other = {...app, id: 'Second', target: 'Second'};
   const c = decode([app, other]); assert.equal(c.kind, 'catalog'); if (c.kind !== 'catalog') return;
@@ -120,20 +122,24 @@ test('an unregistrable stem has a distinct lookup outcome', () => {
 test('v2 source directories and preview paths have one spelling', () => {
   for (const sourceDir of ['', './', './demo', 'demo/.', 'demo//sub', 'demo/', '..', 'a/../b',
     '~app', '/demo', 'C:/demo', 'a\\b', '$<CONFIG>']) {
-    assert.equal(decode([{...app, sourceDir}], 2).kind, 'malformed', sourceDir);
+    assert.equal(decode([v2({...app, sourceDir})], 2).kind, 'malformed', sourceDir);
   }
   for (const [sourceDir, source] of [['.', './previews/X.cpp'], ['.', 'previews/sub/X.cpp'],
     ['components/ui', 'previews/X.cpp'], ['components/ui', 'components/ui/previews/Bad-Name.cpp']]) {
-    assert.equal(decode([{...app, sourceDir, source}], 2).kind, 'malformed', source);
+    assert.equal(decode([v2({...app, sourceDir, source})], 2).kind, 'malformed', source);
   }
+  assert.equal(decode([v2({...app, sourceDir: '.'})], 2).kind, 'catalog');
+  for (const js of ['Factory.js', 'loka-web/Factory.js', 'loka-web/Other/Factory.js', 'loka-web/Target/Other.js',
+    'loka-web/Target/sub/Factory.js', 'nested/Payload.js'])
+    assert.equal(decode([{...app, sourceDir: '.', js}], 2).kind, 'malformed', js);
   assert.equal(decode([{...app, sourceDir: '.'}]).kind, 'malformed');
   assert.equal(decode([{...app, sourceDir: 'example/./nested//'}]).kind, 'catalog');
   assert.equal(decode([], 2).kind, 'empty');
 });
 
 test('v2 resolves the immediate src or previews owner, including an unregistered sibling', () => {
-  const root = {...app, sourceDir: '.', source: 'previews/Card.cpp'};
-  const nested = {...root, target: 'Nested', id: 'Nested', sourceDir: 'ui/名', source: 'ui/名/previews/Card.cpp'};
+  const root = v2({...app, sourceDir: '.', source: 'previews/Card.cpp'});
+  const nested = v2({...root, target: 'Nested', id: 'Nested', sourceDir: 'ui/名', source: 'ui/名/previews/Card.cpp'});
   const catalog = decode([root, nested], 2);
   assert.equal(catalog.kind, 'catalog');
   if (catalog.kind !== 'catalog') return;

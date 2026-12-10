@@ -42,6 +42,8 @@ export function decodeCatalog(text: string): Catalog | Diagnostic {
       return invalid('malformed');
     }
     if (!relativePath(app.js) || !app.js.endsWith('.js')) return invalid('malformed');
+    // The v2 producer gives each target its own directory; the webview is granted that directory.
+    if (doc.version === 2 && app.js !== 'loka-web/' + app.target + '/' + app.exportName + '.js') return invalid('malformed');
     const source = row.source;
     if (source !== undefined) {
       const prefix = previewPrefix(app.sourceDir);

@@ -709,7 +709,8 @@ test('file command refuses before catalog access', t => {
 for (const [version, owner] of [[1, 'example/Tutorial'], [2, '.']] as const) {
   test('v' + version + ' distinguishes missing file, missing row and unrelated editor', t => {
     const f = fixture(t), directory = join(f.root, owner);
-    f.catalog([{...f.apps[0], sourceDir: owner}], f.root, version);
+    const row = f.apps[0], js = version === 1 ? row.js : 'loka-web/' + row.target + '/' + row.exportName + '.js';
+    f.catalog([{...row, sourceDir: owner, js}], f.root, version);
     const expected = owner === '.' ? 'previews/Card.cpp' : owner + '/previews/Card.cpp';
     f.edit(join(directory, 'src/Card.h')); f.command('thisFile');
     assert.equal(f.statuses.at(-1), 'Loka: No registered preview; add ' + expected

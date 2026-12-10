@@ -31,7 +31,9 @@ for (const app of catalog.apps) {
   const observe = app.source
     ? `const img = document.querySelector('img');
        await img.decode();
-       document.body.dataset.observed = img.naturalWidth + 'x' + img.naturalHeight;`
+       const box = img.getBoundingClientRect();
+       if (img.checkVisibility({visibilityProperty: true}) && box.width > 0 && box.height > 0)
+         document.body.dataset.observed = img.naturalWidth + 'x' + img.naturalHeight;`
     : `const pane = document.querySelector('body > div[data-loka-token]');
        if (pane.checkVisibility({visibilityProperty: true})) document.body.dataset.observed = pane.textContent.trim();`;
   const host = `<script nonce="outside">
