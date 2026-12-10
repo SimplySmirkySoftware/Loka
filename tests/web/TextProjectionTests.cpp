@@ -369,23 +369,31 @@ namespace
     webtest::measureStatus = WEB_MEASURE_REFUSED;
   }
   int failAllocation = 0;
+  // Live WebTextSnapshot-tagged blocks taken from this backend; a balanced scope returns to its entry count.
+  int outstandingSnapshotBlocks = 0;
   void *Allocate(std::size_t size, const loka::core::LokaAllocationSite &site)
   {
-    if (std::strcmp(site.ownerTag, "WebTextSnapshot") == 0 && failAllocation > 0 && --failAllocation == 0)
+    const bool snapshot = std::strcmp(site.ownerTag, "WebTextSnapshot") == 0;
+    if (snapshot && failAllocation > 0 && --failAllocation == 0)
       return 0;
-    return ::operator new(size, std::nothrow);
+    void *p = ::operator new(size, std::nothrow);
+    if (p && snapshot)
+      ++outstandingSnapshotBlocks;
+    return p;
   }
-  void Free(void *p, const loka::core::LokaAllocationSite &)
+  void Free(void *p, const loka::core::LokaAllocationSite &site)
   {
+    if (p && std::strcmp(site.ownerTag, "WebTextSnapshot") == 0)
+      --outstandingSnapshotBlocks;
     ::operator delete(p);
   }
   void TextHeightAgreement()
   {
     Rig rig;
     const TextStyle styles[] = {TextStyle(), Monospace, FontSize<24>() + Bold};
-    const short widths[] = {SHRT_MAX, 20, 21, 0, 50, 50, 1};
-    const char *labels[] = {"x", "abc", "abc", "a\nb", "a\n", "", "abcd"};
-    const int lines[] = {1, 2, 1, 2, 2, 1, 1};
+    const short widths[] = {SHRT_MAX, 20, 21, 0, 50, 50, 1, 50};
+    const char *labels[] = {"x", "abc", "abc", "a\nb", "a\n", "", "abcd", "a\nb"};
+    const int lines[] = {1, 2, 1, 2, 2, 1, 1, 1};
     for (unsigned key = 0; key < sizeof(styles) / sizeof(styles[0]); ++key)
     {
       const WebTextDescriptor descriptor = WebMetricDescriptor(WebFontKey(styles[key]));
@@ -394,7 +402,9 @@ namespace
           std::make_pair(ascent, 3);
       for (unsigned i = 0; i < sizeof(widths) / sizeof(widths[0]); ++i)
       {
-        const BlockStyle block = BlockStyle().wrap(i == 6 ? TEXT_WRAP_NONE : TEXT_WRAP_CHAR);
+        // Case 7: an ellipsis keeps one line, so a query that dropped truncation would answer two.
+        const BlockStyle block = i == 7 ? BlockStyle().wrap(TEXT_WRAP_CHAR).truncation(TEXT_TRUNCATION_ELLIPSIS)
+                                        : BlockStyle().wrap(i == 6 ? TEXT_WRAP_NONE : TEXT_WRAP_CHAR);
         rig.apply(labels[i], styles[key], block);
         rig.state.width = widths[i];
         rig.visit();
@@ -442,8 +452,11 @@ namespace
       failAllocation = stage;
       LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out == -77);
     }
-    loka::core::LokaAllocSetBackend(0, 0);
+    // A successful query releases every snapshot block it took before returning.
+    const int entryBlocks = outstandingSnapshotBlocks;
     LOKA_VERIFY(rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out > 0);
+    LOKA_VERIFY(outstandingSnapshotBlocks == entryBlocks);
+    loka::core::LokaAllocSetBackend(0, 0);
     LOKA_VERIFY(webtest::calls.empty() && webtest::routeProbes == probes && !webtest::task(loka::web::RETRY));
     const unsigned afterQueries = webtest::textBuilds;
     rig.visit();

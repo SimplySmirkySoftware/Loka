@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and test six Web text-height mutations, then restore and verify the candidate."""
+"""Build and test eight Web text-height mutations, then restore and verify the candidate."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -19,6 +19,9 @@ mutations = [
     ("default-font", "const WebTextConstraint constraint(WebFontKey(style)",
      "(void)style;\n  const WebTextConstraint constraint(WebFontKey(TextStyle())"),
     ("button-inset", "out = TextAdvance(*built);", "out = TextAdvance(*built) + 2 * (kWebButtonInsetY + kWebButtonBorder);"),
+    ("leak-success", "  temporary.replace(built);\n", "  (void)temporary;\n"),
+    ("drop-truncation", "const WebTextConstraint constraint(WebFontKey(style), block,",
+     "BlockStyle plain = block;\n  plain.hasTruncation_ = false;\n  const WebTextConstraint constraint(WebFontKey(style), plain,"),
 ]
 
 
