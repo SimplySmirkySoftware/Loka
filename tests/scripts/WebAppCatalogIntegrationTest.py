@@ -50,12 +50,12 @@ def main():
                     stale.unlink()
         subprocess.run(['cmake', '--build', '--preset', preset, '-j8', '--target',
                         *[row['target'] for row in wanted['apps']]], cwd=ROOT, check=True)
-        text = (binary / 'loka-web-apps.json').read_text()
+        raw = (binary / 'loka-web-apps.json').read_bytes()
+        text = raw.decode('utf-8')
         print(f'{preset}: {text}', end='', flush=True)
-        catalog = json.loads(text)
-        if catalog != wanted:
-            raise AssertionError(f'{preset}: unexpected catalog: {catalog!r}')
-        for row in catalog['apps']:
+        if raw != (json.dumps(wanted, separators=(',', ':')) + '\n').encode('utf-8'):
+            raise AssertionError(f'{preset}: unexpected catalog: {raw!r}')
+        for row in wanted['apps']:
             js = binary / row['js']
             wasm = js.with_suffix('.wasm')
             if not js.is_file() or not wasm.is_file():

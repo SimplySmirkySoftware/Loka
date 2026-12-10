@@ -93,10 +93,10 @@ add_library(LokaWebCore INTERFACE)
         self.assertTrue(artifact.exists())
 
     def test_semicolon_registration(self):
-        extra = '''set(CMAKE_CURRENT_SOURCE_DIR "${LOKA_WEB_REPOSITORY_ROOT}/example/Semi;colon 日本")
+        extra = '''set(CMAKE_CURRENT_SOURCE_DIR "${CMAKE_SOURCE_DIR}/example/Semi;colon 日本")
 _loka_web_register(Second SecondFactory "${CMAKE_CURRENT_BINARY_DIR}")
 '''
-        body = self.app(extra='add_executable(Second "${LOKA_WEB_RAIL_DIR}/entry/WebEntry.cpp")\n'
+        body = self.app(extra='add_executable(Second "${CMAKE_SOURCE_DIR}/web/entry/WebEntry.cpp")\n'
                         'set_target_properties(Second PROPERTIES OUTPUT_NAME SecondFactory '
                         'RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" PREFIX "" SUFFIX ".js")\n' + extra)
         data = self.configure(body)
@@ -134,11 +134,25 @@ _loka_web_register(Second SecondFactory "${CMAKE_CURRENT_BINARY_DIR}")
                        'Web catalog: invalid relative path')
 
     def test_path_forms(self):
-        for value in ('', '/absolute', 'C:/drive', 'example/../escape',
+        for value in ('', '~user', '/absolute', 'C:/drive', 'example/../escape',
                       'example/back\\slash', 'example/$<CONFIG>'):
             with self.subTest(value=value):
                 self.configure(f'_loka_web_relative_path({bracket(value)})',
                                'Web catalog: invalid relative path')
+
+    def test_subproject_source_directories(self):
+        # Include the module from a child directory, as in the real Web build.
+        (self.root / 'cmake/CMakeLists.txt').write_text('include(LokaWebApp.cmake)\n_loka_web_project_mode(mode)\n')
+        self.header = self.header.replace('include(cmake/LokaWebApp.cmake)', 'add_subdirectory(cmake)')
+        body = self.app('tools/Inner')
+        row, = self.configure(body)['apps']
+        self.assertEqual((row['sourceDir'], row['name']), ('tools/Inner', 'Inner'))
+        for value in ('', './tools', 'tools/.', 'tools/./Inner', 'tools//Inner', 'tools/', '~user'):
+            with self.subTest(value=value):
+                # A successful previous configure wrote a catalog.
+                (self.binary / 'loka-web-apps.json').unlink(missing_ok=True)
+                self.configure(body + f'set_property(GLOBAL PROPERTY LOKA_WEB_APP_1_sourceDir {bracket(value)})\n',
+                               'Web catalog:')
 
     def test_binary_base(self):
         self.configure(self.app() + '''set_property(GLOBAL PROPERTY LOKA_WEB_APP_1_outputDir "${CMAKE_BINARY_DIR}/../outside")

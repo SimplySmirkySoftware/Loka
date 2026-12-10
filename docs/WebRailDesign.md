@@ -893,6 +893,13 @@ even when the symlink points outside that directory. Browser fixtures such
 as `LokaWebCounter` are excluded. The VS Code preview extension reads this catalog at Select, Build and document
 replacement preparation; it does not maintain a second example list.
 
+An Emscripten project can add a Loka checkout with `add_subdirectory("${LOKA_DIR}" loka)`,
+declare its own apps and previews, then call `loka_finalize_web_apps()`. Loka supplies
+`LokaWebCore` and `LokaWebCommon`. This build writes catalog version 2. The source directory and preview source paths are
+relative to the top-level source tree, whose own rows use `.` and the project name.
+Finalization refuses targets declared outside that tree. Each target writes its JS
+and Wasm under `<build>/loka-web/<target>/`. The repository build keeps version 1.
+
 The preview examples are HelloWorld, MineSweeper, and
 [Tutorial](../example/Tutorial/README.md#web-preview), in that order.
 The Emscripten branch in [`CMakeLists.txt`](../CMakeLists.txt) visits those
