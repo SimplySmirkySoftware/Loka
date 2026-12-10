@@ -2206,6 +2206,68 @@ must still belong to the current logical lifetime. Keep ownership decisions in
 the State and Boundary model rather than asking a native context to decide
 which application facts are current.
 
+### Previewing your own app in VS Code
+
+Open your app's folder as the first folder in the VS Code workspace. This workflow
+supports the Web target only. Write the app and preview sources in C++98 with
+exceptions and RTTI disabled.
+
+```text
+MyApp/
+  CMakeLists.txt
+  CMakePresets.json
+  src/WebMain.cpp
+  src/Counter.hpp
+  previews/Counter.cpp
+  assets/                 shared files (optional)
+  previews/assets/        preview-only files (optional)
+```
+
+In `CMakeLists.txt`, add the Loka checkout and declare the app and its previews.
+
+```cmake
+cmake_minimum_required(VERSION 3.15)
+project(MyApp LANGUAGES CXX)
+add_subdirectory("${LOKA_DIR}" loka)
+loka_add_web_app(MyAppWeb MyAppWeb src/WebMain.cpp)
+loka_add_web_previews(MyAppPreview)
+loka_finalize_web_apps()
+```
+
+For working app and preview entry points, see the [standalone example](../tests/web/OutsideApp).
+Save this `CMakePresets.json`, replacing `/absolute/Loka` with your checkout.
+
+```json
+{
+  "version": 3,
+  "configurePresets": [{
+    "name": "web",
+    "generator": "Ninja",
+    "binaryDir": "${sourceDir}/build/wasm/web",
+    "cacheVariables": { "LOKA_DIR": "/absolute/Loka", "CMAKE_BUILD_TYPE": "Release" }
+  }]
+}
+```
+
+With Node and npm on your path, run these commands from the Loka checkout's
+`tools/vscode-loka` directory, substituting your app's absolute path.
+
+```sh
+npm ci
+node scripts/place.cjs /absolute/MyApp
+```
+
+Open the trusted app folder with the Emscripten environment available to VS Code
+tasks. Under **Extensions → Workspace Recommendations → Loka Preview**, choose
+**Install Workspace Extension**. Run **Loka: Configure**, **Loka: Build**, then
+**Loka: Open Preview** to see the app. With `src/Counter.hpp` open, run
+**Loka: Preview This File** to build and show `previews/Counter.cpp`.
+
+If an older extension reports an unsupported catalog, place it again from the
+checkout used to build the app and reopen the window. To clean up older copies,
+close all VS Code windows for the app and run
+`node scripts/place.cjs --clean /absolute/MyApp` from the same extension directory.
+
 ## 17. Dialogs, Windows, And App Scope
 
 Dialogs and windows are not just controls. They interact with application-level

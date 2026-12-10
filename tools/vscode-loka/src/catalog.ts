@@ -1,7 +1,7 @@
 /** Completed catalog facts; array order is the producer's default preference. */
 export type App = Readonly<{id: string; name: string; target: string; exportName: string; sourceDir: string; js: string; source?: string}>;
 export type Diagnostic = Readonly<{kind: 'missing' | 'malformed' | 'unsupported' | 'empty' | 'unreadable' | 'selection'; message: string}>;
-export type Catalog = Readonly<{kind: 'catalog'; apps: readonly App[]}>;
+export type Catalog = Readonly<{kind: 'catalog'; version: 1 | 2; apps: readonly App[]}>;
 
 const previewFilename = /^[A-Za-z0-9_]+[.]cpp$/;
 
@@ -23,7 +23,7 @@ export function decodeCatalog(text: string): Catalog | Diagnostic {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid('malformed');
   const doc = value as Record<string, unknown>;
   if (typeof doc.version !== 'number') return invalid('malformed');
-  if (doc.version !== 1) return invalid('unsupported');
+  if (doc.version !== 1 && doc.version !== 2) return invalid('unsupported');
   if (!Array.isArray(doc.apps)) return invalid('malformed');
   const apps: App[] = [], seen = new Set<string>(), sources = new Set<string>();
   for (const raw of doc.apps) {
@@ -35,11 +35,16 @@ export function decodeCatalog(text: string): Catalog | Diagnostic {
     if (!/^[A-Za-z_]/.test(app.exportName) || /[^A-Za-z0-9_]/.test(app.exportName)) return invalid('malformed');
     if (app.id !== app.target) return invalid('malformed');
     if (seen.has(app.id)) return invalid('malformed');
-    if (!relativePath(app.sourceDir) || !app.sourceDir.startsWith('example/') || app.sourceDir.length <= 8) return invalid('malformed');
+    if (!relativePath(app.sourceDir)) return invalid('malformed');
+    if (doc.version === 1) {
+      if (!app.sourceDir.startsWith('example/') || app.sourceDir.length <= 8) return invalid('malformed');
+    } else if (app.sourceDir !== '.' && app.sourceDir.split('/').some(part => part === '' || part === '.')) {
+      return invalid('malformed');
+    }
     if (!relativePath(app.js) || !app.js.endsWith('.js')) return invalid('malformed');
     const source = row.source;
     if (source !== undefined) {
-      const prefix = app.sourceDir + '/previews/';
+      const prefix = previewPrefix(app.sourceDir);
       if (typeof source !== 'string' || !relativePath(source) || !source.startsWith(prefix)
           || !previewFilename.test(source.slice(prefix.length)) || sources.has(source)) return invalid('malformed');
       sources.add(source);
@@ -48,7 +53,7 @@ export function decodeCatalog(text: string): Catalog | Diagnostic {
     apps.push(Object.freeze({id: app.id, name: app.name, target: app.target,
       exportName: app.exportName, sourceDir: app.sourceDir, js: app.js, ...(source === undefined ? {} : {source})}));
   }
-  return apps.length ? {kind: 'catalog', apps: Object.freeze(apps)} : invalid('empty');
+  return apps.length ? {kind: 'catalog', version: doc.version, apps: Object.freeze(apps)} : invalid('empty');
 }
 /** Expected filesystem failures never enter an owner's mailbox. Caller admits trust first.
  * Cost: preparation once; one synchronous read then one decode, no cache. */
@@ -66,16 +71,23 @@ export function currentExample(catalog: Catalog, identity: string | undefined): 
   return catalog.apps.find(app => app.id === identity) ?? invalid('selection');
 }
 
-/** Cost: one admitted editor command; match the normalized repo-relative path
+function previewPrefix(owner: string): string {
+  return owner === '.' ? 'previews/' : owner + '/previews/';
+}
+
+const repositoryFile = /^(example(?:\/[^/]+)+)\/(src|previews)\/([^/]*)\.(h|hpp|cpp)$/;
+const outsideFile = /^(?:(.+)\/)?(src|previews)\/([^/]*)\.(h|hpp|cpp)$/s;
+
+/** Cost: one admitted editor command; match the normalized workspace-relative path
  * and scan this catalog's rows once. Disk existence belongs to the caller. */
 export function previewForFile(catalog: Catalog, file: string) {
-  const match = /^(example(?:\/[^/]+)+)\/(src|previews)\/([^/]*)\.(h|hpp|cpp)$/.exec(file);
+  const match = (catalog.version === 1 ? repositoryFile : outsideFile).exec(file);
   if (!match) return {kind: 'unrelated'} as const;
-  const [, sourceDir, directory, stem, extension] = match;
+  const [, sourceDir = '.', directory, stem, extension] = match;
   if (directory === 'previews' && extension !== 'cpp') return {kind: 'unrelated'} as const;
   const filename = stem + '.cpp';
   if (!previewFilename.test(filename)) return {kind: 'invalidName'} as const;
-  const expected = sourceDir + '/previews/' + filename;
+  const expected = previewPrefix(sourceDir) + filename;
   const app = catalog.apps.find(row => row.sourceDir === sourceDir && row.source === expected);
   return app ? {kind: 'found', app} as const : {kind: 'unregistered', expected} as const;
 }
