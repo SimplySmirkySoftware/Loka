@@ -68,11 +68,13 @@ JS
 check_flags OFF
 cmake --build "$build" --target OutsideWeb OutsidePreview_Picture
 
-node - "$build" <<'JS'
+node - "$build" "$src" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const build = process.argv[2];
+const message = fs.readFileSync(path.join(process.argv[3], 'assets/message.txt'));
+const picture = fs.readFileSync(path.join(process.argv[3], 'previews/assets/picture.png'));
 async function run() {
   const apps = [
     {id: 'OutsideWeb', name: 'OutsideApp', target: 'OutsideWeb', exportName: 'OutsideFactory',
@@ -85,8 +87,15 @@ async function run() {
   for (const row of apps) {
     const js = path.join(build, row.js);
     const wasm = fs.readFileSync(js.replace(/\.js$/, '.wasm'));
-    const module = await require(js)({locateFile: () => 'data:application/wasm;base64,' + wasm.toString('base64')});
+    // A page finds the factory by the catalog's name, not through CommonJS.
+    const factory = new Function(fs.readFileSync(js, 'utf8') + '\nreturn typeof ' + row.exportName
+      + ' === "function" ? ' + row.exportName + ' : undefined;')();
+    assert.equal(typeof factory, 'function', row.exportName);
+    const module = await factory({locateFile: () => 'data:application/wasm;base64,' + wasm.toString('base64')});
     assert.equal(typeof module._web_start, 'function', row.target);
+    // Packaged bytes: both carry assets/, only the preview carries previews/assets/.
+    assert.ok(wasm.includes(message), row.target + ' lacks assets/message.txt');
+    assert.equal(wasm.includes(picture), row.source !== undefined, row.target + ' previews/assets membership');
   }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
