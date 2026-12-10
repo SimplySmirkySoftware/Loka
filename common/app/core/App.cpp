@@ -728,11 +728,16 @@ void App::projectMenuSources()
   }
 }
 
-void App::reconcileAtCompletion()
+App::CompletionEntry App::completionEntry()
+{
+  return loka::core::Operation::hasActive() ? COMPLETION_INHERITED_CLOCK : COMPLETION_OUTERMOST;
+}
+
+void App::reconcileAtCompletion(CompletionEntry entry)
 {
   if (this->flushingWindowWork_)
     return;
-  this->visitWindows(&App::reconcileWindow);
+  this->visitWindows(entry == COMPLETION_OUTERMOST ? &App::reconcileOuterWindow : &App::reconcileWindow);
 }
 
 bool App::reconcileWindow(Window &window)
@@ -740,6 +745,14 @@ bool App::reconcileWindow(Window &window)
   window.reconcileFocus();
   if (!this->isWindowClosePending(&window))
     window.reconcileTextDocuments();
+  return true;
+}
+
+bool App::reconcileOuterWindow(Window &window)
+{
+  this->reconcileWindow(window);
+  if (!this->isWindowClosePending(&window))
+    window.reconcileTextEnvironment();
   return true;
 }
 

@@ -199,13 +199,12 @@ namespace
     short fork_;
   };
 
-  OSStatus openObject(const BirthBuffer &buffer, TXNObject &object)
+  OSStatus openObject(const BirthBuffer &buffer, TXNObject &object, TXNFrameID &frame)
   {
     BirthFile file;
     OSStatus status = buffer.size() ? file.stage(buffer) : static_cast<OSStatus>(noErr);
     if (status == noErr)
     {
-      TXNFrameID frame;
       // A narrow parked frame makes MLTE 1.3 line layout quadratic in the body: on Mac OS 9.2.2,
       // 8,192 units took 566 ticks at 32 px and 32,769 CJK units never returned. A 4,000 px frame
       // laid out 32,769 units in 42 ticks (probe P43L).
@@ -295,7 +294,8 @@ TextStoreBirth ToolboxTextStore::create(ToolboxTextParking &parking,
   }
   TXNObject object = 0;
   ToolboxTextParking::PortScope birthPort(parking);
-  OSStatus status = openObject(buffer, object);
+  TXNFrameID frame = 0;
+  OSStatus status = openObject(buffer, object, frame);
   TXNControlTag tag = kTXNInlineStateTag;
   TXNControlData data;
   data.uValue = kTXNUseBottomline;
@@ -306,7 +306,7 @@ TextStoreBirth ToolboxTextStore::create(ToolboxTextParking &parking,
   if (status == noErr)
     status = TXNSetSelection(object, caret, caret);
   if (status == noErr)
-    fresh = new (std::nothrow) ToolboxTextStore(parking.ledger(), controller, object);
+    fresh = new (std::nothrow) ToolboxTextStore(parking.ledger(), controller, object, frame);
   if (!fresh)
   {
     if (object)

@@ -26,6 +26,28 @@ public:
                                                  loka::app::scene::TextStoreRow *&,
                                                  loka::app::scene::TextStoreReading &);
   virtual ~ToolboxTextStore();
+
+private:
+  friend class ToolboxScenePlatformController;
+  friend class ToolboxDocumentViewContext;
+  /** Attach or inherit once per view. The native engine lays out this row's body. */
+  bool prepare(WindowPtr, ToolboxTextParking &, const Rect &, const loka::app::TextViewPresentation &);
+  void focus(bool focused);
+  void draw();
+  bool place(const Rect &);
+  bool privileges(bool readOnly);
+  void park(WindowPtr, GWorldPtr);
+  void transferFrom(ToolboxTextStore &old)
+  {
+    transferView(old, *this);
+  }
+  /** One borrowed native target for the current input operation. */
+  TXNObject object() const
+  {
+    return this->object_;
+  }
+
+public:
   bool read(loka::app::scene::TextStoreReading &);
   bool pending();
   bool apply(unsigned long);
@@ -34,9 +56,11 @@ public:
 private:
   ToolboxTextStore(loka::app::scene::TextStoreLedger &ledger,
                    loka::app::scene::IPlatformController &controller,
-                   TXNObject object)
+                   TXNObject object,
+                   TXNFrameID frame)
       : TextStoreRow(ledger, controller),
         object_(object),
+        frame_(frame),
         mark_(TXNGetChangeCount(object))
   {
   }
@@ -45,6 +69,7 @@ private:
     this->mark_.observe(TXNGetChangeCount(this->object_));
   }
   TXNObject object_;
+  const TXNFrameID frame_;
   ToolboxChangeMark mark_;
   friend struct loka::toolbox::testing::TextStoreAccess;
 };

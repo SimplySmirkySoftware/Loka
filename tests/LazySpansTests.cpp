@@ -15,7 +15,7 @@ namespace
 
   Stamp stamp(unsigned n)
   {
-    Stamp s = {&source, 0, 0, 10, n};
+    Stamp s = {&source, 0, 0, 10, n, 0};
     return s;
   }
   void build(LazySpans &table, const Stamp &s, const int *rows, unsigned capacity)
@@ -231,6 +231,14 @@ void testLazySpansRefusals()
   wrong = b;
   wrong.list = &otherSource;
   LOKA_VERIFY(t.update(a, wrong, 0, 2).action == LazySpans::REBUILD);
+  wrong = b;
+  ++wrong.environment;
+  LOKA_VERIFY(t.update(a, wrong, 0, 2).action == LazySpans::REBUILD);
+  wrong = a;
+  ++wrong.environment;
+  ++wrong.structure;
+  --wrong.length;
+  LOKA_VERIFY(t.remove(a, wrong, 0).action == LazySpans::REBUILD);
   wrong = b;
   ++wrong.width;
   LOKA_VERIFY(t.update(a, wrong, 0, 2).action == LazySpans::REBUILD);
@@ -450,4 +458,22 @@ void testLazySliceFrames()
     LOKA_VERIFY(tall.append(SHRT_MAX));
   LOKA_VERIFY(tall.append(INT_MAX % SHRT_MAX));
   LOKA_VERIFY(!tall.append(1) && tall.finish() == LazySlice::REFUSED && !tall.offset(0, out));
+}
+
+void testLazyTextDamagedBaseline()
+{
+  LazySpans table;
+  Stamp before = stamp(3), next = before;
+  ++next.width;
+  build(table, before, threes, 3);
+  LOKA_VERIFY(table.begin(next, 3, 8).action == LazySpans::BUILDING);
+  LOKA_VERIFY(table.append(9) && table.append(7));
+  const LazySpans::Result failed = table.measurementRefused(next, 8);
+  LOKA_VERIFY(failed.extentChanged && failed.prefixChanged && table.status() == LazySpans::INVALID);
+  LOKA_VERIFY(table.begin(next, 3, 8).action == LazySpans::REFUSED);
+  LOKA_VERIFY(table.begin(before, 3, 9).action == LazySpans::BUILDING);
+  for (unsigned i = 0; i < before.length; ++i)
+    LOKA_VERIFY(table.append(threes[i]));
+  LOKA_VERIFY(table.finish().action == LazySpans::APPLIED);
+  check(table, before, threes);
 }

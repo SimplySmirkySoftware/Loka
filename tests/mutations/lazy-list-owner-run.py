@@ -15,9 +15,9 @@ MUTATIONS = [
      COST, "calls == 0"),
     ("rebuild-on-query", LIST, "return this->spans_.extent();",
      "ListGeometry copy(this->props_); EntryChanges changes;\n"
-     "          copy.select(this->last_.viewport, changes); return copy.spans_.extent();",
+     "          core::MutableState<typename Rows::Key> prior; copy.select(this->last_.viewport, changes, prior); return copy.spans_.extent();",
      "testLazyListExtentPreflightCostsZeroRows", "calls == 0"),
-    ("insert-full-build", LIST, "this->spans_.insert(previous, next, sampled, height)",
+    ("insert-full-build", LIST, "this->spans_.insert(previous, next, sampled, sampledHeight, this->serial_)",
      "Spans::REBUILD", COST, "calls == 1"),
     ("replay-on-rebuild", LIST, "result = this->spans_.begin(next, input.capacity, this->serial_);",
      "changes.setDelivery(DELIVER_WINDOW); result = this->spans_.begin(next, input.capacity, this->serial_);",

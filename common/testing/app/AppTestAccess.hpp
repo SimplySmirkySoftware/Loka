@@ -22,7 +22,7 @@ namespace loka
           core::Operation turn;
           turn.settle();
           app.admitAndApplyWindows();
-          app.reconcileAtCompletion();
+          app.reconcileAtCompletion(entry);
           const bool served = app.serveURLsAtCompletion(entry);
           if (served)
             app.admitAndApplyWindows();

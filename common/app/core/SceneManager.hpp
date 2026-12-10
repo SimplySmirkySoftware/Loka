@@ -153,10 +153,6 @@ public:
     return !this->retiredScenes_.empty();
   }
 
-  void setWindow(Window *window)
-  {
-    window_ = window;
-  }
   Window *window() const
   {
     return window_;
@@ -166,6 +162,10 @@ private:
   friend class loka::app::testing::SceneManagerTestAccess;
   friend class Window;
 
+  void setWindow(Window *window)
+  {
+    window_ = window;
+  }
   void seedScene(loka::app::scene::Scene *scene);
   /** One admission snapshot. Replacement runs first; its installed result
       receives the captured request. Observer requests wait for next admission. */

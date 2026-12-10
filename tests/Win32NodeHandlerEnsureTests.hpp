@@ -20,6 +20,8 @@ void testWin32AttributedTextLiveDpiChange();
 
 void testWin32AttributedTextPaintRouting();
 
+void testWin32NaturalWidthRetry();
+void testWin32NaturalQueryTimerOutcomes();
 void testWin32ButtonNaturalWidthAnswer();
 void testWin32IntrinsicImageNaturalWidthAnswer();
 void testWin32RibbonNaturalWidthTraversal();
@@ -73,6 +75,7 @@ void testWin32CardBandCreationRefusalAndRetry();
 void testWin32CardBandsLifecycleAndRepaint();
 void testWin32CardBandPaintOnlyClassification();
 
+void testWin32TextEnvironmentCompletion();
 void testWin32TextFamilyDpiReplacement();
 void testWin32TextFamilyGeometry();
 

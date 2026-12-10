@@ -43,6 +43,7 @@ namespace loka
 
   namespace app
   {
+    class LazyItemOffer;
     namespace detail
     {
       class SceneRetirePool;
@@ -327,7 +328,7 @@ namespace loka
               platformController_(0),
               window_(0),
               retiredNextScene_(0),
-              mounted_(false),
+              mountPhase_(UNMOUNTED),
               composed_(false),
               director_(),
               updateCycleState_(),
@@ -346,7 +347,7 @@ namespace loka
               platformController_(0),
               window_(0),
               retiredNextScene_(0),
-              mounted_(false),
+              mountPhase_(UNMOUNTED),
               composed_(false),
               director_(),
               updateCycleState_(),
@@ -366,7 +367,7 @@ namespace loka
               platformController_(0),
               window_(0),
               retiredNextScene_(0),
-              mounted_(false),
+              mountPhase_(UNMOUNTED),
               composed_(false),
               director_(),
               updateCycleState_(),
@@ -389,13 +390,11 @@ namespace loka
         {
           return rootDefinition_.get();
         }
+        /** Borrow the physical Window's revision for one binding or measurement admission. O(1). */
+        core::State<unsigned long> *textEnvironmentRevision() const;
         Window *getWindow() const
         {
           return window_;
-        }
-        void setWindow(Window *window)
-        {
-          window_ = window;
         }
         const SceneCompositionDiff &compositionDiff() const
         {
@@ -437,10 +436,11 @@ namespace loka
         void updateAttached(bool v)
         {
           setAttached(v);
-          if (mounted_)
+          if (this->isMounted())
           {
             if (v)
             {
+              this->mountPhase_ = PROJECTION_AVAILABLE;
               composeIfNeeded(COMPOSE_EVENT_ATTACH);
               if (composed_ && director_.firstPendingBoundary())
                 queueInvalidate();
@@ -464,13 +464,13 @@ namespace loka
             an external refresh retries (#132 ruling 3). */
         bool composeRefusedForMemory() const
         {
-          return this->mounted_ && !this->composed_ && this->whiteFlagFullRebuildPending_;
+          return this->isMounted() && !this->composed_ && this->whiteFlagFullRebuildPending_;
         }
 
         bool mount(IPlatformController *platformController)
         {
           assert(platformController && "Scene::mount requires a platform controller");
-          if (this->mounted_ || platformController->borrowPhase().open())
+          if (this->isMounted() || platformController->borrowPhase().open())
           {
 #ifdef LOKA_LIFECYCLE_AUDIT
             assert(false && "Scene mount during a borrow or remount");
@@ -478,7 +478,7 @@ namespace loka
             return false;
           }
           platformController_ = platformController;
-          mounted_ = true;
+          this->mountPhase_ = PROJECTION_AVAILABLE;
           ensureRootNode();
           if (attached_.get())
           {
@@ -488,13 +488,22 @@ namespace loka
         }
 
       private:
+        friend class ::loka::app::LazyItemOffer;
+        void setWindow(Window *window)
+        {
+          window_ = window;
+        }
+        /** Forward one leaf measurement and compare its live inputs with the Window publication. O(1). */
+        bool queryTextHeight(
+            const core::String &text, const TextStyle &style, const BlockStyle &block, int width, int &out) const;
+
         void unmount()
         {
 #ifdef LOKA_LIFECYCLE_AUDIT
           assert(!this->isBorrowOpen());
 #endif
           this->detachComposition();
-          mounted_ = false;
+          this->mountPhase_ = UNMOUNTED;
           platformController_ = 0;
         }
 
@@ -617,7 +626,17 @@ namespace loka
         IPlatformController *platformController_;
         Window *window_;
         Scene *retiredNextScene_;
-        bool mounted_;
+        enum MountPhase
+        {
+          UNMOUNTED,
+          PROJECTION_AVAILABLE,
+          PROJECTION_DETACHED
+        };
+        MountPhase mountPhase_;
+        bool isMounted() const
+        {
+          return this->mountPhase_ != UNMOUNTED;
+        }
         bool composed_;
         loka::core::NextTickTracker nextTickTracker_;
         SceneDirector director_;
@@ -1006,7 +1025,7 @@ namespace loka
           // must not start another materialization and retirement cycle.
           // With no root there can be no candidate retirement; retain the
           // root-factory retry. The plain-root wrapper is itself a Boundary.
-          if (!composed_ && mounted_ && platformController_ && whiteFlagFullRebuildPending_
+          if (!composed_ && this->isMounted() && platformController_ && whiteFlagFullRebuildPending_
               && (!rootNode_ || director_.firstPendingBoundary()))
           {
             composeIfNeeded(COMPOSE_EVENT_ATTACH);
@@ -1015,7 +1034,7 @@ namespace loka
               whiteFlagFullRebuildPending_ = false;
             }
           }
-          if (!mounted_ || !platformController_ || !composed_)
+          if (!this->isMounted() || !platformController_ || !composed_)
           {
             clearPendingRefreshCycle();
             return false;
@@ -1075,6 +1094,8 @@ namespace loka
         void detachComposition()
         {
           loka::core::NextTickTracker::RunScope run(this->nextTickTracker_);
+          if (this->isMounted())
+            this->mountPhase_ = PROJECTION_DETACHED;
           this->teardownComposition();
           this->clearMountedUpdateState();
           // A request made during the walk can survive the window. Its next

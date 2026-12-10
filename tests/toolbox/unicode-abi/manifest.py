@@ -136,6 +136,7 @@ FUNCTIONS = (
     ("TXNCopy", "OSStatus", ("TXNObject",)),
     ("TXNPaste", "OSStatus", ("TXNObject",)),
     ("TXNClear", "OSStatus", ("TXNObject",)),
+    ("TXNRedo", "void", ("TXNObject",)),
     ("TXNUndo", "void", ("TXNObject",)),
     ("TXNCanUndo", "Boolean", ("TXNObject", "TXNActionKey *")),
     ("TXNCanRedo", "Boolean", ("TXNObject", "TXNActionKey *")),

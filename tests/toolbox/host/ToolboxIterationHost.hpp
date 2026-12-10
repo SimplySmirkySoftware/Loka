@@ -348,6 +348,10 @@ namespace iteration_fixture
           menuBarDrawDeferred_(false)
     {
     }
+    ToolboxWindow *nativeFrontWindow() const
+    {
+      return FindToolboxWindow(this->group_, FrontWindow());
+    }
     Window *activeWindow()
     {
       return this->active_;

@@ -271,7 +271,7 @@ extern "C"
 #include "WebTestAccess.hpp"
 namespace webtest
 {
-  unsigned routeProbes = 0, commitsRefused = 0, installationsRefused = 0, tails = 0;
+  unsigned routeProbes = 0, commitsRefused = 0, installationsRefused = 0, tails = 0, inheritedTails = 0;
   void (*clickProbe)(WebElementContext &) = 0;
   void (*tailProbe)() = 0;
 } // namespace webtest
@@ -304,8 +304,10 @@ namespace loka
         if (webtest::clickProbe)
           webtest::clickProbe(ctx);
       }
-      void tailCompleted()
+      void tailCompleted(bool inherited)
       {
+        if (inherited)
+          ++webtest::inheritedTails;
         ++webtest::tails;
         if (webtest::tailProbe)
           webtest::tailProbe();

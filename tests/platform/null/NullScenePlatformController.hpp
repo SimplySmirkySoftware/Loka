@@ -55,6 +55,12 @@ public:
   {
     this->rectSurfaceExtentLedger_.cancel(surface);
   }
+  /** The offer asks for one layout advance per queried string. No row walk. */
+  virtual bool queryTextHeight(const loka::core::String &text,
+                               const loka::app::TextStyle &style,
+                               const loka::app::BlockStyle &block,
+                               int width,
+                               int &out) const;
   enum ControlRecipe
   {
     CONTROL_RECIPE_BUTTON,

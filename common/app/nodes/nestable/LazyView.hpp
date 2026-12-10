@@ -146,16 +146,26 @@ namespace loka
               reservation::Nodes<FragmentNode, 1, reservation::Nodes<WindowCanvasNode<T, Family>, 1, List> > >
               Full;
           reservation::detail::validate<Full>();
-          assert(maximum && "LazyView needs a positive maximum window");
+          assert(this->admitted() && "LazyView needs a positive maximum window within its family limit");
+        }
+        unsigned maximum() const
+        {
+          return this->maximum_;
+        }
+        bool admitted() const
+        {
+          return Family::validMaximum(this->maximum_);
         }
         bool accepts(unsigned count) const
         {
-          const bool accepted = this->maximum_ && count <= this->maximum_;
+          const bool accepted = this->admitted() && count <= this->maximum_;
           assert(accepted && "LazyView window exceeds its declared maximum");
           return accepted;
         }
         bool emit(scene::detail::SeatLayoutTable &table) const
-        { return this->maximum_ && this->emit_(table, this->maximum_); }
+        {
+          return this->admitted() && this->emit_(table, this->maximum_);
+        }
         bool operator==(const WindowRecipe &other) const
         { return this->emit_ == other.emit_ && this->maximum_ == other.maximum_; }
         bool operator<(const WindowRecipe &other) const
@@ -373,8 +383,28 @@ namespace loka
         DELIVER_WINDOW
       };
 
+      template <class T> struct ItemValue;
+      template <class T> struct HomogeneousRows
+      {
+        typedef LazyViewKey Key;
+        static bool validMaximum(unsigned maximum)
+        {
+          return maximum > 0;
+        }
+        template <class Canvas, class Props>
+        static void append(Canvas &canvas, const Props &, const Key &, unsigned, const T &value)
+        {
+          canvas << ItemValue<T>(value);
+        }
+        template <class Props>
+        static bool apply(scene::Node *node, const Props &, const Key &, unsigned, const T &value)
+        {
+          return ItemValue<T>(value).applyPropsToNode(node);
+        }
+      };
+
       /** Fixed windows borrow Props directly and carry no measurement or wake ledger. */
-      template <class T> struct FixedFamily
+      template <class T> struct FixedFamily : HomogeneousRows<T>
       {
         typedef LazyViewProps<T> Props;
         typedef Props Inputs;
@@ -401,7 +431,7 @@ namespace loka
           {
             return false;
           }
-          bool seed(const Inputs &, const LazyViewKey &, unsigned long)
+          bool seed(const Inputs &, const LazyViewKey &, unsigned long, const scene::Scene *)
           {
             return true;
           }
@@ -414,6 +444,10 @@ namespace loka
             return pass;
           }
         };
+        static core::State<unsigned long> *measurementRevision(const scene::Scene *)
+        {
+          return 0;
+        }
         explicit FixedFamily(const Props &) {}
         const Inputs &inputs(const Props &p) const
         {
@@ -423,12 +457,17 @@ namespace loka
         {
           return p;
         }
-        static layout::LazyWindow select(const Props &p, const core::Frame &viewport, EntryChanges &)
+        static LazyViewKey select(const Props &p,
+                                  const core::Frame &viewport,
+                                  EntryChanges &,
+                                  const core::State<LazyViewKey> &,
+                                  const scene::Scene * = 0)
         {
           layout::LazyLayout policy = p.layout;
           policy.itemCount = p.list->size();
           const layout::LazyWindow empty = {0, 0};
-          return p.list->capacity() > LOKA_LAZYFLEX_MAX_ITEMS ? empty : policy.indicesIn(viewport);
+          return LazyViewKey(p.list->capacity() > LOKA_LAZYFLEX_MAX_ITEMS ? empty : policy.indicesIn(viewport),
+                             p.list->revision().get().structure);
         }
         static CanvasPlacement placement(const Inputs &inputs, unsigned first, const core::Frame &viewport)
         {
@@ -528,7 +567,7 @@ namespace loka
       typedef LazyGenerationProps<T, Family> TypeTag;
       typedef LazyGenerationNode<T, Family> NodeType;
       LazyGenerationProps(const typename Family::Inputs *source,
-                          loka::core::State<LazyViewKey> *selection,
+                          loka::core::State<typename Family::Key> *selection,
                           loka::core::State<loka::core::Frame> *view)
           : inputs(source),
             key(selection),
@@ -540,7 +579,7 @@ namespace loka
         return false;
       }
       const typename Family::Inputs *inputs;
-      loka::core::State<LazyViewKey> *key;
+      loka::core::State<typename Family::Key> *key;
       loka::core::State<loka::core::Frame> *viewport;
     };
 
@@ -586,7 +625,8 @@ namespace loka
       {
         typedef lazy_view_detail::WindowCanvasProps<T, Family> CanvasPropsType;
         const layout::LazyWindow &window = this->key_.window;
-        if (!this->matches(*this->source_) || !this->seed(*this->props.inputs, this->key_, this->content_))
+        if (!this->matches(*this->source_)
+            || !this->seed(*this->props.inputs, this->key_, this->content_, this->componentContext()->scene()))
         {
           scene::Scene *scene = this->componentContext()->scene();
           if (scene)
@@ -601,8 +641,11 @@ namespace loka
         lazy_view_detail::WindowCanvas<T, Family> canvas(
             CanvasPropsType(this->props.inputs, window, this->props.viewport, this));
         for (unsigned i = 0; i < window.count; ++i)
-          canvas << lazy_view_detail::ItemValue<T>(
-              this->source_->at(static_cast<unsigned short>(window.first + i)).value);
+          Family::append(canvas,
+                         Family::live(*this->props.inputs),
+                         this->key_,
+                         i,
+                         this->source_->at(static_cast<unsigned short>(window.first + i)).value);
         if (canvas.childrenCount() != window.count)
           return;
         c.declare(canvas);
@@ -679,10 +722,13 @@ namespace loka
         while (this->hasDebt() && this->matches(list))
         {
           const unsigned local = this->takeOwed();
-          lazy_view_detail::ItemValue<T> value(list.at(static_cast<unsigned short>(window.first + local)).value);
           scene::Node *row = this->at(local);
           this->invalidate();
-          const bool applied = value.applyPropsToNode(row);
+          const bool applied = Family::apply(row,
+                                             Family::live(*this->props.inputs),
+                                             this->key_,
+                                             local,
+                                             list.at(static_cast<unsigned short>(window.first + local)).value);
           assert(applied && "LazyView rows must accept their declared component Props");
           changes.applied(applied);
           if (local == last)
@@ -697,7 +743,7 @@ namespace loka
           scene->requestLayoutAfterRun();
       }
 
-      const LazyViewKey key_;
+      const typename Family::Key key_;
       const List *const source_;
       const unsigned long content_;
       Delivery delivery_;
@@ -722,7 +768,7 @@ namespace loka
               viewport_(),
               selection_()
         {
-          this->declareStates(2).state(this->viewport_, loka::core::Frame()).state(this->selection_, LazyViewKey());
+          this->declareWindowStates(this->selection_);
         }
         virtual bool flushViewDirtyImmediately(scene::NodeDirtyFlags) const
         {
@@ -742,8 +788,13 @@ namespace loka
 
         virtual void declareBindings(scene::BindingToken &token)
         {
+          if (!this->hasWindowStates())
+            return;
           if (this->props.viewport)
             token.watch(*this->props.viewport, this, &WindowOwner::viewportChanged, false);
+          core::State<unsigned long> *revision = Family::measurementRevision(this->getScene());
+          if (revision)
+            token.watch(*revision, this, &WindowOwner::viewportChanged, false);
           // Observation changes registrations, never the borrowed revision fact.
           token.watch(const_cast<loka::core::State<loka::core::ListRevision> &>(this->props.list->revision()),
                       this,
@@ -759,7 +810,8 @@ namespace loka
         }
         virtual void composeNode(scene::NodeComposition &c)
         {
-          if (this->props.list->capacity() > LOKA_LAZYFLEX_MAX_ITEMS)
+          if (!this->hasWindowStates() || !this->props.recipe.admitted()
+              || this->props.list->capacity() > LOKA_LAZYFLEX_MAX_ITEMS)
             return;
           c.declare(scene::LazyScope(*this->selection_.state(),
                                      LazyGenerationProps<T, Family>(
@@ -768,6 +820,20 @@ namespace loka
         }
 
       private:
+        bool hasWindowStates() const
+        {
+          return this->viewport_.state() && this->selection_.state();
+        }
+        void declareWindowStates(scene::NodeState<LazyViewKey> &selection)
+        {
+          this->declareStates(2).state(this->viewport_, core::Frame()).state(selection, LazyViewKey());
+        }
+        template <class Key> void declareWindowStates(scene::NodeState<Key> &selection)
+        {
+          // The packed key exceeds the batch initializer's inline storage.
+          this->state(this->viewport_, core::Frame());
+          this->state(selection, Key());
+        }
         scene::IBranchSeatDefinition *generationSeat()
         {
           scene::NodeDefinitionBase *definition = this->composition().root();
@@ -788,11 +854,12 @@ namespace loka
           scene::IBranchSeatDefinition *seat = this->generationSeat();
           const bool wasPending = seat && seat->needsBranchDeclaration();
           const core::Frame viewport = this->props.viewport ? this->props.viewport->get() : core::Frame();
-          const layout::LazyWindow window = this->select(this->props, viewport, changes);
+          const typename Family::Key key =
+              this->select(this->props, viewport, changes, *this->selection_.state(), this->getScene());
           this->reconcileInstalled(changes);
           loka::core::StateTrackerGuard guard(this->asStateOwner()->tracker());
           this->viewport_.set(viewport);
-          this->selection_.set(LazyViewKey(window, this->props.list->revision().get().structure));
+          this->selection_.set(key);
           return wasPending;
         }
         void viewportChanged()
@@ -834,7 +901,7 @@ namespace loka
             generation->serviceDelivery(first, end, this->getScene(), changes);
         }
         scene::NodeState<loka::core::Frame> viewport_;
-        scene::NodeState<LazyViewKey> selection_;
+        scene::NodeState<typename Family::Key> selection_;
       };
 
     } // namespace lazy_view_detail

@@ -2,6 +2,8 @@
 #include "testing/scene/SceneTestFlow.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
 #include "ToolboxTextensionFake.hpp"
+#include "text/ToolboxDocumentEdit.hpp"
+#include "app/nodes/controls/TextDocumentEditor.hpp"
 #include "ToolboxUnicodeStartup.hpp"
 #include "ToolboxTextCapacity.hpp"
 #include "app/scene/projection/RetainedNodeHandler.hpp"
@@ -378,6 +380,12 @@ static void selected(it::WindowPtr)
 {
   toolbox_host::frontWindow = selectedNative;
 }
+static void *deliveryTarget;
+static bool recordFrontDelivery(void *data, const EventRecord &)
+{
+  deliveryTarget = data;
+  return true;
+}
 static void boundaries()
 {
   TextensionFake::reset();
@@ -393,6 +401,8 @@ static void boundaries()
   wy.scenePlatformController()->data = &y.controller;
   wy.scenePlatformController()->sync = sync;
   wy.scenePlatformController()->idle = idle;
+  wx.scenePlatformController()->offer = recordFrontDelivery;
+  wy.scenePlatformController()->offer = recordFrontDelivery;
   it::AppComponentGroup group;
   group.components.push_back(&wx);
   group.components.push_back(&wy);
@@ -405,17 +415,20 @@ static void boundaries()
   loka::app::testing::SettleTrace<LineCursor>::instance().clear();
   app.iterate(clock, true, event);
   const std::vector<TextensionFake::Call> &calls = TextensionFake::events();
-  LOKA_VERIFY(calls.size() >= 6);
+  LOKA_VERIFY(calls.size() >= 3);
   LOKA_VERIFY(calls[0].name == "focus-off" && calls[1].name == "focus-on");
-  LOKA_VERIFY(calls[2].name == "focus-off" && calls[2].object == calls[0].object);
-  LOKA_VERIFY(calls[3].name == "idle" && calls[3].object == calls[0].object);
-#if defined(LOKA_DIAG) || defined(LOKA_RETRO68_DIAGNOSTICS)
-  const unsigned sampleCalls = 1;
-#else
-  const unsigned sampleCalls = 0;
-#endif
-  LOKA_VERIFY(calls[4 + sampleCalls].name == "focus-on" && calls[4 + sampleCalls].object == calls[1].object);
-  LOKA_VERIFY(calls[5 + sampleCalls].name == "idle" && calls[5 + sampleCalls].object == calls[1].object);
+  LOKA_VERIFY(calls[2].name == "idle" && calls[2].object == calls[1].object);
+  LOKA_VERIFY(count("focus-off") == 1 && count("idle") == 1);
+  LOKA_VERIFY(deliveryTarget == &y.controller);
+  deliveryTarget = 0;
+  EventRecord committed = {it::nullEvent, 0x0002240dUL, 0, {0, 0}, 0};
+  app.iterate(clock, true, committed);
+  LOKA_VERIFY(deliveryTarget == &y.controller);
+  std::swap(group.components[0], group.components[1]);
+  TextensionFake::clearCalls();
+  app.iterate(clock, true, event);
+  LOKA_VERIFY(calls[0].name == "focus-off" && calls[1].name == "focus-on");
+  LOKA_VERIFY(count("focus-off") == 1 && count("idle") == 1);
   LOKA_VERIFY(count("tsm") == 0 && count("draw") == 0 && count("new") == 0 && count("bounds") == 0);
   LOKA_VERIFY(loka::app::testing::SettleTrace<LineCursor>::instance().size() == 0);
   event.what = it::nullEvent;
@@ -444,12 +457,12 @@ static void boundaries()
   event.modifiers = 0;
   TextensionFake::clearCalls();
   app.iterate(clock, true, event);
-  LOKA_VERIFY(calls[0].name == "focus-on" && calls[1].name == "focus-off");
+  LOKA_VERIFY(calls[0].name == "focus-off" && calls[1].name == "focus-on");
   event.message = reinterpret_cast<unsigned long>(wx.window());
   event.modifiers = 1;
   TextensionFake::clearCalls();
   app.iterate(clock, true, event);
-  LOKA_VERIFY(calls[0].name == "focus-on" && calls[1].name == "focus-off");
+  LOKA_VERIFY(calls[0].name == "focus-off" && calls[1].name == "focus-on");
 }
 struct Dialog : ToolboxDialogPresenter
 {
@@ -1540,6 +1553,53 @@ static void testUnicodeEditorServiceKeyRefusals()
     LOKA_VERIFY(count("delete") == 1);
   }
 }
+static void documentCommands()
+{
+  TextensionFake::reset();
+  Fixture f;
+  f.render();
+  f.focus();
+  TXNObject object = static_cast<TXNObject>(f.controller.unicodeEditors_.object(f.controller.editControls_[0].unicode));
+  TextensionFake::clearCalls();
+  ToolboxDocumentEdit(object, true, EDIT_UNDO);
+  ToolboxDocumentEdit(object, true, EDIT_CUT);
+  ToolboxDocumentEdit(object, true, EDIT_PASTE);
+  ToolboxDocumentEdit(object, true, TOOLBOX_DOCUMENT_CLEAR);
+  ToolboxDocumentEdit(object, true, TOOLBOX_DOCUMENT_REDO);
+  LOKA_VERIFY(TextensionFake::events().empty());
+  ToolboxDocumentEdit(object, true, EDIT_SELECT_ALL);
+  ToolboxDocumentEdit(object, true, EDIT_COPY);
+  LOKA_VERIFY(count("select-all") == 1 && count("copy") == 1 && count("changes") == 0);
+  ToolboxDocumentEdit(object, false, EDIT_UNDO);
+  ToolboxDocumentEdit(object, false, TOOLBOX_DOCUMENT_REDO);
+  LOKA_VERIFY(count("undo") == 1 && count("redo") == 1);
+
+  // Keep the fake editor as an event recorder. Only the claim-bearing
+  // document row (both legacy handle slots empty) should get the original Tab.
+  TextDocument document;
+  TextDocumentEditorNode node((TextDocumentEditorProps(document)));
+  node.setContext(new NodeContext());
+  ToolboxScenePlatformController::EditTextControlBinding row(node.getContext(), f.context, 0);
+  row.placement = f.controller.editControls_[0].placement;
+  row.usedThisFrame = true;
+  LOKA_VERIFY(f.controller.editControls_.prepareAppend());
+  f.controller.editControls_.commitAppend(row);
+  f.controller.editControls_.focus(1);
+  EventRecord tab = EventRecord();
+  tab.what = keyDown;
+  tab.message = 9;
+  TextensionFake::clearCalls();
+  ServiceKeyIteration loop(f);
+  loop.run(tab, true);
+  LOKA_VERIFY(count("key") == 1 && !traceHas("app-key"));
+  tab.modifiers = it::shiftKey;
+  loop.run(tab, true);
+  LOKA_VERIFY(count("key") == 2 && !traceHas("app-key"));
+  LOKA_VERIFY(!ToolboxInputDoor::tabKey(f.controller, TAB_BACKWARD));
+  f.controller.editControls_.clearFocus();
+  LOKA_VERIFY(!ToolboxInputDoor::tabKey(f.controller, TAB_FORWARD));
+  f.controller.editControls_.erase(1);
+}
 static void testUnicodeEditorServiceKeyRouting()
 {
   TextensionFake::reset();
@@ -1704,6 +1764,7 @@ int main(int argc, char **argv)
   RUN(testUnicodeEditorServiceKeySameSize);
   RUN(testUnicodeEditorServiceKeyRefusals);
   RUN(testUnicodeEditorServiceKeyRouting);
+  RUN(documentCommands);
   RUN(testUnicodeEditorServiceKeyPredicate);
   RUN(testUnicodeEditorServiceKeyDispatch);
   RUN(testUnicodeEditorServiceKeyCompletion);

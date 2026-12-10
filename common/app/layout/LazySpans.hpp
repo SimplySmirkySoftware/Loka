@@ -36,9 +36,14 @@ namespace loka
           unsigned long structure, content;
           int width;
           unsigned length;
+          unsigned long environment;
+          bool sameConstraints(const Stamp &s) const
+          {
+            return this->width == s.width && this->environment == s.environment;
+          }
           bool operator==(const Stamp &s) const
           {
-            return list == s.list && structure == s.structure && content == s.content && width == s.width
+            return list == s.list && structure == s.structure && content == s.content && sameConstraints(s)
                    && length == s.length;
           }
         };
@@ -138,7 +143,7 @@ namespace loka
         }
         const Stamp *failedStamp() const
         {
-          return this->phase_ == FAILED || this->phase_ == RESERVATION_FAILED ? &this->attempt_ : 0;
+          return this->phase_ == FAILED || this->phase_ == TRANSIENT_FAILURE ? &this->attempt_ : 0;
         }
 
         /** admission identifies a distinct external change, including a position-only scroll.
@@ -148,15 +153,15 @@ namespace loka
           if (building())
             return REFUSED;
           if (this->attempt_ == s
-              && (this->phase_ == FAILED || (this->phase_ == RESERVATION_FAILED && this->admission_ == admission)))
+              && (this->phase_ == FAILED || (this->phase_ == TRANSIENT_FAILURE && this->admission_ == admission)))
             return REFUSED;
           start(s, admission);
           if (!s.list || !span_detail::dimension(s.width))
             return publish(INVALID);
           if (!span_detail::fits(capacity))
-            return publish(INT_RANGE, RESERVATION_FAILED);
+            return publish(INT_RANGE, TRANSIENT_FAILURE);
           if (s.length > capacity || !reserve(capacity))
-            return publish(ALLOC, RESERVATION_FAILED);
+            return publish(ALLOC, TRANSIENT_FAILURE);
           if (this->completed_ == s)
           {
             bool recovered = this->published_ != READY;
@@ -166,6 +171,14 @@ namespace loka
           }
           this->phase_ = FILLING;
           return BUILDING;
+        }
+        /** Abort one refused source read (delta or full fill). O(1), no row walk. */
+        Result measurementRefused(const Stamp &s, unsigned long admission)
+        {
+          this->attempt_ = s;
+          this->admission_ = admission;
+          this->completed_ = Stamp();
+          return this->publishFailure(INVALID, TRANSIENT_FAILURE);
         }
         /** After BUILDING, finish once, including after an append refusal. */
         bool append(int height)
@@ -199,17 +212,17 @@ namespace loka
             return publish(INVALID);
           return publish(READY);
         }
-        Result update(const Stamp &previous, const Stamp &next, unsigned i, int height)
+        Result update(const Stamp &previous, const Stamp &next, unsigned i, int height, unsigned long admission = 0)
         {
-          return edit(UPDATE, previous, next, i, height);
+          return edit(UPDATE, previous, next, i, height, admission);
         }
-        Result insert(const Stamp &previous, const Stamp &next, unsigned i, int height)
+        Result insert(const Stamp &previous, const Stamp &next, unsigned i, int height, unsigned long admission = 0)
         {
-          return edit(INSERT, previous, next, i, height);
+          return edit(INSERT, previous, next, i, height, admission);
         }
-        Result remove(const Stamp &previous, const Stamp &next, unsigned i)
+        Result remove(const Stamp &previous, const Stamp &next, unsigned i, unsigned long admission = 0)
         {
-          return edit(REMOVE, previous, next, i, 0);
+          return edit(REMOVE, previous, next, i, 0, admission);
         }
 
         /** Includes the terminal prefix at first == length. */
@@ -244,7 +257,7 @@ namespace loka
           BAD_INPUT,
           BAD_SUM,
           FAILED,
-          RESERVATION_FAILED
+          TRANSIENT_FAILURE
         };
         enum Edit
         {
@@ -283,23 +296,33 @@ namespace loka
         }
         Result publish(Status status, Phase failure = FAILED)
         {
+          if (status != READY)
+          {
+            if (failure == FAILED || !(this->completed_ == this->attempt_))
+              this->completed_ = Stamp();
+            return this->publishFailure(status, failure);
+          }
           bool extentChanged = this->published_ != status;
-          if (status == READY && this->published_ == READY)
+          if (this->published_ == READY)
           {
             extentChanged = this->oldTotal_ != this->ends_[this->attempt_.length]
                             || (this->completed_.length ? this->completed_.width : 0)
                                    != (this->attempt_.length ? this->attempt_.width : 0);
           }
-          bool prefixChanged = status == READY ? this->changed_ : this->published_ == READY;
-          this->published_ = status;
-          this->phase_ = status == READY ? IDLE : failure;
-          if (status == READY)
-            this->completed_ = this->attempt_;
-          else if (failure == FAILED || !(this->completed_ == this->attempt_))
-            this->completed_ = Stamp();
-          return Result(status == READY ? APPLIED : REFUSED, extentChanged, prefixChanged);
+          this->published_ = READY;
+          this->phase_ = IDLE;
+          this->completed_ = this->attempt_;
+          return Result(APPLIED, extentChanged, this->changed_);
         }
-        Result edit(Edit kind, const Stamp &previous, const Stamp &next, unsigned i, int height)
+        Result publishFailure(Status status, Phase failure)
+        {
+          const Result result(REFUSED, this->published_ != status, this->published_ == READY);
+          this->published_ = status;
+          this->phase_ = failure;
+          return result;
+        }
+        Result
+        edit(Edit kind, const Stamp &previous, const Stamp &next, unsigned i, int height, unsigned long admission)
         {
           if (status() == READY && this->completed_ == next)
             return REPEATED;
@@ -321,7 +344,7 @@ namespace loka
           if (!(expected == next) || i > previous.length || (kind != INSERT && i == previous.length)
               || next.length > this->capacity_)
             return REBUILD;
-          start(next, 0);
+          this->start(next, admission);
           if (kind != REMOVE && !span_detail::dimension(height))
             return publish(INVALID);
           int oldHeight = kind == INSERT ? 0 : this->ends_[i + 1] - this->ends_[i];
