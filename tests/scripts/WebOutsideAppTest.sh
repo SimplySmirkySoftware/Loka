@@ -110,4 +110,9 @@ echo 'loka_add_web_app(Foreign Foreign)' >"$scratch/sibling/CMakeLists.txt"
 sed -i.bak '/^loka_finalize_web_apps()/i\
 add_subdirectory(../sibling foreign)' "$src/CMakeLists.txt"
 refuse 'Foreign is outside the top-level source tree' configure
+# Publish only the linked modules and catalog for the independent Chromium run.
+if [[ -n ${LOKA_OUTSIDE_APP_STAGE:-} ]]; then
+  mkdir "$LOKA_OUTSIDE_APP_STAGE"
+  cp -R "$build/loka-web" "$build/loka-web-apps.json" "$LOKA_OUTSIDE_APP_STAGE/"
+fi
 echo '[pass] Outside Web app and preview linked and instantiated'

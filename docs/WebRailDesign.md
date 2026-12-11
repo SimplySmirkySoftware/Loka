@@ -545,7 +545,8 @@ an `install` / `postDispose` capability seam: the adapter revokes capability
 synchronously on native disposal before posting CLOSE. Native disposal and fault
 retirement share a capability-taking cleanup path.
 
-Only `workspaceFolders[0]` is used. Open the repository in Remote WSL with
+The first workspace folder owns the Web build. It can be the app project or the Loka
+checkout. For extension development, open the repository in Remote WSL with
 Node/npm and the Emscripten tools available to tasks. With extension dependencies
 installed, select **Loka: Preview Extension** and press F5. The unchanged
 prelaunch task runs a clean `npm run build`; a failed build stops launch (do not
@@ -910,7 +911,7 @@ and, within each example, by filename in lexicographic order. See
 flow's HelloWorld `apps[0]` and MineSweeper `apps[1]` fixtures. Tutorial uses the
 same Select Example, Build, and preview reload path.
 
-In a trusted workspace, run **Loka: Preview This File** from an example's
+In a trusted workspace, run **Loka: Preview This File** from a project's
 `previews/<Stem>.cpp` or its matching `src/<Stem>.hpp`, `.h`, or `.cpp`.
 After the build succeeds and the selection is saved, the command opens or reveals
 the preview panel. If saving fails, it restores the prior selection in the Memento
@@ -927,6 +928,15 @@ label, not identity. `exportName` is a JavaScript identifier
 a parent traversal component. Component previews also carry a unique repository-relative
 `source` of the form `<sourceDir>/previews/<Stem>.cpp` and the display name
 `<Example> / <Stem>`. Replace `.js` with `.wasm` to locate its companion.
+
+The extension reads v1 and v2. In v2, `sourceDir` is either `.` or a
+workspace-relative directory with no leading tilde, empty component, `.` or
+`..` component. A root preview has source `previews/<Stem>.cpp`. Nested
+previews include their source directory prefix. File lookup takes the parent of
+the editor file's immediate `src` or `previews` directory and looks for that
+exact preview source. An absent row yields the expected path even when its
+directory has no catalog entries. V1 keeps its existing `example/` lookup.
+An older extension that reports v2 as unsupported needs to be placed again.
 
 V1 covers single-configuration Web builds and the helper's configure-known
 output specification. The finalizer refuses registrations and output-property

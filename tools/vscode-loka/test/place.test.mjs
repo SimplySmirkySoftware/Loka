@@ -99,7 +99,12 @@ test('build runs under the lock and uses extension-local out', t => {
   manifest.scripts.build = `node -e "require('node:assert').ok(require('node:fs').existsSync('.place.lock'))"`;
   fs.writeFileSync(file, JSON.stringify(manifest));
   const r = f.run([], undefined, false); assert.equal(r.status, 0, r.stderr);
-  load(f.dst, JSON.parse(fs.readFileSync(path.join(f.dst, 'package.json'))), 'A');
+  const placed = JSON.parse(fs.readFileSync(path.join(f.dst, 'package.json')));
+  assert.equal(placed.publisher + '.' + placed.name, 'simplysmirkysoftware.loka-preview');
+  load(f.dst, placed, 'A');
+  const clean = f.run(['--clean'], undefined, false);
+  assert.equal(clean.status, 0, clean.stderr);
+  load(f.dst, placed, 'A');
 });
 for (const contents of ['foreign-manifest', 'unknown-file']) test('refuses unowned ' + contents, t => {
   const f = fixture(t); fs.mkdirSync(f.dst, {recursive: true});
@@ -144,7 +149,7 @@ test('final hint names destination, generation count and clean threshold', t => 
   for (let i = 0; i < 20; i++) fs.mkdirSync(path.join(f.dst, 'gen-old-' + i));
   const r = f.run(); assert.equal(r.status, 0, r.stderr);
   const hint = r.stdout.trim().split('\n').at(-1);
-  assert.ok(hint.includes(f.dst)); assert.match(hint, /22 generations.*Install Workspace Extension.*reopen.*place:clean/);
+  assert.ok(hint.includes(f.dst)); assert.match(hint, /22 generations.*Install Workspace Extension.*reopen.*--clean.*same workspace path/);
 });
 test('a missing workspace root is refused and not created', t => {
   const f = fixture(t);
