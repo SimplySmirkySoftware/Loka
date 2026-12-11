@@ -508,6 +508,35 @@ test('Skin picker order and requested mark; persistence without panel and fresh 
   await chooseSkin(f, 2); f.panels[0].receive('completed'); skinDisplayed(f, 'macos', 2);
   f.command('reload'); f.panels[0].receive('completed'); skinDisplayed(f, 'macos', 3);
 });
+test('Select Skin uses catalog order and defaults a removed preference to web', async t => {
+  const f = fixture(t), key = 'loka.preview.skin:' + f.folder.uri.toString();
+  f.preferences.set(key, 'classic');
+  f.catalog(f.apps, f.root, 1, ['web', 'sepia', 'win32']);
+  const pending = f.command('selectSkin'), picker = f.picks[0];
+  assert.deepEqual(picker.items.map(({label, description}) => [label, description]),
+    [['web', 'Requested'], ['sepia', ''], ['win32', '']]);
+  f.command('open'); skinDisplayed(f, 'web', 1);
+  assert.equal(f.preferences.get(key), 'classic');
+  picker.resolve(picker.items[1]); await settle();
+  f.writes[0].commit(); f.writes[0].resolve(); await pending;
+  f.panels[0].receive('completed'); skinDisplayed(f, 'sepia', 2);
+});
+for (const condition of ['untrusted', 'missing', 'unreadable', 'malformed', 'absent field']) {
+  test('Select Skin uses historical names when ' + condition, async t => {
+    const f = fixture(t), file = join(f.root, 'loka-web-apps.json');
+    if (condition === 'untrusted') {
+      f.catalog(f.apps, f.root, 1, ['web', 'sepia']);
+      f.trust(false);
+    }
+    if (condition === 'missing' || condition === 'unreadable') unlinkSync(file);
+    if (condition === 'unreadable') mkdirSync(file);
+    if (condition === 'malformed') f.catalog(f.apps, f.root, 1, ['classic']);
+    const pending = f.command('selectSkin'), picker = f.picks[0];
+    assert.deepEqual(f.catalogReads, condition === 'untrusted' ? [] : [file]);
+    assert.deepEqual(picker.items.map(item => item.label), ['web', 'win32', 'macos', 'classic']);
+    picker.resolve(undefined); await pending;
+  });
+}
 test('Skin cancellation and save rejection preserve preview; save must settle before reload', async t => {
   const f = fixture(t); f.command('open'); const p = f.panels[0];
   let pending = f.command('selectSkin'); f.picks[0].resolve(undefined); await pending;
@@ -591,13 +620,23 @@ test('Skin reload failure and reporting rejection remain inside command', async 
   f.hooks.status = () => {};
 });
 
-function editorFixture(t: {after(fn: () => void): void}) {
+function editorFixture(t: {after(fn: () => void): void}, skins?: readonly string[]) {
   const f = fixture(t, 'eager'), sourceDir = 'example/Tutorial';
   const preview = {...f.apps[1], sourceDir, source: sourceDir + '/previews/Step3Node.cpp'};
-  f.catalog([f.apps[0], preview]);
+  f.catalog([f.apps[0], preview], f.root, 1, skins);
   f.edit(join(f.root, sourceDir, 'src/Step3Node.hpp'));
   return f;
 }
+test('file build prepares the current preference against its captured catalog skins', async t => {
+  const f = editorFixture(t, ['web', 'sepia']), execution = {};
+  f.command('thisFile');
+  f.catalog();
+  f.preferences.set('loka.preview.skin:' + f.folder.uri.toString(), 'sepia');
+  f.resolve(execution); await settle(); f.ended(execution);
+  f.writes[0].resolve(); await settle();
+  skinDisplayed(f, 'sepia', 1);
+  assert.equal(f.catalogReads.length, 1);
+});
 for (const stage of ['no panel', 'other panel', 'already disposing']) {
   test('successful file build opens the captured row from ' + stage, async t => {
     const f = editorFixture(t), execution = {};

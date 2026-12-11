@@ -647,8 +647,11 @@ for the folder, loaded from workspace storage on first use. A rejected save
 keeps that identity. Shutdown releases queued requests and display continuations.
 A storage write already issued can still settle.
 
-**Loka: Select Skin** presents the generated `webSkins` names in vocabulary
-order. It stores the chosen name in `workspaceState` under
+**Loka: Select Skin** reads the build catalog only in a trusted workspace. Catalog
+versions 1 and 2 can publish `skins`, an ordered array of unique strings with
+`web` first. The picker presents that order. In an untrusted workspace, or
+when the catalog is missing, unreadable, malformed or omits the field, the
+picker uses the historical order `web`, `win32`, `macos`, `classic`. It stores the chosen name in `workspaceState` under
 `loka.preview.skin:<folder URI>`, using the folder captured before the picker
 opens. The picker marks the requested preference, not the skin actually applied
 by the module. Missing, non-string or unknown saved values resolve to the first
@@ -659,14 +662,14 @@ current panel on success and contains notification failures.
 
 Each successful preparation reads the skin into an immutable document input;
 the factory receives it as `lokaSkin` through the existing script escaping.
-Build shares preparation but does not carry the skin in its task operation.
-Select Skin reads no workspace file and needs no trust admission itself;
-replacement still checks trust before preparation. This does not claim command
+A file build captures the available names with its destination and reads the
+folder's preference when preparing the document.
+Preview replacement checks trust before preparation. This does not claim command
 availability in Restricted Mode: the manifest disables the extension there.
 
 Extension/module version skew is outside the admission fingerprint: an older
 module falls back to `web` for unknown names or ignores the option, while an
-older extension does not offer newer names. If a selection has no effect, align
+extension predating catalog skins offers only its shipped names. If a selection has no effect, align
 the extension and workspace module versions. There is no applied-skin response
 or capability handshake. Runtime-verified in Linux VS Code 1.145.3 with the
 development extension, within one session: selecting `web` ↔ `macos` changes the
