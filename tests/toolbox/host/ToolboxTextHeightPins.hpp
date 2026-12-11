@@ -98,9 +98,12 @@ namespace
     }
     LOKA_VERIFY(!portless.queryTextHeight(label, style, wrap, 4, out) && out == -7);
     checkRestored(caller.window(), window.window());
+    // An in-scope refusal at a changed size also borrows no busy cursor.
+    const int refusalEntries = controller.cursorOwner()->outerEntries;
     loka::core::testing::failLokaAllocRaw("TextLineBreaker", "Table", 1);
     LOKA_VERIFY(!controller.queryTextHeight(label, style, wrap, 4, out) && out == -7);
     LOKA_VERIFY(loka::core::testing::lokaAllocMatchingAttempts() == 1);
+    LOKA_VERIFY(controller.cursorOwner()->outerEntries == refusalEntries);
     loka::core::testing::allowLokaAllocRaw();
     checkRestored(caller.window(), window.window());
     LOKA_VERIFY(!controller.queryTextHeight(String(std::string(2400, 'x')), style, wrap, 4, out) && out == -7);
@@ -124,12 +127,15 @@ namespace
       LOKA_VERIFY(context.layout(&controller, seat) == 0 && seat.y == 0);
       checkRestored(caller.window(), window.window());
     }
-    // The largest representable pitch is still an answer, for the query and the leaf alike.
+    // The largest representable pitch is still an answer, for the query and the leaf alike,
+    // unwrapped and through the wrapped count and height guards.
     toolbox_host::extraDescent = static_cast<short>(SHRT_MAX - 17);
+    for (unsigned wrapped = 0; wrapped < 2; ++wrapped)
     {
-      LOKA_VERIFY(controller.queryTextHeight(String("x"), SizeOf(12), BlockStyle(), 40, out) && out == SHRT_MAX);
+      const BlockStyle maxBlock = wrapped ? BlockStyle().wrap(TEXT_WRAP_CHAR) : BlockStyle();
+      LOKA_VERIFY(controller.queryTextHeight(String("x"), SizeOf(12), maxBlock, 40, out) && out == SHRT_MAX);
       out = -7;
-      TextDefinitionWithAttr definition = Text(String("x")) + SizeOf(12);
+      TextDefinitionWithAttr definition = Text(String("x")) + SizeOf(12) + maxBlock;
       TextNode leaf(definition.props);
       ToolboxTextContext context(&leaf, &controller);
       LayoutState seat;

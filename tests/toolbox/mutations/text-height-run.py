@@ -37,6 +37,12 @@ mutations = [
     ("busy-query", [(context, "measure(*this, descriptor, TOOLBOX_MEASURE_QUIET);", "measure(*this, descriptor);")]),
     ("pitch-equals-zero", [(context, " || linePitch <= 0 || linePitch > SHRT_MAX)", " || linePitch == 0 || linePitch > SHRT_MAX)")]),
     ("pitch-at-max", [(context, " || linePitch <= 0 || linePitch > SHRT_MAX)", " || linePitch <= 0 || linePitch >= SHRT_MAX)")]),
+    ("count-guard-at-max", [(context, "count > static_cast<std::size_t>(SHRT_MAX / geometry.linePitch)",
+                             "count >= static_cast<std::size_t>(SHRT_MAX / geometry.linePitch)")]),
+    ("height-guard-at-max", [(context, "if (geometry.height + extra > SHRT_MAX)", "if (geometry.height + extra >= SHRT_MAX)")]),
+    ("busy-on-refusal", [(context, "if (!measure.valid() || !native.build(text))\n    return false;",
+                          "if (!measure.valid())\n    return false;\n  if (!native.build(text))\n  {\n"
+                          "    BusyScope busy(this->cursorOwner());\n    return false;\n  }")]),
     ("pitch-low", [(context, " || linePitch <= 0 || linePitch > SHRT_MAX)", " || linePitch > SHRT_MAX)")]),
 ]
 
