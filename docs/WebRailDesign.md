@@ -533,7 +533,7 @@ restoring as 4x1 lays the same Buttons out again). Without an installed Chromium
 The extension owns the Chromium cells for the production document’s startup,
 disposal, load failures, nonce and CSP, plus one component through the shell.
 Run `node tools/vscode-loka/test/browser/run.mjs` with `LOKA_WEB_BUILD` set
-to the absolute `testing-web` build directory. Set `LOKA_OUTSIDE_APP_STAGE`
+to the absolute `web` preset build directory (the Release modules the extension previews by default). Set `LOKA_OUTSIDE_APP_STAGE`
 to the stage from `WebOutsideAppTest.sh` to check the outside app and picture.
 
 The shell procedures live in `tools/vscode-loka/src/previewHtml.ts` (documents),

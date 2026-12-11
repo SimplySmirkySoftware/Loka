@@ -282,6 +282,6 @@ jobs:
           CHROMIUM: ${{ runner.temp }}/chromium/chrome-linux64/chrome
           LOKA_REQUIRE_CHROMIUM: '1'
           LOKA_REQUIRE_SHELL_BROWSER: '1'
-          LOKA_WEB_BUILD: ${{ github.workspace }}/build/wasm/testing
+          LOKA_WEB_BUILD: ${{ github.workspace }}/build/wasm/web
           LOKA_OUTSIDE_APP_STAGE: ${{ runner.temp }}/loka-outside-build
         run: node tools/vscode-loka/test/browser/run.mjs
