@@ -284,7 +284,7 @@ bool ToolboxScenePlatformController::queryTextHeight(const loka::core::String &t
   if (width < 0 || width > SHRT_MAX)
     return false;
   const ToolboxTextFontDescriptor descriptor(style);
-  ToolboxTextMeasureScope measure(*this, descriptor);
+  ToolboxTextMeasureScope measure(*this, descriptor, TOOLBOX_MEASURE_QUIET);
   ToolboxNativeText native;
   if (!measure.valid() || !native.build(text))
     return false;

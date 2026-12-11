@@ -23,8 +23,8 @@ mutations = [
     ("missing-inset", [(context, "static_cast<short>(geometry.height + extra);",
                         "static_cast<short>(count * geometry.linePitch);")]),
     ("unguarded-width", [(context, "  if (width < 0 || width > SHRT_MAX)\n    return false;\n", "")]),
-    ("default-font", [(context, "descriptor(style);\n  ToolboxTextMeasureScope measure(*this, descriptor);",
-                       "descriptor;\n  ToolboxTextMeasureScope measure(*this, descriptor);")]),
+    ("default-font", [(context, "descriptor(style);\n  ToolboxTextMeasureScope measure(*this, descriptor, TOOLBOX_MEASURE_QUIET);",
+                       "descriptor;\n  ToolboxTextMeasureScope measure(*this, descriptor, TOOLBOX_MEASURE_QUIET);")]),
     ("leak-port", [(scope, "  SetPort(this->previousPort_);", "  (void)this->previousPort_;")]),
     ("native-build-refusal", [(context, "if (!measure.valid() || !native.build(text))\n    return false;",
                                "if (!measure.valid())\n    return false;\n  if (!native.build(text))\n    return true;")]),
@@ -34,6 +34,9 @@ mutations = [
                          "if (!walk(native, width, wrap, 0, count))\n      return false;\n    ++count;\n    return true;")]),
     ("wrap-at-zero", [(context, "const bool wraps = state.width > 0 &&", "const bool wraps = state.width >= 0 &&")]),
     ("pitch-high", [(context, " || linePitch <= 0 || linePitch > SHRT_MAX)", " || linePitch <= 0)")]),
+    ("busy-query", [(context, "measure(*this, descriptor, TOOLBOX_MEASURE_QUIET);", "measure(*this, descriptor);")]),
+    ("pitch-equals-zero", [(context, " || linePitch <= 0 || linePitch > SHRT_MAX)", " || linePitch == 0 || linePitch > SHRT_MAX)")]),
+    ("pitch-at-max", [(context, " || linePitch <= 0 || linePitch > SHRT_MAX)", " || linePitch <= 0 || linePitch >= SHRT_MAX)")]),
     ("pitch-low", [(context, " || linePitch <= 0 || linePitch > SHRT_MAX)", " || linePitch > SHRT_MAX)")]),
 ]
 

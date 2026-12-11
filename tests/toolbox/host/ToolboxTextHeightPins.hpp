@@ -107,11 +107,11 @@ namespace
     checkRestored(caller.window(), window.window());
 
     // A native pitch outside 1..SHRT_MAX refuses an unwrapped, explicitly sized leaf and the query alike.
-    const int pitches[] = {0, SHRT_MAX + 1};
-    for (unsigned i = 0; i < 2; ++i)
+    const int pitches[] = {-1, 0, SHRT_MAX + 1};
+    for (unsigned i = 0; i < 3; ++i)
     {
       // Fake pitch = size 12 + (3 + extraDescent) + leading 2.
-      toolbox_host::extraDescent = static_cast<short>(pitches[i] == 0 ? -17 : SHRT_MAX - 16);
+      toolbox_host::extraDescent = static_cast<short>(pitches[i] - 17);
       const TextStyle sized = SizeOf(12);
       LOKA_VERIFY(!controller.queryTextHeight(String("x"), sized, BlockStyle(), 40, out) && out == -7);
       checkRestored(caller.window(), window.window());
@@ -124,7 +124,39 @@ namespace
       LOKA_VERIFY(context.layout(&controller, seat) == 0 && seat.y == 0);
       checkRestored(caller.window(), window.window());
     }
+    // The largest representable pitch is still an answer, for the query and the leaf alike.
+    toolbox_host::extraDescent = static_cast<short>(SHRT_MAX - 17);
+    {
+      LOKA_VERIFY(controller.queryTextHeight(String("x"), SizeOf(12), BlockStyle(), 40, out) && out == SHRT_MAX);
+      out = -7;
+      TextDefinitionWithAttr definition = Text(String("x")) + SizeOf(12);
+      TextNode leaf(definition.props);
+      ToolboxTextContext context(&leaf, &controller);
+      LayoutState seat;
+      seat.width = 40;
+      seat.lineHeight = ToolboxLayoutMetrics::kRootLineHeight;
+      LOKA_VERIFY(context.layout(&controller, seat) == 40 && seat.y == SHRT_MAX);
+      checkRestored(caller.window(), window.window());
+    }
     toolbox_host::extraDescent = 0;
+
+    // A size-changing query borrows no busy cursor; the same leaf layout outside a batch does (positive control).
+    {
+      const int entries = controller.cursorOwner()->outerEntries;
+      LOKA_VERIFY(controller.queryTextHeight(label, style, wrap, 40, out));
+      out = -7;
+      LOKA_VERIFY(!controller.queryTextHeight(label, style, wrap, -1, out) && out == -7);
+      LOKA_VERIFY(controller.cursorOwner()->outerEntries == entries);
+      TextDefinitionWithAttr definition = Text(label) + style + wrap;
+      TextNode leaf(definition.props);
+      ToolboxTextContext context(&leaf, &controller);
+      LayoutState seat;
+      seat.width = 40;
+      seat.lineHeight = ToolboxLayoutMetrics::kRootLineHeight;
+      context.layout(&controller, seat);
+      LOKA_VERIFY(controller.cursorOwner()->outerEntries > entries);
+      checkRestored(caller.window(), window.window());
+    }
     loka::core::testing::failLokaAllocRaw("ToolboxPlainText", "Lines", 1);
     LOKA_VERIFY(controller.queryTextHeight(label, style, wrap, 4, out) && out == 64 * 14);
     LOKA_VERIFY(loka::core::testing::lokaAllocMatchingAttempts() == 0);
