@@ -109,6 +109,14 @@ public:
   {
     return this->erasedPass_;
   }
+  /** Cost: each LazyItemOffer query from lazyHeight borrows the window port once, builds one native
+      projection and runs one counting line walk over that string; no ranges are kept and no rows are walked.
+      The port borrow is QUIET: no busy cursor, so no hover resample over the window's press rows. */
+  virtual bool queryTextHeight(const loka::core::String &text,
+                               const loka::app::TextStyle &style,
+                               const loka::app::BlockStyle &block,
+                               int width,
+                               int &out) const;
   virtual bool queryNaturalWidth(loka::app::scene::Node *child, short &width) const;
   virtual bool queryNaturalHeight(loka::app::scene::Node *child, short &height) const;
   /** Push-button measurement shared by allocation and standalone layout.

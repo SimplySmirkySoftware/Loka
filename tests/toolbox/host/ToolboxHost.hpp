@@ -470,6 +470,11 @@ public:
   }
 #endif
   ToolboxPendingDialogs pendingDialogs_;
+  virtual bool queryTextHeight(const loka::core::String &text,
+                               const loka::app::TextStyle &style,
+                               const loka::app::BlockStyle &block,
+                               int width,
+                               int &out) const;
   virtual bool queryNaturalWidth(loka::app::scene::Node *child, short &width) const;
   virtual bool queryNaturalHeight(loka::app::scene::Node *child, short &height) const;
   /** Push-button measurement shared by allocation and standalone layout.
@@ -1187,6 +1192,8 @@ namespace toolbox_host
   extern std::vector<Draw> draws;
   extern std::vector<std::string> pascalDraws, windowTitles, widthPayloads, measurePayloads;
   extern short systemFont, defaultFontSize;
+  /** Added to the fake GetFontInfo descent so a test can push the native pitch out of range. */
+  extern short extraDescent;
   extern int erases, widths, measures, fonts, metrics;
   extern std::vector<long> backgroundColors, foregroundColors;
   /** Remaining NewRgn calls to refuse with a null handle (Classic memory pressure). */

@@ -115,6 +115,15 @@ private:
   }
 };
 
+/** Whether a measure scope borrows the app's busy cursor for a font-size change.
+    QUIET is for the lazy-row height query: it runs once per row, often outside a
+    render batch, where each borrow would switch the cursor and resample hover. */
+enum ToolboxMeasureFeedback
+{
+  TOOLBOX_MEASURE_BUSY,
+  TOOLBOX_MEASURE_QUIET
+};
+
 /** Window-bound text measurement and painting transaction.
 
     The controller supplies the window owner. The scope restores both the
@@ -123,14 +132,15 @@ private:
     default font/size remain frozen between input marks. Scoped selection is
     restored; ambient font changes require a new input mark before layout.
     Native transactions at non-default sizes borrow the app cursor through
-    selection, measurement, drawing and restoration, regardless of font family.
+    selection, measurement, drawing and restoration, regardless of font family,
+    unless opened QUIET.
     Character-width cache hits open no native transaction and borrow no cursor. */
 class ToolboxTextMeasureScope
 {
 public:
-  ToolboxTextMeasureScope(
-      const ToolboxScenePlatformController &controller,
-      const ToolboxTextFontDescriptor &descriptor = ToolboxTextFontDescriptor());
+  ToolboxTextMeasureScope(const ToolboxScenePlatformController &controller,
+                          const ToolboxTextFontDescriptor &descriptor = ToolboxTextFontDescriptor(),
+                          ToolboxMeasureFeedback feedback = TOOLBOX_MEASURE_BUSY);
   ToolboxTextMeasureScope(const ToolboxScenePlatformController &controller, const ToolboxTextSelection &selection);
   ~ToolboxTextMeasureScope();
   ToolboxTextMeasureScope(const ToolboxScenePlatformController &controller,
