@@ -41,7 +41,6 @@ namespace loka
       {
         NONE,
         PARKING,
-        PARKING_PIXELS,
         OBJECT,
         FOLDER,
         SPEC,
@@ -80,19 +79,32 @@ namespace loka
       void observeBirthWrite(const void *bytes, long count);
       void beginBirth();
       void checkBirthFiles(loka::app::scene::TextStoreBirth result);
-      extern unsigned deletedObjects, disposedWorlds;
+      extern unsigned deletedObjects, disposedWindows, allocatedWindows;
+      extern WindowPtr parkingWindow;
+      void sampleParkingEvents();
+      void layoutInfo(const char *stage, TXNObject object);
       extern ToolboxUnicodeEditorLedger *exitEditors;
       void bucketDrain();
       void viewInfo(const char *format, ...);
       void record(const char *label, bool pass);
       struct TextStoreAccess
       {
+        static ToolboxTextParking &parking(::ToolboxScenePlatformController &);
         static void mount(::ToolboxWindow &, ::ToolboxScenePlatformController *);
         static void render(::ToolboxScenePlatformController &, ::ToolboxDocumentViewContext &);
         static bool attach(class ::ToolboxScenePlatformController &,
                            loka::app::scene::TextStoreRow &,
                            loka::app::scene::NodeContext &,
                            const loka::app::TextViewPresentation &);
+        static bool prepare(loka::app::scene::TextStoreRow &row, WindowPtr view, ToolboxTextParking &parking)
+        {
+          Rect rect = {4, 4, 32, 200};
+          return static_cast<ToolboxTextStore &>(row).prepare(view, parking, rect, loka::app::TextViewPresentation());
+        }
+        static void park(loka::app::scene::TextStoreRow &row, WindowPtr view, WindowPtr parking)
+        {
+          static_cast<ToolboxTextStore &>(row).park(view, parking);
+        }
         static TXNObject object(loka::app::scene::TextStoreRow &row)
         {
           return static_cast<ToolboxTextStore &>(row).object_;

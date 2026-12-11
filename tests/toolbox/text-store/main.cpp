@@ -39,7 +39,53 @@ namespace
   std::FILE *transcript;
   unsigned passes, failures;
   bool samplingBirth, traceLarge;
+  unsigned parkingEvents;
+  unsigned long layoutStart;
+  bool targetsParking(const EventRecord &event)
+  {
+    return parkingWindow && (event.what == updateEvt || event.what == activateEvt)
+           && reinterpret_cast<WindowPtr>(event.message) == parkingWindow;
+  }
+  bool nextVehicleEvent(short mask, EventRecord *event, unsigned long sleep, RgnHandle mouse)
+  {
+    const bool got = WaitNextEvent(mask, event, sleep, mouse);
+    if (got && targetsParking(*event))
+      ++parkingEvents;
+    return got;
+  }
 } // namespace
+void loka::toolbox::testing::sampleParkingEvents()
+{
+  // Service pending window events while the captured native identity is still live.
+  EventRecord event;
+  unsigned serviced = 0;
+  for (; serviced < 32 && nextVehicleEvent(updateMask | activMask, &event, 0, 0); ++serviced)
+    if (event.what == updateEvt)
+    {
+      WindowPtr window = reinterpret_cast<WindowPtr>(event.message);
+      BeginUpdate(window);
+      EndUpdate(window);
+    }
+  record("window event sample reached quiescence", serviced < 32 || !EventAvail(updateMask | activMask, &event));
+}
+void loka::toolbox::testing::layoutInfo(const char *stage, TXNObject object)
+{
+  if (!traceLarge)
+    return;
+  Rect rect;
+  ItemCount lines = 0;
+  TXNGetViewRect(object, &rect);
+  const OSStatus status = TXNGetLineCount(object, &lines);
+  viewInfo("32769-unit %s rect=(%d,%d,%d,%d) lineCountStatus=%ld lines=%lu elapsedTicks=%lu",
+           stage,
+           rect.left,
+           rect.top,
+           rect.right,
+           rect.bottom,
+           (long)status,
+           (unsigned long)lines,
+           (unsigned long)TickCount() - layoutStart);
+}
 void loka::toolbox::testing::trace(const char *step)
 {
   if (traceLarge)
@@ -393,6 +439,8 @@ namespace
       samplingBirth = traceLarge;
       trace("before createTextStore");
       const unsigned long start = TickCount();
+      if (traceLarge)
+        layoutStart = start;
       BodySnapshot outgoing;
       if (view_probe::measuring == view_probe::COMMIT && old)
         outgoing.read(TextStoreAccess::object(*old));
@@ -663,7 +711,7 @@ namespace
       // Yield without consuming input. Start Textension only after the launch chord is up.
       do
       {
-        WaitNextEvent(0, &launch, 1, 0);
+        nextVehicleEvent(0, &launch, 1, 0);
       } while (launch.modifiers & optionMask);
       viewInfo("launch Option released before Textension startup");
     }
@@ -688,7 +736,7 @@ namespace
     for (;;)
     {
       EventRecord event = EventRecord();
-      const bool got = WaitNextEvent(everyEvent, &event, 1, 0);
+      const bool got = nextVehicleEvent(everyEvent, &event, 1, 0);
       if (got && event.what == mouseDown)
       {
         if (parked)
@@ -1057,10 +1105,12 @@ namespace
       pre.positive("selected pixels", selected.highlighted(blank, plain, selected)).finish();
       const ItemCount rollbackCount = TXNGetChangeCount(object);
       view_probe::refusal = static_cast<view_probe::Preparation>(stage);
-      view_probe::injections = 0;
+      view_probe::visibleDestination = native.window();
+      view_probe::measuredReturns = view_probe::injections = 0;
       viewValue("rollback replacement posted", "post result", document.replace(seed), POST_ACCEPTED);
       app.reconcileAtCompletion();
       view_probe::refusal = view_probe::ACCEPT;
+      record("rollback measured one return to parking", view_probe::measuredReturns == 1);
       ViewCheck refused("rollback kept original store");
       refused.value("injected refusals", view_probe::injections, 1);
       refused.value("reply", document.replaceReply()->get().kind(), Reply<TextReplacement>::REFUSED);
@@ -1115,8 +1165,7 @@ namespace
     TextStoreRow &row = *controller.fresh;
     TXNObject object = TextStoreAccess::object(row);
     TXNActionKey action;
-    record("MLTE attached to offscreen port",
-           STORE_RESULT(TXNIsObjectAttachedToWindow, TXNIsObjectAttachedToWindow(object)));
+    record("opening object is on the named parking window", parkingWindow && atWindow(object, parkingWindow, true));
     record("opening undo and redo empty",
            !STORE_RESULT(TXNCanUndo, TXNCanUndo(object, &action))
                && !STORE_RESULT(TXNCanRedo, TXNCanRedo(object, &action)));
@@ -1141,6 +1190,22 @@ namespace
       compared += written;
     }
     record("opening normalized UTF-8", result == TEXT_CHUNK_END && compared == length && cursor == count);
+    if (count == 32769)
+    {
+      ToolboxTextParking &parking = TextStoreAccess::parking(controller);
+      if (TextStoreAccess::prepare(row, window.window(), parking))
+      {
+        layoutInfo("after visible attach", object);
+        TextStoreAccess::park(row, window.window(), parking.window());
+        layoutInfo("after visible attach and repark", object);
+        TXNOffset start, end;
+        TXNGetSelection(object, &start, &end);
+        record("large body and caret survive visible attach and repark",
+               start == caret && end == caret && nativeBody(object, units, count));
+      }
+      else
+        record("large body and caret survive visible attach and repark", false);
+    }
     // P43J used a focused visible window for real key delivery after checking the parked object.
     LOKA_VERIFY(STORE_RESULT(TXNAttachObjectToWindow,
                              TXNAttachObjectToWindow(object, reinterpret_cast<GWorldPtr>(window.window()), true))
@@ -1462,6 +1527,21 @@ namespace
     return painted;
   }
 
+  void checkCaller(const char *label, CGrafPtr expected, GDHandle device)
+  {
+    CGrafPtr actual;
+    GDHandle actualDevice;
+    GetGWorld(&actual, &actualDevice);
+    record(label, actual == expected && actualDevice == device);
+    SetGWorld(expected, device);
+  }
+  void checkHidden()
+  {
+    WindowPeek window = reinterpret_cast<WindowPeek>(parkingWindow);
+    record("parking window stays hidden with empty update region and no controls",
+           !window->visible && EmptyRgn(window->updateRgn) && !window->controlList);
+    record("parking window stays behind the front window", FrontWindow() != parkingWindow);
+  }
   void refusals(ToolboxWindow &window)
   {
     Controller controller(&window);
@@ -1469,17 +1549,82 @@ namespace
     TextStoreSource source(value);
     TextStoreRow *row = 0;
     TextStoreReading reading;
+    CGrafPtr original;
+    GDHandle originalDevice;
+    GetGWorld(&original, &originalDevice);
+    Rect bounds = {0, 0, 16, 16};
+    GWorldPtr caller = 0;
+    const bool created = NewGWorld(&caller, 32, &bounds, 0, 0, 0) == noErr && caller;
+    record("offscreen caller allocated", created);
+    if (!created)
+      return;
+    SetGWorld(caller, 0);
+    CGrafPtr expected;
+    GDHandle device;
+    GetGWorld(&expected, &device);
+    ToolboxTextParking &parking = TextStoreAccess::parking(controller);
+    const unsigned before = disposedWindows, allocations = allocatedWindows;
     failure = PARKING;
-    record("parking refusal",
-           controller.createTextStore(source, 0, row, reading) == TEXT_STORE_REFUSED_UNSUPPORTED && !row);
-    ToolboxTextParking parking;
-    const unsigned before = disposedWorlds;
-    failure = PARKING_PIXELS;
-    record("parking pixel lock refusal disposes unpublished world",
-           parking.ensure() == TEXT_STORE_REFUSED_ALLOCATION && !parking.world() && disposedWorlds == before + 1);
+    record("null parking window refuses allocation without a row or disposal",
+           controller.createTextStore(source, 0, row, reading) == TEXT_STORE_REFUSED_ALLOCATION && !row
+               && !parking.window() && disposedWindows == before);
+    checkCaller("creation refusal restores offscreen port and device", expected, device);
     failure = NONE;
-    record("parking retry holds drawable pixels",
-           parking.ensure() == TEXT_STORE_BORN && (GetPixelsState(GetGWorldPixMap(parking.world())) & pixelsLocked));
+    record("parking retry creates one hidden window",
+           parking.ensure() == TEXT_STORE_BORN && parkingWindow && allocatedWindows == allocations + 1
+               && parking.window() == parkingWindow);
+    checkCaller("first ensure restores offscreen port and device", expected, device);
+    record("repeated ensure reuses parking window",
+           parking.ensure() == TEXT_STORE_BORN && allocatedWindows == allocations + 1);
+    checkCaller("reuse restores offscreen port and device", expected, device);
+    failure = OBJECT;
+    TextStoreSource refused(value);
+    record("native birth refused under offscreen caller",
+           controller.createTextStore(refused, 0, row, reading) == TEXT_STORE_REFUSED_ALLOCATION && !row);
+    checkCaller("refused birth restores offscreen port and device", expected, device);
+    failure = NONE;
+    TextStoreSource firstSource(value), secondSource(value);
+    TextStoreRow *second = 0;
+    const bool firstBorn = controller.createTextStore(firstSource, 0, row, reading) == TEXT_STORE_BORN;
+    checkCaller("successful birth restores offscreen port and device", expected, device);
+    const bool secondBorn = controller.createTextStore(secondSource, 0, second, reading) == TEXT_STORE_BORN;
+    if (firstBorn && secondBorn && parkingWindow)
+    {
+      TXNObject first = TextStoreAccess::object(*row), survivor = TextStoreAccess::object(*second);
+      record("two independent objects share the parking window",
+             first != survivor && atWindow(first, parkingWindow, true) && atWindow(survivor, parkingWindow, true));
+      checkHidden();
+      EventRecord control = {};
+      control.what = updateEvt;
+      control.message = reinterpret_cast<unsigned long>(parkingWindow);
+      record("parking event filter recognizes its target", targetsParking(control));
+      view_probe::visibleDestination = window.window();
+      view_probe::refusal = view_probe::ATTACH_WINDOW;
+      record("visible prepare refusal rolls back", !TextStoreAccess::prepare(*row, window.window(), parking));
+      view_probe::refusal = view_probe::ACCEPT;
+      checkCaller("rollback restores offscreen port and device", expected, device);
+      record("first shared object prepares", TextStoreAccess::prepare(*row, window.window(), parking));
+      checkCaller("prepare restores offscreen port and device", expected, device);
+      TextStoreAccess::park(*row, window.window(), parkingWindow);
+      checkHidden();
+      row->retire();
+      const unsigned deleted = deletedObjects;
+      controller.drainNativeRetirements();
+      record("ordinary drain deletes one object and retains parking",
+             deletedObjects == deleted + 1 && disposedWindows == before);
+      checkCaller("drain restores offscreen port and device", expected, device);
+      const UInt16 abc[] = {'a', 'b', 'c'};
+      record("survivor retains its body and attaches to the view",
+             nativeBody(survivor, abc, 3) && TextStoreAccess::prepare(*second, window.window(), parking)
+                 && atWindow(survivor, window.window(), true));
+      TextStoreAccess::park(*second, window.window(), parkingWindow);
+      checkHidden();
+    }
+    else
+      record("two independent objects share the parking window", false);
+    controller.destroy();
+    SetGWorld(original, originalDevice);
+    DisposeGWorld(caller);
   }
   void exitOrder(ToolboxWindow &window, bool explicitDestroy)
   {
@@ -1489,7 +1634,13 @@ namespace
     TextStoreRow *row = 0;
     record(explicitDestroy ? "destroy exit birth" : "destructor exit birth",
            controller.createTextStore(source, 0, row, reading) == TEXT_STORE_BORN);
-    deletedObjects = disposedWorlds = 0;
+    if (row)
+      row->retire();
+    TextStoreSource liveSource(TextReplacement::Empty());
+    record("exit has a live and a retired store",
+           controller.createTextStore(liveSource, 0, row, reading) == TEXT_STORE_BORN
+               && controller.hasRetiredTextStores());
+    deletedObjects = disposedWindows = 0;
     NativeNodeContext editorContext;
     ToolboxUnicodeEditorLedger::Prepared prepared(&editorContext);
     if (prepared.resource()
@@ -1502,7 +1653,11 @@ namespace
     record("legacy retirement queued before exit", controller.unicodeEditors_.hasPending());
     exitEditors = &controller.unicodeEditors_;
     if (explicitDestroy)
+    {
       controller.destroy();
+      controller.destroy();
+      record("repeated destroy disposes parking exactly once", disposedWindows == 1);
+    }
   }
 } // namespace
 void loka::toolbox::testing::beforeBirthImport(const FSSpec *spec,
@@ -1606,6 +1761,7 @@ int main()
     exitOrder(window, false);
     record("destructor reached bucket witness", exitEditors == 0);
   }
+  record("zero update or activate events targeted parking", parkingEvents == 0);
   std::sprintf(label, "TEXT-STORE DONE pass=%u fail=%u", passes, failures);
   std::fprintf(transcript, "%s\r", label);
   std::fclose(transcript);
@@ -1614,7 +1770,7 @@ int main()
     EventRecord event;
     do
     {
-      WaitNextEvent(everyEvent, &event, 1, 0);
+      nextVehicleEvent(everyEvent, &event, 1, 0);
       if (TXNTSMCheck(0, &event))
         continue;
       if (event.what == updateEvt)

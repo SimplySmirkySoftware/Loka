@@ -196,7 +196,7 @@ void ToolboxScenePlatformController::commitDocumentReplacement(ToolboxTextStore 
 {
   ToolboxPortScope port(this->window_->window());
   old.pending();
-  old.park(this->window_->window(), this->textParking_.world());
+  old.park(this->window_->window(), this->textParking_.window());
   replacement.transferFrom(old);
   if (inheritFocus)
     view.documentFocus(true);

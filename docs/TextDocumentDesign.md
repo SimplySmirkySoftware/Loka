@@ -267,7 +267,7 @@ documented behavior that no Loka probe has observed yet.
 
 | Rail | Store | Detached from the view by | Undo history lives in |
 |---|---|---|---|
-| Toolbox Unicode | MLTE `TXNObject`, created with no window | attaching it to an offscreen GWorld | the object |
+| Toolbox Unicode | MLTE `TXNObject`, created with no window | attaching it to the controller's hidden color window | the object |
 | Toolbox TextEdit | the `hText` handle † | swapping it for an empty handle before `TEDispose` † | the TE record † |
 | macOS | row-owned TextKit 1 network | the text view has no superview or window | the row supplies its own undo manager through the view delegate |
 | Win32 | a store-owned EDIT, born with an `HLOCAL` through `EM_SETHANDLE` | parked under a controller-owned message-only window; view attachment is deferred | the EDIT; `EM_SETHANDLE` clears it |
@@ -626,16 +626,19 @@ Linux suite results do not establish native behavior.
 
 ### Toolbox Unicode store row and parking (4t-1)
 
-Above Textension 1.0, the Unicode controller parks its MLTE objects on one lazy
-offscreen GWorld. Each birth creates an independent windowless object, sets
-bottom-line input, attaches to the GWorld and places the caret. Births run with
-the parking GWorld as the current port so a windowless object cannot paint into
-the caller's window. By Loka
-convention, both Toolbox and Win32 refuse U+0000 at
-birth with NOT_REPRESENTABLE. Textension 1.0 and the TextEdit rail report
-UNSUPPORTED. The view doors still refuse attachment. Retiring a row cuts its kernel links.
-The controller deletes retired objects at the native drain and disposes its
-GWorld after the last object on either exit.
+Above Textension 1.0, each Unicode controller lazily owns one hidden color
+window for parked MLTE objects. Birth passes a null window and an explicit wide
+frame to `TXNNewObject`. During file birth MLTE reads the current port as a
+window record, so births run with the parking window as the current port; a
+port that is not a window (an offscreen GWorld) makes that read land outside the
+port. The same choice keeps a windowless object from painting into the caller's
+window. The controller sets bottom-line input, attaches the independent object
+to the parking window as an actual window and places the caret. By Loka
+convention, both Toolbox and Win32 refuse U+0000 at birth with
+NOT_REPRESENTABLE. Textension 1.0 and the TextEdit rail report UNSUPPORTED. The
+view doors still refuse attachment. Retiring a row cuts its kernel links. The
+controller deletes retired objects at its native drain with the parking window
+current, and disposes the window after the last object on either exit.
 
 MLTE's change count can decrease on undo. The row latches each observed count
 transition. Peeks preserve the latch and the first successful read consumes it.

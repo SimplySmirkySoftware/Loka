@@ -22,8 +22,8 @@ BINARY = Path("build/retro68/ppc/Release/tests/toolbox/text-store/LokaToolboxTex
 MUTATIONS = {
     "skip-blur-on-detach": (TEXT / "ToolboxTextStoreView.cpp", "  this->focus(false);", "  // Mutation: park while focused."),
     "skip-full-damage": (CONTROLLER,
-        "  store.park(this->window_->window(), this->textParking_.world());\n  this->window_->requestInvalidate();",
-        "  store.park(this->window_->window(), this->textParking_.world());"),
+        "  store.park(this->window_->window(), this->textParking_.window());\n  this->window_->requestInvalidate();",
+        "  store.park(this->window_->window(), this->textParking_.window());"),
     "focus-fresh-before-park": (Path("apple/toolbox/src/context/ToolboxDocumentViewContext.cpp"),
         "  old.pending();\n  old.park", "  old.pending();\n  if (inheritFocus) replacement.focus(true);\n  old.park",
         ("  if (inheritFocus)\n    view.documentFocus(true);", "  // Mutation: focus was acquired before parking.")),
@@ -33,6 +33,23 @@ MUTATIONS = {
         "if (!AcceptsNativeFocus(row) || row.editor != 0)", "if (!AcceptsNativeFocus(row) || (row.editor && !row.isDocument()))",
         ("    TESetSelect(0, (**te).teLength, te);", "    if (te) TESetSelect(0, (**te).teLength, te);")),
     "birth-in-caller-port": (STORE, "  ToolboxTextParking::PortScope birthPort(parking);\n", ""),
+    "birth-with-caller-window": (STORE, "PortScope birthPort(parking);", "PortScope birthPort(parking, FrontWindow());"),
+    "drain-in-caller-port": (TEXT / "ToolboxTextParking.hpp", "      PortScope port(*this);\n", ""),
+    "parking-attach-false": (TEXT / "ToolboxTextStoreView.cpp",
+        "attachToWindow(this->object_, parkingWindow)",
+        "TXNAttachObjectToWindow(this->object_, reinterpret_cast<GWorldPtr>(parkingWindow), false)"),
+    "parking-is-gworld": (TEXT / "ToolboxTextParking.cpp",
+        "  const unsigned char emptyTitle[] = {0};", "  GWorldPtr world = 0;",
+        ("  this->window_ = NewCWindow(0, &bounds, emptyTitle, false, plainDBox, (WindowPtr)0 /* rear */, false, 0);",
+         "  if (NewGWorld(&world, 32, &bounds, 0, 0, 0) == noErr && world)\n"
+         "  {\n    if (LockPixels(GetGWorldPixMap(world)))\n      this->window_ = reinterpret_cast<WindowPtr>(world);\n"
+         "    else\n      DisposeGWorld(world);\n  }"),
+        ("    DisposeWindow(this->window_);", "    GWorldPtr world = reinterpret_cast<GWorldPtr>(this->window_);\n"
+         "    UnlockPixels(GetGWorldPixMap(world));\n    DisposeGWorld(world);"),
+        (STORE, "attachToWindow(object, parking.window())",
+         "TXNAttachObjectToWindow(object, reinterpret_cast<GWorldPtr>(parking.window()), false)"),
+        (TEXT / "ToolboxTextStoreView.cpp", "attachToWindow(this->object_, parkingWindow)",
+         "TXNAttachObjectToWindow(this->object_, reinterpret_cast<GWorldPtr>(parkingWindow), false)")),
     "always-set-data": (STORE, "TXNNewObject(file.spec(),", "TXNNewObject(0,",
         ("    const OSErr removed", "    if (status == noErr)\n"
          "      status = TXNSetData(object, kTXNUnicodeTextData, const_cast<UInt16 *>(buffer.units()), "
@@ -65,7 +82,7 @@ MUTATIONS = {
         "this->textParking_.destroy();\n#endif\n  drainNativeHandleBuckets();\n  if (clipRgn_)",
         "// omitted parking shutdown\n#endif\n  drainNativeHandleBuckets();\n  if (clipRgn_)"),
     "latch-never-clears": (MARK, "this->edited_ = false;", "// leave latched"),
-    "skip-attach": (STORE, "status = TXNAttachObjectToWindow(object, parking.world(), false);", "status = noErr;"),
+    "skip-attach": (STORE, "status = attachToWindow(object, parking.window());", "status = noErr;"),
     "skip-entry-observations": (VEHICLE,
         "TextStoreAccess::entry(row, n + 1);\n    TextStoreAccess::entry(row, n);", "(void)n;"),
     "invert-version": (MARK, "version > 0x01008000UL", "version <= 0x01008000UL"),
@@ -74,7 +91,7 @@ MUTATIONS = {
         "        || (placement.kind() == TextPlacement::AT_UTF8_OFFSET && source.logicalOffset() <= placement.utf8Offset())",
         "placement.kind() == TextPlacement::END"),
     "parking-refusal-class": (TEXT / "ToolboxTextParking.cpp",
-        ": TEXT_STORE_REFUSED_UNSUPPORTED;", ": TEXT_STORE_REFUSED_ALLOCATION;"),
+        ": TEXT_STORE_REFUSED_ALLOCATION;", ": TEXT_STORE_REFUSED_UNSUPPORTED;"),
     "allocation-refusal-class": (STORE, " || status == memFullErr", ""),
     "capacity-refusal-class": (STORE, "return TEXT_STORE_REFUSED_CAPACITY;", "return TEXT_STORE_REFUSED_ALLOCATION;"),
     "scalar-refusal-class": (STORE, "return TEXT_STORE_REFUSED_NOT_REPRESENTABLE;", "return TEXT_STORE_REFUSED_CAPACITY;"),
@@ -103,7 +120,9 @@ def verify(name, phase, folder):
                     raise RuntimeError(f"{name}: missing expected failure, see {log}")
             elif status:
                 raise RuntimeError(f"{name}: {phase} failed, see {log}")
-    elif phase == "mutant":
+    if host and phase in ("mutant", "restored") and run(PPC_BUILD, folder / f"{phase}-ppc-build.log"):
+        raise RuntimeError(f"{name}: {phase} PPC build failed")
+    if phase == "mutant":
         shutil.copy2(ROOT / BINARY, folder / BINARY.name)
 
 
@@ -121,19 +140,23 @@ def main():
             continue
         folder = ROOT / "build/toolbox-text-store-mutations" / name
         folder.mkdir(parents=True, exist_ok=True)
-        path = ROOT / relative
-        original = path.read_bytes()
-        mutated = original
-        for before, after in [(old, new), *additional]:
-            if mutated.count(before.encode()) != 1:
-                raise ValueError(f"{name}: anchor mismatch in {relative}: {before!r}")
-            mutated = mutated.replace(before.encode(), after.encode())
+        originals, sources = {}, {}
+        for edit in [(old, new), *additional]:
+            filename, before, after = edit if len(edit) == 3 else (relative, *edit)
+            path = ROOT / filename
+            if path not in originals:
+                originals[path] = sources[path] = path.read_bytes()
+            if sources[path].count(before.encode()) != 1:
+                raise ValueError(f"{name}: anchor mismatch in {filename}: {before!r}")
+            sources[path] = sources[path].replace(before.encode(), after.encode())
         verify(name, "baseline", folder)
         try:
-            path.write_bytes(mutated)
+            for path, mutated in sources.items():
+                path.write_bytes(mutated)
             verify(name, "mutant", folder)
         finally:
-            path.write_bytes(original)
+            for path, original in originals.items():
+                path.write_bytes(original)
             verify(name, "restored", folder)
         if name in HOST:
             print(f"[killed] {name}", flush=True)

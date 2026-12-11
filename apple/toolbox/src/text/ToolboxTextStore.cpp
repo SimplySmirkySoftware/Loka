@@ -302,7 +302,7 @@ TextStoreBirth ToolboxTextStore::create(ToolboxTextParking &parking,
   if (status == noErr)
     status = TXNSetTXNObjectControls(object, false, 1, &tag, &data);
   if (status == noErr)
-    status = TXNAttachObjectToWindow(object, parking.world(), false);
+    status = attachToWindow(object, parking.window());
   if (status == noErr)
     status = TXNSetSelection(object, caret, caret);
   if (status == noErr)

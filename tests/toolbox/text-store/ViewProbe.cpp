@@ -306,8 +306,7 @@ namespace
       beforeDraw = refusals();
       return;
     }
-    budget = -1;
-    unpatch();
+    // Detach keeps the same refusal budget armed through the following attach.
     rejected += refusals() - before;
   }
   void measuredDraw(TXNObject object, GWorldPtr port)
@@ -323,12 +322,49 @@ namespace
   }
   OSStatus attachWindow(TXNObject object, GWorldPtr port, Boolean window)
   {
-    if (window && view_probe::refusal == view_probe::ATTACH_WINDOW)
+    using namespace view_probe;
+    using namespace loka::toolbox::testing;
+    const WindowPtr destination = reinterpret_cast<WindowPtr>(port);
+    GrafPtr source;
+    GetPort(&source);
+    if (destination == visibleDestination && refusal == ATTACH_WINDOW)
     {
-      ++view_probe::injections;
+      ++injections;
       return memFullErr;
     }
-    return TXNAttachObjectToWindow(object, port, window);
+    if (destination != parkingWindow)
+      return TXNAttachObjectToWindow(object, port, window);
+    if (source == parkingWindow)
+    {
+      record("parking attach identifies an actual window", window);
+      return TXNAttachObjectToWindow(object, port, window);
+    }
+    const bool measure = refusal != ACCEPT || measuring == DETACH || (measuring == COMMIT && object == oldObject);
+    if (measure && !installed && install())
+      budget = 0;
+    const bool armed = installed && budget == 0;
+    const OSStatus status = TXNAttachObjectToWindow(object, port, window);
+    if (measure)
+    {
+      budget = -1;
+      unpatch();
+      ++measuredReturns;
+      record("return to parking ran under allocation pressure", armed);
+    }
+    record("parking attach identifies an actual window", window);
+    Boolean parked = false, previous = true;
+    const bool atParking = TXNIsObjectAttachedToSpecificWindow(object, parkingWindow, &parked) == noErr && parked;
+    const bool leftSource = TXNIsObjectAttachedToSpecificWindow(object, source, &previous) == noErr && !previous;
+    viewInfo("return to parking status=%ld destination=%p previous=%p parked=%d excluded=%d pressure=%d",
+             (long)status,
+             (void *)destination,
+             (void *)source,
+             int(atParking),
+             int(leftSource),
+             int(armed));
+    record("return to parking succeeds at the named window and excludes the previous window",
+           status == noErr && atParking && leftSource);
+    return status;
   }
   OSStatus applyControls(TXNObject object, Boolean clear, ItemCount count, TXNControlTag *tags, TXNControlData *data)
   {
@@ -365,7 +401,8 @@ namespace view_probe
   Interval measuring = DISARMED;
   TXNObject oldObject;
   Preparation refusal = ACCEPT;
-  unsigned injections = 0;
+  unsigned injections = 0, measuredReturns = 0;
+  WindowPtr visibleDestination = 0;
   void forbid()
   {
     fencing = true;
@@ -402,12 +439,14 @@ namespace view_probe
   }
   void begin(Interval interval)
   {
+    measuredReturns = 0;
     measured = rejected = allocations = draws = drawDenials = 0;
     ordered = interval == DETACH;
     measuring = interval;
   }
   bool finish()
   {
+    record("one measured return to parking", measuredReturns == 1);
     const unsigned expectedDraws = measuring == COMMIT ? 1 : 0;
     const bool drew = measuring != COMMIT || draws == 1;
     budget = -1;
