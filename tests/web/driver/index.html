@@ -1,8 +1,8 @@
 <!doctype html><html><meta charset="utf-8"><title>Loka Web rail fixture</title>
 <body><script>
 (async () => {
-  const query = new URLSearchParams(location.search);
-  const js = encodeURIComponent(query.get('preview') ?? 'LokaWebCounter.js');
+  // The driver names another catalog row's module before the document loads.
+  const {js, exportName} = window.lokaFixtureRow ?? {js: 'LokaWebCounter.js', exportName: 'LokaWebCounter'};
   await new Promise((resolve, reject) => {
     const script = document.createElement('script');
     script.onload = resolve;
@@ -10,7 +10,7 @@
     script.src = js;
     document.head.appendChild(script);
   });
-  window.fixture = await window[query.get('exportName') ?? 'LokaWebCounter']({locateFile: () => js.slice(0, -3) + '.wasm'});
+  window.fixture = await window[exportName]({locateFile: () => js.slice(0, -3) + '.wasm'});
   window.web = fixture.web;
   window.ready = true;
 })().catch(error => { window.loadError = String(error); });

@@ -8,7 +8,10 @@ export async function runComponentPreviewCells(client, navigate, previews, wait)
   ]) {
     const row = previews.find(row => row.id === id);
     assert.ok(row, id);
-    await navigate('index.html?' + new URLSearchParams({preview:basename(row.js), exportName:row.exportName}));
+    const named = await client.send('Page.addScriptToEvaluateOnNewDocument', {source:
+      'window.lokaFixtureRow=' + JSON.stringify({js: basename(row.js), exportName: row.exportName})});
+    await navigate('index.html');
+    await client.send('Page.removeScriptToEvaluateOnNewDocument', {identifier: named.identifier});
     assert.equal(await client.evaluate('window.loadError ?? null'), null, id);
     assert.equal(await client.evaluate('web.start()'), 0, id);
     const button = "document.querySelector('button')";
