@@ -1,6 +1,30 @@
 /** Browser-only cells. Served by the driver; no test access is shipped in the module. */
 window.runTextCells = async function() {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const measured = await LokaWebCounter();
+  const spans = () => Array.from(document.querySelectorAll('span[data-loka-token]'));
+  const existing = new Set(spans());
+  try
+  {
+    measured._fixture_configure(-34, 0); // LayoutCell::TEXT_HEIGHT_FAMILIES
+    check(measured.web.start() === 0, 'text height fixture starts');
+    const leaves = spans().filter(el => !existing.has(el));
+    check(leaves.length === 2, 'both font families mounted');
+    check(leaves[0].style.fontFamily === 'system-ui' && leaves[1].style.fontFamily === 'monospace',
+          'system and monospace leaf styles');
+    for (const leaf of leaves)
+    {
+      const width = parseFloat(leaf.style.width), height = parseFloat(leaf.style.height);
+      check(width === 53 && height > parseFloat(leaf.style.lineHeight), 'wrapped leaf geometry');
+      check(measured._fixture_text_probe(5, width, +leaf.dataset.lokaToken) === height,
+            'canvas query agrees with ' + leaf.style.fontFamily + ' leaf');
+    }
+  }
+  finally
+  {
+    measured.web.dispose();
+    await measured.web.completed;
+  }
   const normal = fixture.textTest;
   check(normal.service() !== null, 'admitted service');
   check(!normal.service().canvas.isConnected, 'canvas stays detached');

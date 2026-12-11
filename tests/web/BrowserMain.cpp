@@ -306,6 +306,21 @@ extern "C"
   EMSCRIPTEN_KEEPALIVE int fixture_text_probe(int kind, int width, uint32_t token)
   {
     using namespace loka::app;
+    if (kind == 5)
+    {
+      WebResource *row = session->routes().find(token);
+      WebElementContext *leaf = row && row->kind == loka::web::TEXT ? row->leaf() : 0;
+      TextNode *text = leaf ? leaf->owner()->asTextNode() : 0;
+      int height;
+      return text
+                     && leaf->controller().queryTextHeight(text->props.text_->get(),
+                                                           text->props.resolvedTextStyle(),
+                                                           text->props.blockStyle_,
+                                                           width,
+                                                           height)
+                 ? height
+                 : -1;
+    }
     const std::string prose = "The quick brown fox jumps over the lazy dog. ";
     const std::string value = kind == 0   ? "AVx"
                               : kind == 1 ? "a\nb"

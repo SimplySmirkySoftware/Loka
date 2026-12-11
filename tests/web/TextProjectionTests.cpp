@@ -2,6 +2,7 @@
 #include "WebSession.hpp"
 #include "WebScenePlatformController.hpp"
 #include "FakeBoundary.hpp"
+#include "WebTestAccess.hpp"
 #include "support/TestVerify.hpp"
 #include "support/LifecycleFactTestAccess.hpp"
 #include "platform/String.hpp"
@@ -368,15 +369,126 @@ namespace
     webtest::measureStatus = WEB_MEASURE_REFUSED;
   }
   int failAllocation = 0;
+  // Live WebTextSnapshot-tagged blocks taken from this backend; a balanced scope returns to its entry count.
+  int outstandingSnapshotBlocks = 0;
   void *Allocate(std::size_t size, const loka::core::LokaAllocationSite &site)
   {
-    if (std::strcmp(site.ownerTag, "WebTextSnapshot") == 0 && failAllocation > 0 && --failAllocation == 0)
+    const bool snapshot = std::strcmp(site.ownerTag, "WebTextSnapshot") == 0;
+    if (snapshot && failAllocation > 0 && --failAllocation == 0)
       return 0;
-    return ::operator new(size, std::nothrow);
+    void *p = ::operator new(size, std::nothrow);
+    if (p && snapshot)
+      ++outstandingSnapshotBlocks;
+    return p;
   }
-  void Free(void *p, const loka::core::LokaAllocationSite &)
+  void Free(void *p, const loka::core::LokaAllocationSite &site)
   {
+    if (p && std::strcmp(site.ownerTag, "WebTextSnapshot") == 0)
+      --outstandingSnapshotBlocks;
     ::operator delete(p);
+  }
+  void SweepTextHeight(Rig &rig, const TextStyle &style, const BlockStyle &block)
+  {
+    const char *labels[] = {"", "x", "abc", "a\nb", "ab\n", "aa bb cc", "a\n\nb c"};
+    const TextStyle paintedStyle = style + Red;
+    for (unsigned i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i)
+    {
+      const loka::core::String value(labels[i]);
+      rig.apply(labels[i], style, block);
+      for (short width = 0; width <= 40; ++width)
+      {
+        rig.state.width = width;
+        rig.visit();
+        int answer = -1;
+        LOKA_VERIFY(rig.controller->queryTextHeight(value, style, block, width, answer));
+        LOKA_VERIFY(answer == rig.state.height);
+        int painted = -1;
+        LOKA_VERIFY(rig.controller->queryTextHeight(value, paintedStyle, block, width, painted));
+        LOKA_VERIFY(painted == answer);
+      }
+    }
+  }
+  void TextHeightAgreement()
+  {
+    Rig rig;
+    const TextStyle styles[] = {TextStyle(), Monospace, FontSize<24>() + Bold};
+    const TextWrap wraps[] = {TEXT_WRAP_NONE, TEXT_WRAP_CHAR, TEXT_WRAP_WORD};
+    for (unsigned key = 0; key < sizeof(styles) / sizeof(styles[0]); ++key)
+    {
+      const WebTextDescriptor descriptor = WebMetricDescriptor(WebFontKey(styles[key]));
+      const int ascent = 10 + key * 3;
+      webtest::descriptorMetrics[webtest::MetricKey(descriptor.data(), descriptor.data() + descriptor.count())] =
+          std::make_pair(ascent, 3);
+      for (unsigned i = 0; i < sizeof(wraps) / sizeof(wraps[0]); ++i)
+      {
+        BlockStyle block;
+        block.wrap(wraps[i]);
+        SweepTextHeight(rig, styles[key], block);
+        SweepTextHeight(rig, styles[key], block.truncation(TEXT_TRUNCATION_ELLIPSIS));
+      }
+    }
+
+    // The fake system font advances 7 pixels per character and 13 per line.
+    const TextStyle system;
+    BlockStyle chars = BlockStyle().wrap(TEXT_WRAP_CHAR);
+    const BlockStyle words = BlockStyle().wrap(TEXT_WRAP_WORD);
+    int answer = -1;
+    LOKA_VERIFY(rig.controller->queryTextHeight(loka::core::String("ab\n"), system, chars, 0, answer)
+                && answer == 2 * 13);
+    // Width 257 keeps one line; a query that lost the width's high byte would wrap at 1.
+    LOKA_VERIFY(rig.controller->queryTextHeight(loka::core::String("abc"), system, chars, 257, answer) && answer == 13);
+    const loka::core::String phrase("aa bb cc");
+    LOKA_VERIFY(rig.controller->queryTextHeight(phrase, system, words, 28, answer) && answer == 3 * 13);
+    LOKA_VERIFY(rig.controller->queryTextHeight(phrase, system, chars, 28, answer) && answer == 2 * 13);
+    const BlockStyle ellipsis = chars.truncation(TEXT_TRUNCATION_ELLIPSIS);
+    LOKA_VERIFY(rig.controller->queryTextHeight(loka::core::String("a\nb"), system, ellipsis, SHRT_MAX, answer)
+                && answer == 13);
+  }
+  void TextHeightRefusals()
+  {
+    Rig rig;
+    rig.visit();
+    const loka::core::String value("other");
+    const unsigned probes = webtest::routeProbes;
+    const uint32_t tokenBefore = rig.session.tokens().take();
+    webtest::calls.clear();
+    int out = -77;
+    const unsigned builds = webtest::textBuilds;
+    LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), -1, out) && out == -77);
+    LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), SHRT_MAX + 1, out) && out == -77);
+    LOKA_VERIFY(webtest::textBuilds == builds);
+    // A protocol break asserts inside the shared builder, as for a leaf build; only NDEBUG reaches the false.
+#ifdef NDEBUG
+    const int statuses[] = {WEB_MEASURE_REFUSED, WEB_MEASURE_PROTOCOL};
+#else
+    const int statuses[] = {WEB_MEASURE_REFUSED};
+    std::puts("[skip] query PROTOCOL release: requires NDEBUG; debug death tested by text-protocol-death");
+#endif
+    for (unsigned i = 0; i < sizeof(statuses) / sizeof(statuses[0]); ++i)
+    {
+      webtest::measureStatus = statuses[i];
+      webtest::failMetrics = 1;
+      LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out == -77);
+      webtest::failAdvance = 1;
+      LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out == -77);
+    }
+    webtest::measureStatus = WEB_MEASURE_REFUSED;
+    loka::core::LokaAllocSetBackend(&Allocate, &Free);
+    const int entryBlocks = outstandingSnapshotBlocks;
+    for (int stage = 1; stage <= 5; ++stage)
+    {
+      failAllocation = stage;
+      LOKA_VERIFY(!rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out == -77);
+      LOKA_VERIFY(outstandingSnapshotBlocks == entryBlocks);
+    }
+    LOKA_VERIFY(rig.controller->queryTextHeight(value, TextStyle(), BlockStyle(), 21, out) && out > 0);
+    LOKA_VERIFY(outstandingSnapshotBlocks == entryBlocks);
+    loka::core::LokaAllocSetBackend(0, 0);
+    LOKA_VERIFY(webtest::calls.empty() && webtest::routeProbes == probes && !webtest::task(loka::web::RETRY));
+    LOKA_VERIFY(rig.session.tokens().take() == tokenBefore + 1);
+    const unsigned afterQueries = webtest::textBuilds;
+    rig.visit();
+    LOKA_VERIFY(webtest::textBuilds == afterQueries && rig.text() == "old");
   }
   void AllocationStages()
   {
@@ -541,10 +653,12 @@ void WebTextProjectionTests()
   ReuseAndKeepLast();
   FailureExits();
   AllocationStages();
+  TextHeightAgreement();
+  TextHeightRefusals();
   NaturalCharacterization();
   NaturalAndMemo();
   SceneRouting();
-  std::puts("6 Web text projection groups passed");
+  std::puts("9 Web text projection groups passed");
 }
 void WebTextProtocolDeath()
 {

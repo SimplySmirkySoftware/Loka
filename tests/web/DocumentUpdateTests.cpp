@@ -2,7 +2,8 @@
 #include "FakeBoundary.hpp"
 #include "WebScenePlatformController.hpp"
 #include "WebSession.hpp"
-#include "app/nodes/nestable/LazyView.hpp"
+#include "app/nodes/nestable/Box.hpp"
+#include "app/nodes/nestable/LazyList.hpp"
 #include "app/nodes/nestable/Show.hpp"
 #include "support/PropsReconciliation.hpp"
 
@@ -195,6 +196,75 @@ namespace webtest
       }
     };
 
+    class LabelRow;
+    struct LabelProps : NodePropsBase<LabelProps>
+    {
+      typedef LabelRow NodeType;
+      struct TypeTag
+      {
+      };
+      String label;
+      explicit LabelProps(const char *value = "")
+          : label(value)
+      {
+      }
+      bool operator<(const PropsBase &other) const
+      {
+        return this->label.compare(static_cast<const LabelProps &>(other).label) < 0;
+      }
+      static BlockStyle block()
+      {
+        return BlockStyle().wrap(TEXT_WRAP_CHAR);
+      }
+      int lazyHeight(const LazyItemOffer &offer) const
+      {
+        int height;
+        return offer.queryTextHeight(this->label, TextStyle(), block(), offer.width - 16, height) ? height + 16 : 1;
+      }
+    };
+    class LabelRow : public ComponentNodeWithProps<LabelProps>
+    {
+    public:
+      explicit LabelRow(const LabelProps &p)
+          : ComponentNodeWithProps<LabelProps>(p)
+      {
+      }
+      virtual void composeChildren(NodeComposition &c)
+      {
+        c.declare(Box().padding(8) << (Text(this->props.label) + LabelProps::block()));
+      }
+    };
+    struct CheckLabelRows
+    {
+      void operator()(Scene &scene) const
+      {
+        Node *first = findProps(SceneTestAccess::rootBoundary(scene), LabelProps::staticTypeId());
+        LOKA_VERIFY(first && first->nextInComposition);
+        Node *firstText = findProps(first, TextProps::staticTypeId());
+        Node *secondText = findProps(first->nextInComposition, TextProps::staticTypeId());
+        LOKA_VERIFY(firstText && secondText && firstText->getContext() && secondText->getContext());
+        const Resource &a = resources[static_cast<WebElementContext *>(firstText->getContext())->token()];
+        const Resource &b = resources[static_cast<WebElementContext *>(secondText->getContext())->token()];
+        LOKA_VERIFY(a.width == 164 && a.x == 8 && a.y == 8 && a.height == 26);
+        LOKA_VERIFY(b.width == a.width && b.x == a.x && b.y == a.y + a.height + 16 && b.height == 13);
+      }
+    };
+    void measuredRows()
+    {
+      PushStateTracker tracker;
+      ObservableList<LabelProps> list;
+      LOKA_VERIFY(list.attach(&tracker, 2) == ATTACH_OK);
+      LOKA_VERIFY(list.insert(0, LabelProps("abcdefghijklmnopqrstuvwx")) == EDIT_OK);
+      LOKA_VERIFY(list.insert(1, LabelProps("end")) == EDIT_OK);
+      MutableState<Frame> viewport(Frame(0, 0, 180, 100));
+      typedef reservation::Nodes<LabelRow, 2, reservation::Nodes<BoxNode, 2, reservation::Nodes<TextNode, 2> > > Nodes;
+      typedef LazyListDefinition<LabelProps> List;
+      List rows = LazyList(list, reservation::SeatNodes<Nodes>(), 2).viewport(viewport);
+      CheckLabelRows checks;
+      mounted(Boundary<PropsReconciliationSupport::Tree<List> >(PropsReconciliationSupport::Props<List>(&rows)),
+              checks);
+    }
+
     template <class D, class P, class Leaf> void updatePaths(int kind)
     {
       DirectAndParked<D> arm = {kind};
@@ -213,6 +283,7 @@ namespace webtest
   } // namespace
   void documentUpdatePaths()
   {
+    measuredRows();
     updatePaths<doc::ParagraphDefinition, doc::ParagraphProps, AttributedTextNode>(loka::web::ATTRIBUTED_TEXT);
     updatePaths<Text, PlainProps<Text>, TextNode>(loka::web::TEXT);
     updatePaths<AttributedText, PlainProps<AttributedText>, AttributedTextNode>(loka::web::ATTRIBUTED_TEXT);
