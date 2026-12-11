@@ -121,6 +121,8 @@ Build `LokaWebTests` with the existing testing, testing-release and testing-asan
 
 The driver requires Node 22.x from 22.18, or Node 24 or newer (not Node 23). With emsdk 7.0.0 sourced, use `emcmake cmake --preset testing-web`, then build `build/wasm/testing`. The node fixture alone links NODERAWFS. The browser fixture links production Web/common libraries without TEST_BUILD and keeps EXIT_RUNTIME disabled. Run `node tests/web/driver/run.mjs build/wasm/testing/web`. Absence of Chromium is an explicit skip, or a failure with `LOKA_REQUIRE_CHROMIUM=1`; `CHROMIUM=<executable>` names a browser outside PATH, and a value that cannot be started fails at launch. No npm installation is needed.
 
+The rail driver owns the module and component behavior cells. Its `index.html` preview mode loads the catalog row’s factory and drives the component directly.
+
 The `linux-web` CI job runs both wasm builds, the node fixture, the JS adapter tests and the browser driver with the emsdk and Chromium pins recorded in `tests/web/driver/ci-pins.json`.
 
 For PR before/after observations, run
@@ -528,6 +530,12 @@ restoring as 4x1 lays the same Buttons out again). Without an installed Chromium
 
 ### VS Code shell
 
+The extension owns the Chromium cells for the production document’s startup,
+disposal, load failures, nonce and CSP, plus one component through the shell.
+Run `node tools/vscode-loka/test/browser/run.mjs` with `LOKA_WEB_BUILD` set
+to the absolute `web` preset build directory (the Release modules the extension previews by default). Set `LOKA_OUTSIDE_APP_STAGE`
+to the stage from `WebOutsideAppTest.sh` to check the outside app and picture.
+
 The shell procedures live in `tools/vscode-loka/src/previewHtml.ts` (documents),
 `src/preview.ts` (panel lifetime), `src/build.ts` (task lifetime), and
 `src/catalog.ts` (synchronous catalog decoding and current-example resolution).
@@ -639,8 +647,11 @@ for the folder, loaded from workspace storage on first use. A rejected save
 keeps that identity. Shutdown releases queued requests and display continuations.
 A storage write already issued can still settle.
 
-**Loka: Select Skin** presents the generated `webSkins` names in vocabulary
-order. It stores the chosen name in `workspaceState` under
+**Loka: Select Skin** reads the build catalog only in a trusted workspace. Catalog
+versions 1 and 2 can publish `skins`, an ordered array of unique strings with
+`web` first. The picker presents that order. In an untrusted workspace, or
+when the catalog is missing, unreadable, malformed or omits the field, the
+picker uses the historical order `web`, `win32`, `macos`, `classic`. It stores the chosen name in `workspaceState` under
 `loka.preview.skin:<folder URI>`, using the folder captured before the picker
 opens. The picker marks the requested preference, not the skin actually applied
 by the module. Missing, non-string or unknown saved values resolve to the first
@@ -651,14 +662,14 @@ current panel on success and contains notification failures.
 
 Each successful preparation reads the skin into an immutable document input;
 the factory receives it as `lokaSkin` through the existing script escaping.
-Build shares preparation but does not carry the skin in its task operation.
-Select Skin reads no workspace file and needs no trust admission itself;
-replacement still checks trust before preparation. This does not claim command
+A file build captures the available names with its destination and reads the
+folder's preference when preparing the document.
+Preview replacement checks trust before preparation. This does not claim command
 availability in Restricted Mode: the manifest disables the extension there.
 
 Extension/module version skew is outside the admission fingerprint: an older
 module falls back to `web` for unknown names or ignores the option, while an
-older extension does not offer newer names. If a selection has no effect, align
+extension predating catalog skins offers only its shipped names. If a selection has no effect, align
 the extension and workspace module versions. There is no applied-skin response
 or capability handshake. Runtime-verified in Linux VS Code 1.145.3 with the
 development extension, within one session: selecting `web` ↔ `macos` changes the

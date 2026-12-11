@@ -41,11 +41,12 @@ ToolboxTextSelection ToolboxTextSelection::resolve(const ToolboxTextFontDescript
 }
 
 ToolboxTextMeasureScope::ToolboxTextMeasureScope(const ToolboxScenePlatformController &controller,
-                                                 const ToolboxTextFontDescriptor &descriptor)
+                                                 const ToolboxTextFontDescriptor &descriptor,
+                                                 ToolboxMeasureFeedback feedback)
     : previousPort_(0),
       measurePort_(controller.window_ ? reinterpret_cast<GrafPtr>(controller.window_->window()) : 0),
       original_(ToolboxTextPortFont::read(this->measurePort_)),
-      busy_(this->measurePort_
+      busy_(feedback == TOOLBOX_MEASURE_BUSY && this->measurePort_
                     && NeedsSelectionBusy(ToolboxTextSelection::resolve(descriptor, this->original_), this->original_)
                 ? controller.cursorOwner()
                 : 0)

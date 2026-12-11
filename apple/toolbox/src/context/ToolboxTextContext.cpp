@@ -34,19 +34,17 @@ namespace
 class ToolboxPlainTextLines
 {
 public:
-  static loka::core::Managed<ToolboxPlainTextLines> Build(
-      const ToolboxNativeText &native, short width, short pitch, loka::app::TextWrap wrap,
-      const ToolboxTextMeasureScope &measure)
+  static bool Count(const ToolboxNativeText &native, short width, loka::app::TextWrap wrap, std::size_t &count)
+  {
+    return walk(native, width, wrap, 0, count);
+  }
+  static loka::core::Managed<ToolboxPlainTextLines>
+  Build(const ToolboxNativeText &native, short width, short pitch, loka::app::TextWrap wrap, std::size_t count)
   {
     ToolboxPlainTextLines *lines = loka::core::LokaNew<ToolboxPlainTextLines>(Site());
     if (!lines)
       return loka::core::Managed<ToolboxPlainTextLines>();
-    std::size_t count = 0;
-    if (pitch <= 0 || !measure.valid() || !native.valid()
-        || !lines->walk(native, width, wrap, false, count)
-        || count > static_cast<std::size_t>(SHRT_MAX / pitch)
-        || !lines->ranges_.allocate(count)
-        || !lines->walk(native, width, wrap, true, count))
+    if (!lines->ranges_.allocate(count) || !walk(native, width, wrap, lines, count))
     {
       Release(lines, 0);
       return loka::core::Managed<ToolboxPlainTextLines>();
@@ -57,10 +55,6 @@ public:
     if (!result.isValid())
       Release(lines, 0);
     return result;
-  }
-  short height() const
-  {
-    return static_cast<short>(this->ranges_.size() * this->pitch_);
   }
   void draw(const ToolboxNativeText &native,
             short x,
@@ -95,19 +89,23 @@ private:
   {
     loka::core::LokaDelete(lines, Site());
   }
-  bool append(std::size_t start, std::size_t end, bool fill, std::size_t &count)
+  static bool append(std::size_t start, std::size_t end, ToolboxPlainTextLines *lines, std::size_t &count)
   {
-    if (fill)
+    if (lines)
     {
-      if (count >= this->ranges_.size())
+      if (count >= lines->ranges_.size())
         return false;
-      this->ranges_[count].start = start;
-      this->ranges_[count].end = end;
+      lines->ranges_[count].start = start;
+      lines->ranges_[count].end = end;
     }
     ++count;
     return true;
   }
-  bool walk(const ToolboxNativeText &native, short maxWidth, loka::app::TextWrap wrap, bool fill, std::size_t &count)
+  static bool walk(const ToolboxNativeText &native,
+                   short maxWidth,
+                   loka::app::TextWrap wrap,
+                   ToolboxPlainTextLines *lines,
+                   std::size_t &count)
   {
     count = 0;
     std::size_t start = 0, wordStart = 0;
@@ -117,7 +115,7 @@ private:
       i = native.next(i);
       if (i - cpStart == 1 && (native.data()[cpStart] == '\n' || native.data()[cpStart] == '\r'))
       {
-        if (!this->append(start, cpStart, fill, count))
+        if (!append(start, cpStart, lines, count))
           return false;
         start = wordStart = i;
         continue;
@@ -134,7 +132,7 @@ private:
       {
         const std::size_t end = wrap == loka::app::TEXT_WRAP_WORD && !space && wordStart > start
             ? wordStart : cpStart;
-        if (!this->append(start, end, fill, count))
+        if (!append(start, end, lines, count))
           return false;
         start = wordStart = end;
         i = end;
@@ -145,7 +143,7 @@ private:
       if (space)
         wordStart = i;
     }
-    return this->append(start, native.size(), fill, count);
+    return append(start, native.size(), lines, count);
   }
 };
 
@@ -209,17 +207,29 @@ namespace
     short height;
     short baselineOffset;
     short linePitch;
-    loka::core::Managed<ToolboxPlainTextLines> lines;
   };
 
-  /** Unset size preserves legacy box geometry. Wrapped paint starts at the
+  loka::app::TextWrap WrapMode(const loka::app::BlockStyle &block)
+  {
+    return block.hasWrap_ ? block.wrap_ : loka::app::TEXT_WRAP_NONE;
+  }
+
+  loka::app::TextTruncation TruncationMode(const loka::app::BlockStyle &block)
+  {
+    return block.hasTruncation_ ? block.truncation_ : loka::app::TEXT_TRUNCATION_NONE;
+  }
+
+  /** Layout retains ranges for paint. The height query uses the same count and advance.
+      Unset size preserves legacy box geometry. Wrapped paint starts at the
       first baseline; ellipsis keeps the legacy terminal baseline. */
   bool ResolveTextGeometry(const loka::app::TextStyle &style,
-                                   const loka::app::scene::LayoutState &state,
-                                   const ToolboxNativeText &native,
-                                   loka::app::TextWrap wrap,
-                                   loka::app::TextTruncation truncation,
-                                   const ToolboxTextMeasureScope &measure, TextGeometry &geometry)
+                           const loka::app::scene::LayoutState &state,
+                           const ToolboxNativeText &native,
+                           loka::app::TextWrap wrap,
+                           loka::app::TextTruncation truncation,
+                           const ToolboxTextMeasureScope &measure,
+                           TextGeometry &geometry,
+                           loka::core::Managed<ToolboxPlainTextLines> *paintLines)
   {
     if (!measure.valid())
       return false;
@@ -236,26 +246,57 @@ namespace
     {
       long linePitch = 0;
       short baseline = 0;
-      if (!measure.queryLineMetrics(linePitch, baseline))
+      if (!measure.queryLineMetrics(linePitch, baseline) || linePitch <= 0 || linePitch > SHRT_MAX)
         return false;
       const short pitch = static_cast<short>(linePitch);
       geometry = TextGeometry(pitch, baseline, pitch);
     }
     if (wraps)
     {
-      geometry.lines = ToolboxPlainTextLines::Build(native, state.width, geometry.linePitch, wrap, measure);
-      if (!geometry.lines.isValid())
+      std::size_t count = 0;
+      if (geometry.linePitch <= 0 || !ToolboxPlainTextLines::Count(native, state.width, wrap, count)
+          || count > static_cast<std::size_t>(SHRT_MAX / geometry.linePitch))
         return false;
-      const int extra = geometry.lines->height() - (style.size_.isSet() ? geometry.linePitch : state.lineHeight);
+      const int extra =
+          static_cast<int>(count) * geometry.linePitch - (style.size_.isSet() ? geometry.linePitch : state.lineHeight);
       if (geometry.height + extra > SHRT_MAX)
         return false;
       geometry.height = static_cast<short>(geometry.height + extra);
       if (!style.size_.isSet() && truncation == loka::app::TEXT_TRUNCATION_ELLIPSIS)
         geometry.baselineOffset = static_cast<short>(geometry.baselineOffset + extra);
+      if (paintLines)
+      {
+        *paintLines = ToolboxPlainTextLines::Build(native, state.width, geometry.linePitch, wrap, count);
+        if (!paintLines->isValid())
+          return false;
+      }
     }
     return true;
   }
 } // namespace
+
+bool ToolboxScenePlatformController::queryTextHeight(const loka::core::String &text,
+                                                     const loka::app::TextStyle &style,
+                                                     const loka::app::BlockStyle &block,
+                                                     int width,
+                                                     int &out) const
+{
+  if (width < 0 || width > SHRT_MAX)
+    return false;
+  const ToolboxTextFontDescriptor descriptor(style);
+  ToolboxTextMeasureScope measure(*this, descriptor, TOOLBOX_MEASURE_QUIET);
+  ToolboxNativeText native;
+  if (!measure.valid() || !native.build(text))
+    return false;
+  loka::app::scene::LayoutState state;
+  state.width = static_cast<short>(width);
+  state.lineHeight = ToolboxLayoutMetrics::kRootLineHeight;
+  TextGeometry geometry;
+  if (!ResolveTextGeometry(style, state, native, WrapMode(block), TruncationMode(block), measure, geometry, 0))
+    return false;
+  out = geometry.height;
+  return true;
+}
 
 ToolboxTextContext::ToolboxTextContext(loka::app::TextNode *node, ToolboxScenePlatformController *controller)
     : ToolboxProjectedNodeContext(controller),
@@ -502,7 +543,9 @@ short ToolboxTextContext::layout(loka::app::scene::IPlatformController *controll
     const ToolboxTextFontDescriptor descriptor(style);
     ToolboxTextMeasureScope measure(*toolbox, descriptor);
     TextGeometry geometry;
-    if (!ResolveTextGeometry(style, state, this->projection_, this->wrapMode_, this->truncationMode_, measure, geometry))
+    loka::core::Managed<ToolboxPlainTextLines> paintLines;
+    if (!ResolveTextGeometry(
+            style, state, this->projection_, this->wrapMode_, this->truncationMode_, measure, geometry, &paintLines))
     {
       LOKA_PAINT_REFUSE(ToolboxPaintRefusals(this->controller()), TOOLBOX_PAINT_REFUSAL_MEASUREMENT);
       controller->refuseTextMeasurement(this->node_, state);
@@ -512,7 +555,7 @@ short ToolboxTextContext::layout(loka::app::scene::IPlatformController *controll
     Str255 text;
     PlainDisplay(this->projection_, state.width, this->truncationMode_, text);
     Extent extent(geometry.height, geometry.baselineOffset, StringWidth(text));
-    extent.lines = geometry.lines;
+    extent.lines = paintLines;
     this->measurement_.commit(constraint, extent);
   }
   const Extent &geometry = this->measurement_.extent();
@@ -553,11 +596,8 @@ bool ToolboxTextContext::captureProps()
   this->updateData(text);
   if (!this->node_)
     return changed;
-  wrapMode_ =
-      node_->props.blockStyle_.hasWrap_ ? node_->props.blockStyle_.wrap_ : loka::app::TEXT_WRAP_NONE;
-  truncationMode_ = node_->props.blockStyle_.hasTruncation_
-                        ? node_->props.blockStyle_.truncation_
-                        : loka::app::TEXT_TRUNCATION_NONE;
+  this->wrapMode_ = WrapMode(this->node_->props.blockStyle_);
+  this->truncationMode_ = TruncationMode(this->node_->props.blockStyle_);
   return changed;
 }
 

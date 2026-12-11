@@ -1403,6 +1403,7 @@ namespace
     root.addChild(b);
     f.controller.rootNode_ = &root;
     ToolboxInputDoor::render(f.controller);
+    LOKA_VERIFY(a->offer.lineHeight == ToolboxLayoutMetrics::kRootLineHeight);
     LOKA_VERIFY(a->offer.x == 12 && a->offer.y == 12);
     LOKA_VERIFY(b->offer.y - a->offer.y == 7 + ToolboxLayoutMetrics::kDefaultGap);
     f.controller.rootNode_ = 0;

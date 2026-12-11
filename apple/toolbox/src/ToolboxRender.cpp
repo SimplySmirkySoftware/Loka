@@ -91,7 +91,7 @@ ToolboxPresentExecuted ToolboxScenePlatformController::render(ToolboxFullDrawPre
   const int margin = resolveWindowContentMargin(this->window_, ToolboxLayoutMetrics::spacing());
   state.x = static_cast<short>(margin);
   state.y = static_cast<short>(margin);
-  state.lineHeight = 14;
+  state.lineHeight = ToolboxLayoutMetrics::kRootLineHeight;
   state.spacing = static_cast<short>(ToolboxLayoutMetrics::spacing().verticalGap());
   {
     const Rect port = this->window_->window()->portRect;

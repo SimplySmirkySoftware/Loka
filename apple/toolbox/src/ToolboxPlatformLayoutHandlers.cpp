@@ -17,6 +17,7 @@
 // C++98 then requires a definition; GCC 4.2 at -O0 links against it.
 const short ToolboxLayoutMetrics::kDefaultGap;
 const short ToolboxLayoutMetrics::kRootInset;
+const short ToolboxLayoutMetrics::kRootLineHeight;
 const short ToolboxLayoutMetrics::kDefaultLineHeight;
 const short ToolboxLayoutMetrics::kImageFallbackHeight;
 const short ToolboxLayoutMetrics::kControlAscentInset;

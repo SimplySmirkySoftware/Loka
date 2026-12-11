@@ -262,12 +262,6 @@ jobs:
         run: |
           source ~/emsdk/emsdk_env.sh
           LOKA_REQUIRE_EMSDK=1 bash tests/scripts/WebOutsideAppTest.sh
-      - name: Preview the outside Web app and component in Chromium
-        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
-        env:
-          CHROMIUM: ${{ runner.temp }}/chromium/chrome-linux64/chrome
-          LOKA_REQUIRE_CHROMIUM: '1'
-        run: node tests/web/driver/outside-app.mjs "$RUNNER_TEMP/loka-outside-build"
       - name: Run JS adapter tests
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: |
@@ -282,3 +276,12 @@ jobs:
           CHROMIUM: ${{ runner.temp }}/chromium/chrome-linux64/chrome
           LOKA_REQUIRE_CHROMIUM: '1'
         run: node tests/web/driver/run.mjs build/wasm/testing/web
+      - name: Run extension shell browser cells
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        env:
+          CHROMIUM: ${{ runner.temp }}/chromium/chrome-linux64/chrome
+          LOKA_REQUIRE_CHROMIUM: '1'
+          LOKA_REQUIRE_SHELL_BROWSER: '1'
+          LOKA_WEB_BUILD: ${{ github.workspace }}/build/wasm/web
+          LOKA_OUTSIDE_APP_STAGE: ${{ runner.temp }}/loka-outside-build
+        run: node tools/vscode-loka/test/browser/run.mjs

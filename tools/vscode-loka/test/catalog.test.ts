@@ -20,6 +20,22 @@ test('current example table preserves producer order and explicit identity', () 
   assert.equal(currentExample(reversed, ''), other);
   assert.equal(currentExample(reversed, 'Target'), app);
 });
+for (const version of [1, 2]) {
+  const withSkins = (skins?: unknown) => decodeCatalog(JSON.stringify({version, skins, apps: [v2(app)]}));
+  test(`catalog v${version} preserves optional skin names in producer order`, () => {
+    const legacy = withSkins();
+    assert.ok(legacy.kind === 'catalog' && !('skins' in legacy));
+    const names = ['web', 'other"</script>;[]', '', 'classic'];
+    const catalog = withSkins(names);
+    assert.ok(catalog.kind === 'catalog');
+    assert.deepEqual(catalog.skins, names);
+    assert.ok(Object.isFrozen(catalog.skins));
+  });
+  for (const [reason, skins] of Object.entries({duplicate: ['web', 'new', 'new'],
+    first: ['classic', 'web'], empty: [], scalar: 'web', null: null, object: {}, numeric: ['web', 1]})) {
+    test(`catalog v${version} refuses skin list: ${reason}`, () => assert.equal(withSkins(skins).kind, 'malformed'));
+  }
+}
 test('catalog diagnostics distinguish missing unreadable malformed unsupported and empty', () => {
   assert.equal(readCatalog('catalog', () => { throw {code: 'ENOENT'}; }).kind, 'missing');
   for (const error of [{code: 'EACCES'}, {code: 'EISDIR'}, null]) {

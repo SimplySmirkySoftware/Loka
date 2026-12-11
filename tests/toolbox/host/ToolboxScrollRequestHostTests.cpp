@@ -961,6 +961,8 @@ namespace
   }
 
 } // namespace
+#include "ToolboxTextHeightPins.hpp"
+
 int main(int argc, char **argv)
 {
   LOKA_VERIFY(argc == 2);
@@ -969,6 +971,12 @@ int main(int argc, char **argv)
       || !std::strcmp(name, "testToolboxScrollSizeOnlyOrdinary1513"))
   {
     sizeOnly(!std::strcmp(name, "testToolboxScrollSizeOnlySentinel1513"));
+  }
+  else if (!std::strcmp(name, "text-height"))
+  {
+    heightRefusals();
+    heightAgreement();
+    measuredRows();
   }
   else if (!std::strncmp(name, "y-clamp-", 8))
     yClamp(name);
