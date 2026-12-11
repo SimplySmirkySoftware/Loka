@@ -6,6 +6,7 @@
 #include "ToolboxUnicodeEditorLedger.hpp"
 #include "app/text/TextStoreSource.hpp"
 #include <MacMemory.h>
+#include <Script.h>
 #include <climits>
 #include <cstring>
 #ifndef LOKA_TOOLBOX_MULTIVERSAL_INTERFACES
@@ -48,8 +49,17 @@ namespace
     STORE_VOID(TXNDeleteObject, TXNDeleteObject(object));
     ++deletedObjects;
   }
-  inline WindowPtr allocated(WindowPtr window)
+  inline WindowPtr refusedParking()
   {
+    // Leave another port current so a restore that only runs after a successful creation is visible.
+    CGrafPtr desktop;
+    GetCWMgrPort(&desktop);
+    SetGWorld(desktop, GetMainDevice());
+    return 0;
+  }
+  inline WindowPtr allocated(Boolean visible, WindowPtr behind, WindowPtr window)
+  {
+    record("parking window is created hidden at the rear", !visible && !behind);
     if (window)
     {
       ++allocatedWindows;
@@ -75,7 +85,7 @@ namespace
   const unsigned long nativeByteLimit = LONG_MAX;
 } // namespace
 #define NewCWindow(a, b, c, d, e, f, g, h)                                                                             \
-  (failure == PARKING ? static_cast<WindowPtr>(0) : allocated(NewCWindow(a, b, c, d, e, f, g, h)))
+  (failure == PARKING ? refusedParking() : allocated(d, f, NewCWindow(a, b, c, d, e, f, g, h)))
 #define DisposeWindow disposeParking
 #include "text/ToolboxTextParking.cpp"
 #undef NewCWindow

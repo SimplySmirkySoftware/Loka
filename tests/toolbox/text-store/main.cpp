@@ -46,11 +46,16 @@ namespace
     return parkingWindow && (event.what == updateEvt || event.what == activateEvt)
            && reinterpret_cast<WindowPtr>(event.message) == parkingWindow;
   }
+  void countParkingEvent(const EventRecord &event)
+  {
+    if (targetsParking(event))
+      ++parkingEvents;
+  }
   bool nextVehicleEvent(short mask, EventRecord *event, unsigned long sleep, RgnHandle mouse)
   {
     const bool got = WaitNextEvent(mask, event, sleep, mouse);
-    if (got && targetsParking(*event))
-      ++parkingEvents;
+    if (got)
+      countParkingEvent(*event);
     return got;
   }
 } // namespace
@@ -1597,7 +1602,10 @@ namespace
       EventRecord control = {};
       control.what = updateEvt;
       control.message = reinterpret_cast<unsigned long>(parkingWindow);
-      record("parking event filter recognizes its target", targetsParking(control));
+      const unsigned counted = parkingEvents;
+      countParkingEvent(control);
+      record("parking event counter counts its target", parkingEvents == counted + 1);
+      parkingEvents = counted;
       view_probe::visibleDestination = window.window();
       view_probe::refusal = view_probe::ATTACH_WINDOW;
       record("visible prepare refusal rolls back", !TextStoreAccess::prepare(*row, window.window(), parking));
