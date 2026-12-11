@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import {basename} from 'node:path';
 
-export async function runComponentPreviewCells(client, open, wait, dispose) {
+export async function runComponentPreviewCells(client, navigate, previews, wait) {
   for (const [id, text] of [
     ['LokaTutorialPreview_Step3Node', 'Toggle details'],
     ['LokaMinePreview_MineCell', '.'],
   ]) {
-    await open(id);
+    const row = previews.find(row => row.id === id);
+    assert.ok(row, id);
+    await navigate('index.html?' + new URLSearchParams({preview:basename(row.js), exportName:row.exportName}));
+    assert.equal(await client.evaluate('window.loadError ?? null'), null, id);
+    assert.equal(await client.evaluate('web.start()'), 0, id);
     const button = "document.querySelector('button')";
     assert.equal(await client.evaluate(button + '.innerText'), text);
     assert.ok(await client.evaluate(button + '.checkVisibility()'));
@@ -13,8 +18,7 @@ export async function runComponentPreviewCells(client, open, wait, dispose) {
       await client.evaluate(button + '.click()');
       await wait(button + '.innerText', '2');
     }
-    await dispose();
-    await wait("messages.some(m=>m.type==='completed')");
+    await client.evaluate('web.dispose(); web.completed.then(() => true)');
     assert.deepEqual(client.errors, []);
     console.log(id + ': component preview passed');
   }

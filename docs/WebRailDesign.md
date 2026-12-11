@@ -121,6 +121,8 @@ Build `LokaWebTests` with the existing testing, testing-release and testing-asan
 
 The driver requires Node 22.x from 22.18, or Node 24 or newer (not Node 23). With emsdk 7.0.0 sourced, use `emcmake cmake --preset testing-web`, then build `build/wasm/testing`. The node fixture alone links NODERAWFS. The browser fixture links production Web/common libraries without TEST_BUILD and keeps EXIT_RUNTIME disabled. Run `node tests/web/driver/run.mjs build/wasm/testing/web`. Absence of Chromium is an explicit skip, or a failure with `LOKA_REQUIRE_CHROMIUM=1`; `CHROMIUM=<executable>` names a browser outside PATH, and a value that cannot be started fails at launch. No npm installation is needed.
 
+The rail driver owns the module and component behavior cells. Its `index.html` preview mode loads the catalog row’s factory and drives the component directly.
+
 The `linux-web` CI job runs both wasm builds, the node fixture, the JS adapter tests and the browser driver with the emsdk and Chromium pins recorded in `tests/web/driver/ci-pins.json`.
 
 For PR before/after observations, run
@@ -527,6 +529,12 @@ rects and visibility, with the fourth Button's click route still working;
 restoring as 4x1 lays the same Buttons out again). Without an installed Chromium the driver prints a skip.
 
 ### VS Code shell
+
+The extension owns the Chromium cells for the production document’s startup,
+disposal, load failures, nonce and CSP, plus one component through the shell.
+Run `node tools/vscode-loka/test/browser/run.mjs` with `LOKA_WEB_BUILD` set
+to the absolute `testing-web` build directory. Set `LOKA_OUTSIDE_APP_STAGE`
+to the stage from `WebOutsideAppTest.sh` to check the outside app and picture.
 
 The shell procedures live in `tools/vscode-loka/src/previewHtml.ts` (documents),
 `src/preview.ts` (panel lifetime), `src/build.ts` (task lifetime), and

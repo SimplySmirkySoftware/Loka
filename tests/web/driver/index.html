@@ -1,4 +1,17 @@
 <!doctype html><html><meta charset="utf-8"><title>Loka Web rail fixture</title>
-<body><script src="LokaWebCounter.js"></script><script>
-LokaWebCounter().then(module => { window.fixture=module; window.web=module.web; window.ready=true; });
+<body><script>
+(async () => {
+  const query = new URLSearchParams(location.search);
+  const js = encodeURIComponent(query.get('preview') ?? 'LokaWebCounter.js');
+  await new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('Could not load ' + js));
+    script.src = js;
+    document.head.appendChild(script);
+  });
+  window.fixture = await window[query.get('exportName') ?? 'LokaWebCounter']({locateFile: () => js.slice(0, -3) + '.wasm'});
+  window.web = fixture.web;
+  window.ready = true;
+})().catch(error => { window.loadError = String(error); });
 </script></body></html>
