@@ -138,10 +138,9 @@ enum ToolboxMeasureFeedback
 class ToolboxTextMeasureScope
 {
 public:
-  ToolboxTextMeasureScope(
-      const ToolboxScenePlatformController &controller,
-      const ToolboxTextFontDescriptor &descriptor = ToolboxTextFontDescriptor(),
-      ToolboxMeasureFeedback feedback = TOOLBOX_MEASURE_BUSY);
+  ToolboxTextMeasureScope(const ToolboxScenePlatformController &controller,
+                          const ToolboxTextFontDescriptor &descriptor = ToolboxTextFontDescriptor(),
+                          ToolboxMeasureFeedback feedback = TOOLBOX_MEASURE_BUSY);
   ToolboxTextMeasureScope(const ToolboxScenePlatformController &controller, const ToolboxTextSelection &selection);
   ~ToolboxTextMeasureScope();
   ToolboxTextMeasureScope(const ToolboxScenePlatformController &controller,
