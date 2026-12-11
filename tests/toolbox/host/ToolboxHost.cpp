@@ -12,7 +12,7 @@ namespace toolbox_host
 {
   std::vector<std::string> paintOperations;
   std::vector<Rect> erasedRects;
-  short systemFont = 0, defaultFontSize = 12;
+  short systemFont = 0, defaultFontSize = 12, extraDescent = 0;
   long systemScript = smRoman;
   long keyboardScript = smRoman;
   bool fractionalWidths = false;
@@ -297,7 +297,7 @@ void GetFontInfo(FontInfo *out)
 {
   ++toolbox_host::metrics;
   out->ascent = port->txSize;
-  out->descent = 3;
+  out->descent = static_cast<short>(3 + toolbox_host::extraDescent);
   out->leading = 2;
   out->widMax = port->txSize / 3 + ((port->txFace & bold) ? 1 : 0);
 }

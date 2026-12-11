@@ -55,6 +55,13 @@ namespace
     LOKA_VERIFY(controller.queryTextHeight(label, styles[1], wrap, 8, out) && out == 34);
     LOKA_VERIFY(controller.queryTextHeight(label, styles[2], wrap, 8, out) && out == 51);
     LOKA_VERIFY(controller.queryTextHeight(label, styles[0], BlockStyle(), SHRT_MAX, out) && out == 18);
+    // Width zero does not wrap on Toolbox: an embedded or trailing newline keeps one line.
+    const char *newlines[] = {"a\nb", "ab\n"};
+    for (unsigned i = 0; i < 2; ++i)
+    {
+      LOKA_VERIFY(controller.queryTextHeight(String(newlines[i]), styles[0], wrap, 0, out) && out == 18);
+      LOKA_VERIFY(controller.queryTextHeight(String(newlines[i]), styles[1], wrap, 0, out) && out == 17);
+    }
     // Four characters fit: CHAR makes two lines; WORD moves both "bb" and "cc".
     LOKA_VERIFY(controller.queryTextHeight(String("aa bb cc"), styles[1], wrap, 16, out) && out == 34);
     LOKA_VERIFY(controller.queryTextHeight(String("aa bb cc"), styles[1], BlockStyle().wrap(TEXT_WRAP_WORD), 16, out)
@@ -99,6 +106,25 @@ namespace
     LOKA_VERIFY(!controller.queryTextHeight(String(std::string(2400, 'x')), style, wrap, 4, out) && out == -7);
     checkRestored(caller.window(), window.window());
 
+    // A native pitch outside 1..SHRT_MAX refuses an unwrapped, explicitly sized leaf and the query alike.
+    const int pitches[] = {0, SHRT_MAX + 1};
+    for (unsigned i = 0; i < 2; ++i)
+    {
+      // Fake pitch = size 12 + (3 + extraDescent) + leading 2.
+      toolbox_host::extraDescent = static_cast<short>(pitches[i] == 0 ? -17 : SHRT_MAX - 16);
+      const TextStyle sized = SizeOf(12);
+      LOKA_VERIFY(!controller.queryTextHeight(String("x"), sized, BlockStyle(), 40, out) && out == -7);
+      checkRestored(caller.window(), window.window());
+      TextDefinitionWithAttr definition = Text(String("x")) + sized;
+      TextNode leaf(definition.props);
+      ToolboxTextContext context(&leaf, &controller);
+      LayoutState seat;
+      seat.width = 40;
+      seat.lineHeight = ToolboxLayoutMetrics::kRootLineHeight;
+      LOKA_VERIFY(context.layout(&controller, seat) == 0 && seat.y == 0);
+      checkRestored(caller.window(), window.window());
+    }
+    toolbox_host::extraDescent = 0;
     loka::core::testing::failLokaAllocRaw("ToolboxPlainText", "Lines", 1);
     LOKA_VERIFY(controller.queryTextHeight(label, style, wrap, 4, out) && out == 64 * 14);
     LOKA_VERIFY(loka::core::testing::lokaAllocMatchingAttempts() == 0);

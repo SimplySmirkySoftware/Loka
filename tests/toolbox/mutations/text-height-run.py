@@ -32,6 +32,9 @@ mutations = [
                                                      " ? loka::app::TEXT_WRAP_CHAR : WrapMode(block))"))]),
     ("count-plus-one", [(context, "return walk(native, width, wrap, 0, count);",
                          "if (!walk(native, width, wrap, 0, count))\n      return false;\n    ++count;\n    return true;")]),
+    ("wrap-at-zero", [(context, "const bool wraps = state.width > 0 &&", "const bool wraps = state.width >= 0 &&")]),
+    ("pitch-high", [(context, " || linePitch <= 0 || linePitch > SHRT_MAX)", " || linePitch <= 0)")]),
+    ("pitch-low", [(context, " || linePitch <= 0 || linePitch > SHRT_MAX)", " || linePitch > SHRT_MAX)")]),
 ]
 
 

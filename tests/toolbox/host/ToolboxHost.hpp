@@ -1192,6 +1192,8 @@ namespace toolbox_host
   extern std::vector<Draw> draws;
   extern std::vector<std::string> pascalDraws, windowTitles, widthPayloads, measurePayloads;
   extern short systemFont, defaultFontSize;
+  /** Added to the fake GetFontInfo descent so a test can push the native pitch out of range. */
+  extern short extraDescent;
   extern int erases, widths, measures, fonts, metrics;
   extern std::vector<long> backgroundColors, foregroundColors;
   /** Remaining NewRgn calls to refuse with a null handle (Classic memory pressure). */
