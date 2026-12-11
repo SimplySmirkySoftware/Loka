@@ -11,6 +11,9 @@ struct ToolboxLayoutMetrics
   /** Both axes use the same native container gap. */
   static const short kDefaultGap = 8;
   static const short kRootInset = 12;
+  /** Inherited by plain Text. A future subtree-specific line height must make
+      the height query refuse, since it cannot resolve a leaf's ancestry. */
+  static const short kRootLineHeight = 14;
   static const short kDefaultLineHeight = 12;
   static const short kImageFallbackHeight = 80;
   /** LayoutState.y is the top edge of the node's box on every rail;

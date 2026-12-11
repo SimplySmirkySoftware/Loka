@@ -470,6 +470,11 @@ public:
   }
 #endif
   ToolboxPendingDialogs pendingDialogs_;
+  virtual bool queryTextHeight(const loka::core::String &text,
+                               const loka::app::TextStyle &style,
+                               const loka::app::BlockStyle &block,
+                               int width,
+                               int &out) const;
   virtual bool queryNaturalWidth(loka::app::scene::Node *child, short &width) const;
   virtual bool queryNaturalHeight(loka::app::scene::Node *child, short &height) const;
   /** Push-button measurement shared by allocation and standalone layout.
