@@ -6,7 +6,7 @@ import {createPreview} from './preview.ts';
 import type {PreviewDoors, PreviewPanel} from './preview.ts';
 import {readCatalog, currentExample, previewForFile} from './catalog.ts';
 import {currentSkin} from './skin.ts';
-import {skinNames} from './skins.ts';
+import {legacySkinNames} from './skins.ts';
 import type {FilePreview, SaveScope} from './build.ts';
 import {createSelection} from './selection.ts';
 import {createBuild} from './build.ts';
@@ -140,12 +140,12 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   /** Cost: each admitted Build/replacement; one selection and one skin read, a skin-name scan and catalog scan. */
   const prepare = (display?: FilePreview) => {
     if (display) return {app: display.app, directory: display.directory,
-      skin: currentSkin(context.workspaceState.get(skinKey(display.folderUri)))};
+      skin: currentSkin(context.workspaceState.get(skinKey(display.folderUri)), display.skins)};
 
     const {directory, value} = catalog();
     if (value.kind !== 'catalog') return value;
     const app = currentExample(value, selection.read(folder()!.uri.toString()));
-    return 'message' in app ? app : {app, directory, skin: currentSkin(context.workspaceState.get(skinKey(folder()!.uri.toString())))};
+    return 'message' in app ? app : {app, directory, skin: currentSkin(context.workspaceState.get(skinKey(folder()!.uri.toString())), value.skins)};
   };
   /** Cost: command/task/Select settlement; borrow the current slot once, never capture a panel. */
   const reload = (): void => { current?.doors.reload(); };
@@ -185,7 +185,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
         const result = previewForFile(value, path);
         switch (result.kind) {
           case 'found': return {kind: 'BUILD', origin: 'COMMAND', cwd, directory, target: result.app.target,
-            display: {app: result.app, directory, folderUri}};
+            display: {app: result.app, directory, folderUri, skins: value.skins}};
           case 'unregistered': return {message: existsSync(resolve(cwd, result.expected))
             ? 'Preview absent from catalog; call loka_add_web_previews in the owning CMakeLists.txt, then run Configure'
             : 'No registered preview; add ' + result.expected
@@ -232,7 +232,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       catch { /* Reporting failure must not escape the command's asynchronous continuation. */ }
     }
   };
-  /** Cost: Select Skin once; one picker over generated names, at most one save and reload.
+  /** Cost: Select Skin once; one catalog read if trusted, one picker over available names, at most one save and reload.
    * Like select above, capture the folder key before awaiting; borrow only the current
    * slot after saving. Shutdown clears that slot before releasing UI. */
   const selectSkin = async (): Promise<void> => {
@@ -240,8 +240,10 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       const workspace = folder();
       if (!workspace) { await api.window.showErrorMessage('Open a workspace folder'); return; }
       const key = skinKey(workspace.uri.toString());
-      const requested = currentSkin(context.workspaceState.get(key));
-      const picked = await api.window.showQuickPick(skinNames.map(name => ({
+      const value = admitted() ? catalog(workspace.uri).value : undefined;
+      const names = (value?.kind === 'catalog' && value.skins) || legacySkinNames;
+      const requested = currentSkin(context.workspaceState.get(key), names);
+      const picked = await api.window.showQuickPick(names.map(name => ({
         label: name, description: name === requested ? 'Requested' : '',
       })));
       if (!picked) return;

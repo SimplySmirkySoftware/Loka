@@ -1,7 +1,7 @@
 /** Completed catalog facts; array order is the producer's default preference. */
 export type App = Readonly<{id: string; name: string; target: string; exportName: string; sourceDir: string; js: string; source?: string}>;
 export type Diagnostic = Readonly<{kind: 'missing' | 'malformed' | 'unsupported' | 'empty' | 'unreadable' | 'selection'; message: string}>;
-export type Catalog = Readonly<{kind: 'catalog'; version: 1 | 2; apps: readonly App[]}>;
+export type Catalog = Readonly<{kind: 'catalog'; version: 1 | 2; skins?: readonly string[]; apps: readonly App[]}>;
 
 const previewFilename = /^[A-Za-z0-9_]+[.]cpp$/;
 
@@ -25,6 +25,11 @@ export function decodeCatalog(text: string): Catalog | Diagnostic {
   if (typeof doc.version !== 'number') return invalid('malformed');
   if (doc.version !== 1 && doc.version !== 2) return invalid('unsupported');
   if (!Array.isArray(doc.apps)) return invalid('malformed');
+  const skins = doc.skins;
+  if (skins !== undefined && (!Array.isArray(skins) || skins[0] !== 'web'
+      || !skins.every(name => typeof name === 'string') || new Set(skins).size !== skins.length)) {
+    return invalid('malformed');
+  }
   const apps: App[] = [], seen = new Set<string>(), sources = new Set<string>();
   for (const raw of doc.apps) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid('malformed');
@@ -55,7 +60,8 @@ export function decodeCatalog(text: string): Catalog | Diagnostic {
     apps.push(Object.freeze({id: app.id, name: app.name, target: app.target,
       exportName: app.exportName, sourceDir: app.sourceDir, js: app.js, ...(source === undefined ? {} : {source})}));
   }
-  return apps.length ? {kind: 'catalog', version: doc.version, apps: Object.freeze(apps)} : invalid('empty');
+  return apps.length ? Object.freeze({kind: 'catalog' as const, version: doc.version, apps: Object.freeze(apps),
+    ...(skins === undefined ? {} : {skins: Object.freeze(skins)})}) : invalid('empty');
 }
 /** Expected filesystem failures never enter an owner's mailbox. Caller admits trust first.
  * Cost: preparation once; one synchronous read then one decode, no cache. */
