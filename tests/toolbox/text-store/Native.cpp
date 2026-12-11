@@ -1,10 +1,12 @@
 // Compile the production row and parking with vehicle-local native call interception.
 // The shipping Unicode core and every other application use the native imports directly.
 #include "Hooks.hpp"
+#include "ViewProbe.hpp"
 #include "text/ToolboxTextParking.hpp"
 #include "ToolboxUnicodeEditorLedger.hpp"
 #include "app/text/TextStoreSource.hpp"
 #include <MacMemory.h>
+#include <Script.h>
 #include <climits>
 #include <cstring>
 #ifndef LOKA_TOOLBOX_MULTIVERSAL_INTERFACES
@@ -20,14 +22,15 @@ namespace loka
     {
       Failure failure = NONE;
       unsigned createdObjects = 0;
-      unsigned deletedObjects = 0, disposedWorlds = 0;
+      unsigned deletedObjects = 0, disposedWindows = 0, allocatedWindows = 0;
+      WindowPtr parkingWindow = 0;
       ToolboxUnicodeEditorLedger *exitEditors = 0;
       void bucketDrain()
       {
         if (exitEditors)
         {
-          record("at first handle bucket: row deleted, then world disposed",
-                 deletedObjects == 1 && disposedWorlds == 1);
+          record("first handle bucket follows store deletion and parking window disposal",
+                 deletedObjects == 2 && disposedWindows == 1);
           exitEditors = 0;
         }
       }
@@ -38,27 +41,55 @@ namespace
 {
   void deleteObject(TXNObject object)
   {
+    GrafPtr current;
+    GetPort(&current);
+    record("store deletion runs with the parking window current", parkingWindow && current == parkingWindow);
     if (exitEditors)
       record("legacy MLTE retirement drained before store deletion", !exitEditors->hasPending());
     STORE_VOID(TXNDeleteObject, TXNDeleteObject(object));
     ++deletedObjects;
   }
-  void disposeWorld(GWorldPtr world)
+  inline WindowPtr refusedParking()
   {
+    // Leave another port current so a restore that only runs after a successful creation is visible.
+    CGrafPtr desktop;
+    GetCWMgrPort(&desktop);
+    SetGWorld(desktop, GetMainDevice());
+    return 0;
+  }
+  inline WindowPtr allocated(Boolean visible, WindowPtr behind, WindowPtr window)
+  {
+    record("parking window is created hidden at the rear", !visible && !behind);
+    if (window)
+    {
+      ++allocatedWindows;
+      parkingWindow = window;
+    }
+    return window;
+  }
+  inline void disposeParking(WindowPtr window)
+  {
+    if (!parkingWindow || window != parkingWindow)
+    {
+      record("dispose targets the live parking window", false);
+      return;
+    }
     if (exitEditors)
-      record("row deleted before DisposeGWorld", deletedObjects == 1 && !disposedWorlds);
-    STORE_VOID(DisposeGWorld, DisposeGWorld(world));
-    ++disposedWorlds;
+      record("all store objects deleted before parking window disposal", deletedObjects == 2 && !disposedWindows);
+    sampleParkingEvents();
+    ++disposedWindows;
+    parkingWindow = 0;
+    DisposeWindow(window);
   }
   // Supply a small signed allocation limit only for the capacity refusal pin.
   const unsigned long nativeByteLimit = LONG_MAX;
 } // namespace
-#define NewGWorld(a, b, c, d, e, f)                                                                                    \
-  (failure == PARKING ? static_cast<OSStatus>(paramErr) : STORE_RESULT(NewGWorld, NewGWorld(a, b, c, d, e, f)))
-#define LockPixels(pixels) (failure != PARKING_PIXELS && LockPixels(pixels))
-#define DisposeGWorld disposeWorld
+#define NewCWindow(a, b, c, d, e, f, g, h)                                                                             \
+  (failure == PARKING ? refusedParking() : allocated(d, f, NewCWindow(a, b, c, d, e, f, g, h)))
+#define DisposeWindow disposeParking
 #include "text/ToolboxTextParking.cpp"
-#undef LockPixels
+#undef NewCWindow
+#undef DisposeWindow
 namespace
 {
   enum Phase
@@ -197,6 +228,17 @@ namespace
                      TXNObjectRefcon ref)
   {
     if (spec)
+    {
+      CGrafPtr current;
+      GDHandle device;
+      GetGWorld(&current, &device);
+      record("file birth runs with the parking WINDOW as current port",
+             parkingWindow && current == reinterpret_cast<CGrafPtr>(parkingWindow) && device == GetMainDevice()
+                 && !window && rect && !EmptyRect(rect));
+      if (!parkingWindow || !rect)
+        return paramErr; // Report the old allocation shape before MLTE can dereference a non-window.
+    }
+    if (spec)
       record("failed close prevents import", failure != CLOSE_FORK && failure != CLOSE_FULL);
     disposedAtImport = deletedObjects;
     if (spec)
@@ -207,6 +249,8 @@ namespace
     OSStatus err = STORE_RESULT(
         TXNNewObject, TXNNewObject(spec, window, rect, options, type, fileType, encoding, object, frame, ref));
     afterBirthImport(err);
+    if (err == noErr)
+      layoutInfo("after import", *object);
     if (*object)
       ++createdObjects;
     if (spec)
@@ -250,6 +294,18 @@ namespace
     if (failure == CONTENT && phase == REMOVED && !err && *out && STORE_RESULT(GetHandleSize, GetHandleSize(*out)))
       (**out)[0] ^= 1;
     return err;
+  }
+  inline OSStatus observedBirthAttach(TXNObject object, OSStatus status)
+  {
+    if (status == noErr)
+    {
+      Boolean attached = false;
+      record("birth attached to the named parking window",
+             parkingWindow && TXNIsObjectAttachedToSpecificWindow(object, parkingWindow, &attached) == noErr
+                 && attached);
+      layoutInfo("after parking attach", object);
+    }
+    return status;
   }
   ByteCount dataSize(TXNObject object)
   {
@@ -316,10 +372,10 @@ void loka::toolbox::testing::checkBirthFiles(loka::app::scene::TextStoreBirth re
 #define TXNSetData(a, b, c, d, e, f)                                                                                   \
   (record("zero birth data installs", false), STORE_RESULT(TXNSetData, TXNSetData(a, b, c, d, e, f)))
 #define TXNSetTXNObjectControls controls
-#define TXNAttachObjectToWindow(a, b, c)                                                                               \
+#define attachToWindow(object, destination)                                                                            \
   (record("bottom-line before attach", phase == CONTROLLED),                                                           \
    failure == ATTACH ? static_cast<OSStatus>(paramErr)                                                                 \
-                     : STORE_RESULT(TXNAttachObjectToWindow, TXNAttachObjectToWindow(a, b, c)))
+                     : observedBirthAttach(object, attachToWindow(object, destination)))
 #define TXNDataSize dataSize
 #define TXNGetData getData
 #define TXNDeleteObject deleteObject

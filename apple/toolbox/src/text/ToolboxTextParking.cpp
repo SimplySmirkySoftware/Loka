@@ -3,32 +3,25 @@ using namespace loka::app::scene;
 
 TextStoreBirth ToolboxTextParking::ensure()
 {
-  if (this->world_)
+  if (this->window_)
     return TEXT_STORE_BORN;
   Rect bounds = {0, 0, 32, 32};
-  GWorldPtr world = 0;
-  const OSErr status = NewGWorld(&world, 32, &bounds, 0, 0, 0);
-  if (status != noErr || !world)
-    return status == memFullErr ? TEXT_STORE_REFUSED_ALLOCATION : TEXT_STORE_REFUSED_UNSUPPORTED;
-  // MLTE can draw during file import and while its objects are parked here.
-  PixMapHandle pixels = GetGWorldPixMap(world);
-  if (!pixels || !LockPixels(pixels))
-  {
-    DisposeGWorld(world);
-    return TEXT_STORE_REFUSED_ALLOCATION;
-  }
-  this->world_ = world;
-  return TEXT_STORE_BORN;
+  const unsigned char emptyTitle[] = {0};
+  CGrafPtr caller;
+  GDHandle device;
+  GetGWorld(&caller, &device);
+  this->window_ = NewCWindow(0, &bounds, emptyTitle, false, plainDBox, (WindowPtr)0 /* rear */, false, 0);
+  SetGWorld(caller, device);
+  return this->window_ ? TEXT_STORE_BORN : TEXT_STORE_REFUSED_ALLOCATION;
 }
 
 void ToolboxTextParking::destroy()
 {
   this->ledger_.retireAll();
   this->drain();
-  if (this->world_)
+  if (this->window_)
   {
-    UnlockPixels(GetGWorldPixMap(this->world_));
-    DisposeGWorld(this->world_);
-    this->world_ = 0;
+    DisposeWindow(this->window_);
+    this->window_ = 0;
   }
 }

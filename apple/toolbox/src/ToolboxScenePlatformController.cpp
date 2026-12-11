@@ -1055,7 +1055,7 @@ bool ToolboxScenePlatformController::prepareDocumentView(scene::TextStoreRow &ro
   const Rect rect = view.chromeRect();
   TXNFeatureBits features;
   long version = 0;
-  if (&row.controller() != this || !this->textParking_.world() || !this->paintSuppressClipRgn_
+  if (&row.controller() != this || !this->textParking_.window() || !this->paintSuppressClipRgn_
       || Gestalt(gestaltSystemVersion, &version) != noErr || version != 0x0921
       || TXNVersionInformation(&features) != 0x01308000UL || features != 1 || !this->admitsDocumentFrame(rect))
     return false;
@@ -1138,7 +1138,7 @@ void ToolboxScenePlatformController::detachTextView(scene::TextStoreRow &row)
     this->pressLedger_.forget(PressRow::EDIT_CONTROL, index);
     this->editControls_.erase(index);
   }
-  store.park(this->window_->window(), this->textParking_.world());
+  store.park(this->window_->window(), this->textParking_.window());
   this->window_->requestInvalidate();
 }
 void ToolboxScenePlatformController::applyTextViewPresentation(scene::TextStoreRow &row,

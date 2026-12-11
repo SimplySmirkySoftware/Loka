@@ -31,3 +31,8 @@ void loka::toolbox::testing::TextStoreAccess::mount(ToolboxWindow &window, Toolb
   assert(!window.scenePlatformController_);
   window.scenePlatformController_ = controller;
 }
+
+ToolboxTextParking &loka::toolbox::testing::TextStoreAccess::parking(ToolboxScenePlatformController &controller)
+{
+  return controller.textParking_;
+}

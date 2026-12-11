@@ -1,12 +1,13 @@
 #ifndef LOKA_TOOLBOX_TEXT_PARKING_HPP
 #define LOKA_TOOLBOX_TEXT_PARKING_HPP
 #include <QDOffscreen.h>
+#include <Windows.h>
 #include "app/text/TextStore.hpp"
 /** Controller clock for parked text stores. Rows die before their native parent. */
 class ToolboxTextParking
 {
 public:
-  /** Selects the live parking world for a birth and restores the caller's drawing environment. */
+  /** Selects the native window for MLTE and restores the caller's drawing environment. */
   class PortScope
   {
   public:
@@ -16,7 +17,7 @@ public:
       if (window)
         SetPort(window);
       else
-        SetGWorld(parking.world(), 0);
+        SetGWorld(reinterpret_cast<CGrafPtr>(parking.window()), GetMainDevice());
     }
     ~PortScope()
     {
@@ -31,7 +32,7 @@ public:
   };
 
   ToolboxTextParking()
-      : world_(0)
+      : window_(0)
   {
   }
   ~ToolboxTextParking()
@@ -39,9 +40,9 @@ public:
     this->destroy();
   }
   loka::app::scene::TextStoreBirth ensure();
-  GWorldPtr world() const
+  WindowPtr window() const
   {
-    return this->world_;
+    return this->window_;
   }
   loka::app::scene::TextStoreLedger &ledger()
   {
@@ -50,7 +51,11 @@ public:
   /** Ordinary controller safe point; visits only this controller's retired rows. */
   void drain()
   {
-    this->ledger_.drain();
+    if (this->ledger_.hasRetired())
+    {
+      PortScope port(*this);
+      this->ledger_.drain();
+    }
   }
   /** Idempotent shutdown while the derived controller still answers retire doors. */
   void destroy();
@@ -58,8 +63,9 @@ public:
 private:
   ToolboxTextParking(const ToolboxTextParking &);
   ToolboxTextParking &operator=(const ToolboxTextParking &);
-  // Twin of Win32TextParking. MLTE parks its objects on an offscreen port.
-  GWorldPtr world_;
+  // Like Win32TextParking, the controller creates this lazily and drains rows before disposal.
+  // The Window Manager lists it, but Loka never registers it with its window group.
+  WindowPtr window_;
   loka::app::scene::TextStoreLedger ledger_;
 };
 #endif

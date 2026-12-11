@@ -36,7 +36,8 @@ private:
   void draw();
   bool place(const Rect &);
   bool privileges(bool readOnly);
-  void park(WindowPtr, GWorldPtr);
+  static OSStatus attachToWindow(TXNObject, WindowPtr);
+  void park(WindowPtr, WindowPtr parkingWindow);
   void transferFrom(ToolboxTextStore &old)
   {
     transferView(old, *this);

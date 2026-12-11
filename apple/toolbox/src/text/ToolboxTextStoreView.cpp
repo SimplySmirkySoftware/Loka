@@ -4,6 +4,11 @@
 #include "app/text/TextViewValues.hpp"
 using namespace loka::app;
 
+OSStatus ToolboxTextStore::attachToWindow(TXNObject object, WindowPtr window)
+{
+  return TXNAttachObjectToWindow(object, reinterpret_cast<GWorldPtr>(window), true);
+}
+
 void ToolboxTextStore::focus(bool focused)
 {
   TXNFocus(this->object_, focused);
@@ -47,19 +52,19 @@ bool ToolboxTextStore::prepare(WindowPtr window,
                       offscreen + static_cast<long>(rect.right) - rect.left,
                       this->frame_);
   }
-  if (TXNAttachObjectToWindow(this->object_, reinterpret_cast<GWorldPtr>(window), true) == noErr
+  if (attachToWindow(this->object_, window) == noErr
       && TXNSetTXNObjectControls(this->object_, false, 1, &tag, &wrap) == noErr
       && this->privileges(presentation.readOnly()) && this->place(rect)
       && TXNSetSelection(this->object_, start, end) == noErr)
     return true;
-  this->park(window, parking.world());
+  this->park(window, parking.window());
   return false;
 }
-void ToolboxTextStore::park(WindowPtr window, GWorldPtr parking)
+void ToolboxTextStore::park(WindowPtr window, WindowPtr parkingWindow)
 {
   ToolboxPortScope port(window);
   this->focus(false);
-  const OSStatus status = TXNAttachObjectToWindow(this->object_, parking, false);
+  const OSStatus status = attachToWindow(this->object_, parkingWindow);
   assert(status == noErr);
   (void)status;
 }
