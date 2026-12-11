@@ -6,6 +6,8 @@ import type {App} from '../src/catalog.ts';
 const app: App = {id: 'Target', target: 'Target', name: 'Display 名; label', exportName: 'Factory',
   sourceDir: 'example/Display 名; label', js: 'nested/Payload.js'};
 const decode = (apps: unknown = [app], version: unknown = 1) => decodeCatalog(JSON.stringify({version, apps}));
+const v2 = <T extends {target: string; exportName: string}>(row: T) =>
+  ({...row, js: 'loka-web/' + row.target + '/' + row.exportName + '.js'});
 test('current example table preserves producer order and explicit identity', () => {
   const other = {...app, id: 'Second', target: 'Second'};
   const c = decode([app, other]); assert.equal(c.kind, 'catalog'); if (c.kind !== 'catalog') return;
@@ -13,8 +15,8 @@ test('current example table preserves producer order and explicit identity', () 
   assert.equal(currentExample(c, ''), c.apps[0]);
   assert.equal(currentExample(c, 'Second'), c.apps[1]);
   assert.equal('message' in currentExample(c, 'removed'), true);
-  assert.deepEqual(currentExample({kind: 'catalog', apps: []}, ''), {kind: 'empty', message: 'Web catalog empty; run Configure'});
-  const reversed = {kind: 'catalog' as const, apps: [other, app]};
+  assert.deepEqual(currentExample({kind: 'catalog', version: 1, apps: []}, ''), {kind: 'empty', message: 'Web catalog empty; run Configure'});
+  const reversed = {kind: 'catalog' as const, version: 1 as const, apps: [other, app]};
   assert.equal(currentExample(reversed, ''), other);
   assert.equal(currentExample(reversed, 'Target'), app);
 });
@@ -24,7 +26,7 @@ test('catalog diagnostics distinguish missing unreadable malformed unsupported a
     assert.equal(readCatalog('catalog', () => { throw error; }).kind, 'unreadable');
   }
   assert.equal(readCatalog('catalog', () => '{').kind, 'malformed');
-  assert.equal(decode([], 2).kind, 'unsupported');
+  assert.equal(decode([], 3).kind, 'unsupported');
   assert.equal(decode([]).kind, 'empty');
   for (const value of ['null', '[]', '{}', '1', '{"version":"1","apps":[]}', '{"version":1,"apps":{}}']) {
     assert.equal(decodeCatalog(value).kind, 'malformed', value);
@@ -88,7 +90,7 @@ test('distinct preview targets cannot share a source', () => {
 test('file preview lookup compares complete case-sensitive paths and exact stems', () => {
   const source = 'example/Tutorial/previews/Step3Node.cpp';
   const preview = {...app, sourceDir: 'example/Tutorial', source};
-  const catalog = {kind: 'catalog', apps: [app, preview]} as const;
+  const catalog = {kind: 'catalog', version: 1, apps: [app, preview]} as const;
   for (const file of [source, ...['hpp', 'h', 'cpp'].map(ext => 'example/Tutorial/src/Step3Node.' + ext)])
     assert.deepEqual(previewForFile(catalog, file), {kind: 'found', app: preview}, file);
   for (const [file, expected] of [
@@ -107,12 +109,49 @@ test('nested project matches its own sibling and reports its full missing row pa
   const sourceDir = 'example/group/demo', source = sourceDir + '/previews/Card.cpp';
   const preview = {...app, sourceDir, source};
   for (const file of [source, sourceDir + '/src/Card.hpp']) {
-    assert.deepEqual(previewForFile({kind: 'catalog', apps: [app, preview]}, file), {kind: 'found', app: preview});
-    assert.deepEqual(previewForFile({kind: 'catalog', apps: [app]}, file), {kind: 'unregistered', expected: source});
+    assert.deepEqual(previewForFile({kind: 'catalog', version: 1, apps: [app, preview]}, file), {kind: 'found', app: preview});
+    assert.deepEqual(previewForFile({kind: 'catalog', version: 1, apps: [app]}, file), {kind: 'unregistered', expected: source});
   }
 });
 
 test('an unregistrable stem has a distinct lookup outcome', () => {
   for (const file of ['src/My-Card.hpp', 'previews/My-Card.cpp', 'src/.hpp'])
-    assert.deepEqual(previewForFile({kind: 'catalog', apps: [app]}, 'example/Tutorial/' + file), {kind: 'invalidName'});
+    assert.deepEqual(previewForFile({kind: 'catalog', version: 1, apps: [app]}, 'example/Tutorial/' + file), {kind: 'invalidName'});
+});
+
+test('v2 source directories and preview paths have one spelling', () => {
+  for (const sourceDir of ['', './', './demo', 'demo/.', 'demo//sub', 'demo/', '..', 'a/../b',
+    '~app', '/demo', 'C:/demo', 'a\\b', '$<CONFIG>']) {
+    assert.equal(decode([v2({...app, sourceDir})], 2).kind, 'malformed', sourceDir);
+  }
+  for (const [sourceDir, source] of [['.', './previews/X.cpp'], ['.', 'previews/sub/X.cpp'],
+    ['components/ui', 'previews/X.cpp'], ['components/ui', 'components/ui/previews/Bad-Name.cpp']]) {
+    assert.equal(decode([v2({...app, sourceDir, source})], 2).kind, 'malformed', source);
+  }
+  assert.equal(decode([v2({...app, sourceDir: '.'})], 2).kind, 'catalog');
+  for (const js of ['Factory.js', 'loka-web/Factory.js', 'loka-web/Other/Factory.js', 'loka-web/Target/Other.js',
+    'loka-web/Target/sub/Factory.js', 'nested/Payload.js'])
+    assert.equal(decode([{...app, sourceDir: '.', js}], 2).kind, 'malformed', js);
+  assert.equal(decode([{...app, sourceDir: '.'}]).kind, 'malformed');
+  assert.equal(decode([{...app, sourceDir: 'example/./nested//'}]).kind, 'catalog');
+  assert.equal(decode([], 2).kind, 'empty');
+});
+
+test('v2 resolves the immediate src or previews owner, including an unregistered sibling', () => {
+  const root = v2({...app, sourceDir: '.', source: 'previews/Card.cpp'});
+  const nested = v2({...root, target: 'Nested', id: 'Nested', sourceDir: 'ui/名', source: 'ui/名/previews/Card.cpp'});
+  const catalog = decode([root, nested], 2);
+  assert.equal(catalog.kind, 'catalog');
+  if (catalog.kind !== 'catalog') return;
+  for (const [owner, row] of [['', root], ['ui/名/', nested]] as const) {
+    for (const file of ['src/Card.h', 'src/Card.hpp', 'src/Card.cpp', 'previews/Card.cpp'])
+      assert.deepEqual(previewForFile(catalog, owner + file), {kind: 'found', app: row});
+    assert.deepEqual(previewForFile(catalog, owner + 'src/card.hpp'),
+      {kind: 'unregistered', expected: owner + 'previews/card.cpp'});
+    assert.deepEqual(previewForFile(catalog, owner + 'src/My-Card.hpp'), {kind: 'invalidName'});
+    for (const file of ['Card.cpp', 'previews/assets/Card.cpp', 'src/sub/Card.hpp', 'previews/Card.h'])
+      assert.deepEqual(previewForFile(catalog, owner + file), {kind: 'unrelated'});
+  }
+  assert.deepEqual(previewForFile(catalog, 'other/src/Card.cpp'),
+    {kind: 'unregistered', expected: 'other/previews/Card.cpp'});
 });

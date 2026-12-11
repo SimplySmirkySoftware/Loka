@@ -454,7 +454,7 @@ for (const failure of ['missing', 'malformed', 'unsupported', 'empty', 'unreadab
     const f = fixture(t), {rmSync, mkdirSync, unlinkSync, writeFileSync} = await import('node:fs');
     const file = join(f.root, 'loka-web-apps.json'); rmSync(file);
     if (failure === 'unreadable') mkdirSync(file);
-    else if (failure !== 'missing') writeFileSync(file, failure === 'malformed' ? '{' : JSON.stringify({version: failure === 'unsupported' ? 2 : 1, apps: []}));
+    else if (failure !== 'missing') writeFileSync(file, failure === 'malformed' ? '{' : JSON.stringify({version: failure === 'unsupported' ? 3 : 1, apps: []}));
     await f.command('selectExample'); assert.match(f.errors[0], new RegExp(failure)); assert.equal(f.picks.length, 0);
     f.command('build'); assert.match(f.statuses.at(-1)!, new RegExp(failure + '; run Configure')); assert.equal(f.tasks.length, 0);
     f.command('open'); assert.match(f.panels[0].html, new RegExp(failure)); assert.doesNotMatch(f.panels[0].html, /<script/);
@@ -706,18 +706,24 @@ test('file command refuses before catalog access', t => {
   f.folders([]); f.command('thisFile'); assert.match(f.statuses.at(-1)!, /Open a workspace folder/);
   assert.equal(f.tasks.length + f.panels.length + f.writes.length, 0);
 });
-test('file lookup diagnostics distinguish missing file, missing row and unrelated editor', t => {
-  const f = editorFixture(t), example = join(f.root, 'example/Tutorial');
-  f.edit(join(example, 'src/Card.h')); f.command('thisFile');
-  assert.equal(f.statuses.at(-1), 'Loka: No registered preview; add previews/Card.cpp, make sure the example calls loka_add_web_previews in its CMakeLists, and run Configure');
-  mkdirSync(join(example, 'previews'), {recursive: true});
-  writeFileSync(join(example, 'previews/Card.cpp'), '');
-  f.command('thisFile');
-  assert.equal(f.statuses.at(-1), 'Loka: Preview absent from catalog; the example must call loka_add_web_previews in its CMakeLists, then run Configure');
-  f.edit(join(example, 'Card.h')); f.command('thisFile');
-  assert.match(f.statuses.at(-1)!, /No preview for this file; use Select Example/);
-  assert.equal(f.tasks.length + f.panels.length + f.writes.length, 0);
-});
+for (const [version, owner] of [[1, 'example/Tutorial'], [2, '.']] as const) {
+  test('v' + version + ' distinguishes missing file, missing row and unrelated editor', t => {
+    const f = fixture(t), directory = join(f.root, owner);
+    const row = f.apps[0], js = version === 1 ? row.js : 'loka-web/' + row.target + '/' + row.exportName + '.js';
+    f.catalog([{...row, sourceDir: owner, js}], f.root, version);
+    const expected = owner === '.' ? 'previews/Card.cpp' : owner + '/previews/Card.cpp';
+    f.edit(join(directory, 'src/Card.h')); f.command('thisFile');
+    assert.equal(f.statuses.at(-1), 'Loka: No registered preview; add ' + expected
+      + ', call loka_add_web_previews in the owning CMakeLists.txt, and run Configure');
+    mkdirSync(join(directory, 'previews'), {recursive: true});
+    writeFileSync(join(f.root, expected), '');
+    f.command('thisFile');
+    assert.equal(f.statuses.at(-1), 'Loka: Preview absent from catalog; call loka_add_web_previews in the owning CMakeLists.txt, then run Configure');
+    f.edit(join(directory, 'Card.h')); f.command('thisFile');
+    assert.match(f.statuses.at(-1)!, /No preview for this file; use Select Example/);
+    assert.equal(f.tasks.length + f.panels.length + f.writes.length, 0);
+  });
+}
 
 for (const finish of ['ack', 'timeout', 'new selection']) {
   test('pending file replacement on ' + finish, async t => {
@@ -899,4 +905,18 @@ test('an invalid preview stem advises another file name and Select Example', t =
   f.edit(join(f.root, 'example/Tutorial/src/My-Card.hpp')); f.command('thisFile');
   assert.equal(f.statuses.at(-1), 'Loka: A preview file name may contain only letters, digits and underscore. Use another file name and Select Example');
   assert.equal(f.tasks.length + f.panels.length + f.writes.length, 0);
+});
+
+test('v2 outside app grants only its target directory to the webview', t => {
+  const f = fixture(t);
+  const build = join(f.root, 'build/wasm/web');
+  f.settings.buildDirectory = 'build/wasm/web';
+  const target = 'OutsideWeb', directory = join(build, 'loka-web', target);
+  mkdirSync(directory, {recursive: true});
+  for (const ext of ['js', 'wasm']) writeFileSync(join(directory, 'OutsideFactory.' + ext), 'fixture');
+  f.catalog([{id: target, target, name: 'OutsideApp', exportName: 'OutsideFactory',
+    sourceDir: '.', js: 'loka-web/OutsideWeb/OutsideFactory.js'}], build, 2);
+  f.command('open');
+  const options = f.panels[0].options as {localResourceRoots: {fsPath: string}[]};
+  assert.deepEqual(options.localResourceRoots.map(uri => uri.fsPath), [directory]);
 });

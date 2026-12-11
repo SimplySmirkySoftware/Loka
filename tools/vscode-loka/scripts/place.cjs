@@ -130,7 +130,7 @@ function main(args) {
     interrupt('after-commit');
     const count = fs.readdirSync(owned.directory).filter(name => name.startsWith('gen-')).length;
     console.log(`Placed ${owned.directory}; ${count} generations. If Loka Preview is absent in Extensions, choose Install Workspace Extension; otherwise reopen the window.`
-      + (count > 20 ? ' Close all workspace windows and run npm run place:clean.' : ''));
+      + (count > 20 ? ' Close all workspace windows and rerun scripts/place.cjs with --clean and the same workspace path.' : ''));
   } finally {
     try { if (stage) fs.rmSync(stage, {recursive: true, force: true}); }
     finally { fs.rmdirSync(lock); }

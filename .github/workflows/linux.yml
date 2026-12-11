@@ -257,9 +257,17 @@ jobs:
           LOKA_REQUIRE_EMSDK=1 bash tests/scripts/WebFileAssetsTest.sh
       - name: Run outside Web app test
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        env:
+          LOKA_OUTSIDE_APP_STAGE: ${{ runner.temp }}/loka-outside-build
         run: |
           source ~/emsdk/emsdk_env.sh
           LOKA_REQUIRE_EMSDK=1 bash tests/scripts/WebOutsideAppTest.sh
+      - name: Preview the outside Web app and component in Chromium
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        env:
+          CHROMIUM: ${{ runner.temp }}/chromium/chrome-linux64/chrome
+          LOKA_REQUIRE_CHROMIUM: '1'
+        run: node tests/web/driver/outside-app.mjs "$RUNNER_TEMP/loka-outside-build"
       - name: Run JS adapter tests
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: |
