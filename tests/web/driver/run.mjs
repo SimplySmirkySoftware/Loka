@@ -19,7 +19,6 @@ import {runPopupCells} from './popup-cells.mjs';
 import {runCellCells} from './cell-cells.mjs';
 import {runComponentPreviewCells} from './component-preview-cells.mjs';
 import {runGridCells} from './grid-cells.mjs';
-import {renderPreviewHtml} from '../../../tools/vscode-loka/src/previewHtml.ts';
 
 const build=resolve(process.argv[2] || 'build/wasm/testing/web');
 const mineBuild=resolve('build/wasm/web/example/MineSweeper');
@@ -91,28 +90,9 @@ const server=createServer(async(req,res)=>{
     const file=basename(new URL(req.url,'http://localhost').pathname) || 'index.html';
     let data;
     const mode = new URL(req.url, 'http://localhost').searchParams.get('cell');
-    const component=previews.find(row=>row.id===mode);
     const artifact=previews.find(row=>file===basename(row.js) || file===basename(row.js,'.js')+'.wasm');
-    if(file === 'preview.html' && component) {
-      data=renderPreviewHtml({kind:'module', id:'preview-document', nonce:'preview-nonce',
-        cspSource:"'self'", skin:'web', exportName:component.exportName, source:component.source,
-        jsUri:basename(component.js), wasmUri:basename(component.js,'.js')+'.wasm'});
-    } else if(artifact) {
+    if(artifact) {
       data=await readFile(join(catalogRoot,artifact.js.slice(0,-3)+extname(file)));
-    } else if(file === 'preview.html') {
-      data = renderPreviewHtml({kind:'module', id:'preview-document', nonce:'preview-nonce',
-        cspSource: "'self'", skin: 'web', exportName: mode === 'mine' ? 'LokaMineWeb' : 'LokaHelloWeb',
-        jsUri: mode === 'mine' ? 'preview-mine.js' : mode === 'script-fail' ? 'missing-preview.js' : 'preview-module.js',
-        wasmUri: mode === 'mine' ? 'LokaMineWeb.wasm' : mode === 'wasm-fail' ? 'missing-preview.wasm' : 'LokaHelloWeb.wasm'});
-      if(mode?.startsWith('nonce-')) {
-        let index = 0;
-        data = data.replace(/<script nonce="preview-nonce"/g, match =>
-          index++ === Number(mode.slice(6)) ? '<script' : match);
-      }
-      if(mode === 'wasm-csp') data = data.replace(' &#39;wasm-unsafe-eval&#39;', '');
-    } else if(file === 'missing-preview.js') {
-      await new Promise(resolve => setTimeout(resolve, 100));
-      res.writeHead(404); res.end(); return;
     } else if(file === 'csp-allow.html' || file === 'csp-deny.html' || file.startsWith('csp-image-')) {
       const wasm=file !== 'csp-deny.html' ? " 'wasm-unsafe-eval'" : '';
       res.setHeader('Content-Security-Policy',`script-src 'nonce-X'${wasm}; connect-src 'self'; default-src 'none'${file === 'csp-image-allow.html' ? '; img-src blob:' : ''}`);
@@ -143,8 +123,8 @@ const server=createServer(async(req,res)=>{
         </script>`;
     } else if(file === 'LokaTutorialWeb.wasm') data=await readFile(join(tutorialBuild,file));
     else if(file === 'text-cells.js') data=await readFile(join(driverDir,file));
-    else if(file === 'LokaTutorialWeb.js' || file === 'LokaMineWeb.js' || file === 'skew.js' || file === 'LokaWebCounter.js' || file === 'LokaHelloWeb.js' || file === 'preview-module.js' || file === 'preview-mine.js') {
-      data=await readFile(file === 'LokaTutorialWeb.js' ? join(tutorialBuild,file) : (file === 'LokaMineWeb.js' || file === 'preview-mine.js') ? join(mineBuild,'LokaMineWeb.js') : (file === 'LokaHelloWeb.js' || file === 'preview-module.js') ? join(helloBuild,'LokaHelloWeb.js') : join(build,'LokaWebCounter.js'),'utf8');
+    else if(file === 'LokaTutorialWeb.js' || file === 'LokaMineWeb.js' || file === 'skew.js' || file === 'LokaWebCounter.js' || file === 'LokaHelloWeb.js') {
+      data=await readFile(file === 'LokaTutorialWeb.js' ? join(tutorialBuild,file) : file === 'LokaMineWeb.js' ? join(mineBuild,'LokaMineWeb.js') : file === 'LokaHelloWeb.js' ? join(helloBuild,'LokaHelloWeb.js') : join(build,'LokaWebCounter.js'),'utf8');
       // Driver-only closure access, never a production export or a C++ test-shaped door.
       const hook=`Module['textTest']={
         runsRow:token=>WebDOM.row(token),
@@ -163,27 +143,6 @@ const server=createServer(async(req,res)=>{
       const api=/Module\[['"]web['"]\]\s*=/g;
       assert.equal([...data.matchAll(api)].length,1,'one module API assignment');
       data=data.replace(api,match=>hook+match);
-      if(file === 'preview-module.js' || file === 'preview-mine.js') {
-        const factoryName = file === 'preview-mine.js' ? 'LokaMineWeb' : 'LokaHelloWeb';
-        data += `
-        // Driver-only observation of the real module; not a shipped shell API.
-        { const factory = ${factoryName};
-          ${factoryName} = options => {
-            const cell = new URL(location.href).searchParams.get('cell');
-            if(cell === 'throw') throw new Error('driver factory throw');
-            return factory(options).then(async module => {
-              window.observedModule = module;
-              window.startCalls = 0;
-              const start = module.web.start;
-              module.web.start = () => { ++window.startCalls; return start(); };
-              module.web.completed.then(() => { window.railSettled = true; });
-              if(cell === 'pending') await new Promise(resolve => setTimeout(resolve, 100));
-              return module;
-            });
-          };
-        }
-      `;
-      }
       if(file === 'skew.js') data=data.replace(/"fingerprint":\d+/, '"fingerprint":0');
     } else data=await readFile(join(build,file));
     const type={'.html':'text/html','.js':'application/javascript','.wasm':'application/wasm'}[extname(file)];
@@ -216,16 +175,6 @@ try {
     for(let i=0;i<100 && !await client.evaluate('!!window.ready || !!window.loadError');++i)
       await new Promise(resolve=>setTimeout(resolve,50));
   }
-  const injection = await client.send('Page.addScriptToEvaluateOnNewDocument', {source: `
-    window.messages = [];
-    window.railSettled = false;
-    window.acquireVsCodeApi = () => {
-      const cell = new URL(location.href).searchParams.get('cell');
-      if(['pending','script-fail','throw'].includes(cell)) queueMicrotask(() =>
-        dispatchEvent(new MessageEvent('message', {data:{id:'preview-document',type:'dispose'}})));
-      return {postMessage: message => messages.push({...message, settled:railSettled})};
-    };
-  `});
   async function previewWait(expression, expected = true) {
     for(let i=0; i<100; ++i) {
       if(await client.evaluate(expression) === expected) return;
@@ -233,57 +182,7 @@ try {
     }
     assert.equal(await client.evaluate(expression), expected, expression);
   }
-  const disposePreview = () => client.evaluate(`dispatchEvent(new MessageEvent('message',
-    {data:{id:'preview-document',type:'dispose'}}))`);
-  for(const cell of ['normal','mine','pending','wasm-fail','script-fail','throw',
-      'nonce-0','nonce-1','nonce-2','wasm-csp']) {
-    client.errors.length = 0;
-    await client.send('Page.navigate', {url:'http://127.0.0.1:'+server.address().port+'/preview.html?cell='+cell});
-    await previewWait(`location.search === '?cell=${cell}' && Array.isArray(window.messages)`);
-    if(cell.startsWith('nonce-') || cell === 'wasm-csp') {
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      assert.equal(await client.evaluate(`messages.filter(m=>m.type==='started').length`), 0);
-    } else if(['wasm-fail','script-fail','throw'].includes(cell)) {
-      await previewWait(`messages.some(m=>m.type==='error')`);
-      if(cell === 'wasm-fail') await disposePreview();
-      await previewWait(`messages.filter(m=>m.type==='absent').length === 1`);
-      await disposePreview();
-      assert.equal(await client.evaluate(`messages.filter(m=>m.type==='absent').length`), 1);
-      assert.equal(await client.evaluate(`messages.filter(m=>m.type==='completed').length`), 0);
-    } else {
-      if(cell === 'normal' || cell === 'mine') {
-        await previewWait(`messages.some(m=>m.type==='started' && m.status===0)`);
-        assert.equal(await client.evaluate(`messages.filter(m=>m.type==='completed').length`), 0);
-        assert.equal(await client.evaluate('railSettled'), false);
-        if(cell === 'mine') {
-          assert.equal(await client.evaluate("document.querySelectorAll('button').length"), 65);
-          assert.equal(await client.evaluate('observedModule.textTest.resources() > 0'), true);
-          await client.evaluate("[...document.querySelectorAll('button')].find(e=>e.textContent==='New Game').click()");
-          assert.equal(await client.evaluate("document.querySelectorAll('button').length"), 65);
-        } else {
-          assert.equal(await client.evaluate("document.body.textContent.includes('clicks: 0')"), true);
-          await client.evaluate("[...document.querySelectorAll('button')].find(e=>e.textContent==='Probe Button').click()");
-          await previewWait("document.body.textContent.includes('clicks: 1')");
-        }
-        await disposePreview();
-      }
-      await previewWait(`messages.filter(m=>m.type==='completed').length === 1`);
-      assert.equal(await client.evaluate('startCalls'), ['normal', 'mine'].includes(cell) ? 1 : 0);
-      assert.equal(await client.evaluate('observedModule.textTest.resources()'), 0);
-      assert.deepEqual(client.errors, [], 'preview shell runtime errors');
-      assert.equal(await client.evaluate(`messages.filter(m=>m.type==='completed' && !m.settled).length`), 0);
-      await disposePreview();
-      assert.equal(await client.evaluate(`messages.filter(m=>m.type==='completed').length`), 1);
-    }
-    console.log('preview shell '+cell+': passed');
-  }
-  client.errors.length = 0;
-  await runComponentPreviewCells(client, async id => {
-    await client.send('Page.navigate', {url:'http://127.0.0.1:'+server.address().port+'/preview.html?cell='+id});
-    await previewWait(`location.search === '?cell=${id}' && window.messages?.some(m=>m.type==='started' && m.status===0)`);
-  }, previewWait, disposePreview);
-  await client.send('Page.removeScriptToEvaluateOnNewDocument', {identifier:injection.identifier});
-  client.errors.length = 0; // Negative CSP/load cells deliberately produce errors.
+  await runComponentPreviewCells(client, navigate, previews, previewWait);
   await navigate('index.html');
   await client.evaluate('document.body.style.direction="rtl";fixture._fixture_configure(-1,0);web.start()');
   const scrollInfo=await client.evaluate(`(() => {

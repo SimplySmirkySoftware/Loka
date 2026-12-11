@@ -61,9 +61,9 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
   ];
   mkdirSync(join(root, 'other'));
   for (const ext of ['js', 'wasm']) writeFileSync(join(root, 'other', 'Payload.' + ext), 'fixture');
-  const catalog = (rows: readonly App[] = apps, directory = root, version = 1) => {
+  const catalog = (rows: readonly App[] = apps, directory = root, version = 1, skins?: readonly string[]) => {
     mkdirSync(directory, {recursive: true});
-    writeFileSync(join(directory, 'loka-web-apps.json'), JSON.stringify({version, apps: rows}));
+    writeFileSync(join(directory, 'loka-web-apps.json'), JSON.stringify({version, skins, apps: rows}));
   };
   catalog();
   const use = (label: string) => assert.ok(subscriptions.find(s => s.label === label)?.active, label + ' use after disposal');

@@ -3,6 +3,10 @@ include_guard(GLOBAL)
 # Functions can be called in the parent project after Loka's directory closes.
 get_filename_component(_rail_dir "${CMAKE_CURRENT_LIST_DIR}/../web" ABSOLUTE)
 set_property(GLOBAL PROPERTY LOKA_WEB_RAIL_DIR "${_rail_dir}")
+include("${CMAKE_CURRENT_LIST_DIR}/LokaWebSkinNames.cmake")
+list(JOIN LOKA_WEB_SKIN_NAMES "," _skins)
+set_property(GLOBAL PROPERTY LOKA_WEB_CATALOG_SKINS "${_skins}")
+
 # Only Loka's root selects the build mode. A consumer may already have
 # included these helper definitions in a different directory.
 function(_loka_web_project_mode OUT)
@@ -108,7 +112,8 @@ function(loka_finalize_web_apps)
   else()
     set(_version 1)
   endif()
-  set(_catalog "{\"version\":${_version},\"apps\":[")
+  get_property(_skins GLOBAL PROPERTY LOKA_WEB_CATALOG_SKINS)
+  set(_catalog "{\"version\":${_version},\"skins\":[${_skins}],\"apps\":[")
   set(_separator "")
   foreach(_kind IN ITEMS APP PREVIEW)
     get_property(_indices GLOBAL PROPERTY LOKA_WEB_${_kind}_INDICES)
