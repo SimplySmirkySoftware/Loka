@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+SKINS = [row['name'] for row in json.loads((ROOT / 'tools/style-vocab.json').read_text())['webSkins']]
 
 
 def main():
@@ -30,7 +31,7 @@ def main():
     missing = required.difference(target for _, target, _ in examples)
     if missing:
         raise AssertionError(f'Missing sample previews: {sorted(missing)}')
-    wanted = {'version': 1, 'apps': []}
+    wanted = {'version': 1, 'skins': SKINS, 'apps': []}
     for name, target, stem in examples:
         directory = f'example/{name}'
         row = {'id': target, 'name': name, 'target': target, 'exportName': target,

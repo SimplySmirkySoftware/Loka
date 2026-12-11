@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+SKINS = [row['name'] for row in json.loads((ROOT / 'tools/style-vocab.json').read_text())['webSkins']]
 
 
 def bracket(value):
@@ -23,7 +24,8 @@ class WebAppCatalogTest(unittest.TestCase):
         self.root = Path(self.temp.name) / 'source'
         self.binary = Path(self.temp.name) / 'binary'
         (self.root / 'cmake').mkdir(parents=True)
-        shutil.copyfile(ROOT / 'cmake/LokaWebApp.cmake', self.root / 'cmake/LokaWebApp.cmake')
+        for name in ('LokaWebApp.cmake', 'LokaWebSkinNames.cmake'):
+            shutil.copyfile(ROOT / 'cmake' / name, self.root / 'cmake' / name)
         (self.root / 'web/entry').mkdir(parents=True)
         (self.root / 'web/entry/WebEntry.cpp').write_text('int main() { return 0; }\n')
         self.header = '''cmake_minimum_required(VERSION 3.15)
@@ -61,7 +63,7 @@ add_library(LokaWebCore INTERFACE)
         body += self.app('example-other/Decoy', 'Decoy', 'DecoyFactory')
         body += self.app('example', 'ExampleRoot', 'RootFactory')
         data = self.configure(body)
-        self.assertEqual(data, {'version': 1, 'apps': [{
+        self.assertEqual(data, {'version': 1, 'skins': SKINS, 'apps': [{
             'id': 'HelloTarget', 'name': 'Hello World 日本', 'target': 'HelloTarget',
             'exportName': 'HelloFactory', 'sourceDir': 'example/Hello World 日本',
             'js': 'example/Hello World 日本/HelloFactory.js'}]})
@@ -89,7 +91,7 @@ add_library(LokaWebCore INTERFACE)
         # Stale artifacts must not restore a removed registration.
         artifact = self.binary / 'example/Hello World 日本/HelloFactory.js'
         artifact.write_text('stale')
-        self.assertEqual(self.configure(''), {'version': 1, 'apps': []})
+        self.assertEqual(self.configure(''), {'version': 1, 'skins': SKINS, 'apps': []})
         self.assertTrue(artifact.exists())
 
     def test_semicolon_registration(self):

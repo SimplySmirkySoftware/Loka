@@ -2,7 +2,7 @@ import type {App} from './catalog.ts';
 import {createMailbox} from './mailbox.ts';
 
 /** File build destination fixed at build acceptance, including the folder URI used for preferences. */
-export type FilePreview = Readonly<{app: App; directory: string; folderUri: string}>;
+export type FilePreview = Readonly<{app: App; skins?: readonly string[]; directory: string; folderUri: string}>;
 
 /** Immutable admitted task input, retained through acquisition and completion. */
 export type Operation = Readonly<{cwd: string; origin: 'COMMAND' | 'SAVE'} & ({kind: 'CONFIGURE'; command: string}

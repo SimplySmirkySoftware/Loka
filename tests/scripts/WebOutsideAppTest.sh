@@ -68,7 +68,7 @@ JS
 check_flags OFF
 cmake --build "$build" --target OutsideWeb OutsidePreview_Picture
 
-node - "$build" "$src" <<'JS'
+node - "$build" "$src" "$repo/tools/style-vocab.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -83,7 +83,8 @@ async function run() {
       exportName: 'OutsidePreview_Picture', sourceDir: '.',
       js: 'loka-web/OutsidePreview_Picture/OutsidePreview_Picture.js', source: 'previews/Picture.cpp'}
   ];
-  assert.deepEqual(require(path.join(build, 'loka-web-apps.json')), {version: 2, apps});
+  const skins = require(process.argv[4]).webSkins.map(row => row.name);
+  assert.deepEqual(require(path.join(build, 'loka-web-apps.json')), {version: 2, skins, apps});
   for (const row of apps) {
     const js = path.join(build, row.js);
     const wasm = fs.readFileSync(js.replace(/\.js$/, '.wasm'));
