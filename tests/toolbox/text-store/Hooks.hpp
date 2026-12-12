@@ -91,6 +91,7 @@ namespace loka
       {
         static ToolboxTextParking &parking(::ToolboxScenePlatformController &);
         static void mount(::ToolboxWindow &, ::ToolboxScenePlatformController *);
+        static bool editRow(::ToolboxScenePlatformController &, ::ToolboxDocumentViewContext &);
         static void render(::ToolboxScenePlatformController &, ::ToolboxDocumentViewContext &);
         static bool attach(class ::ToolboxScenePlatformController &,
                            loka::app::scene::TextStoreRow &,
