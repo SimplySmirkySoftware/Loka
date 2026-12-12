@@ -842,10 +842,12 @@ namespace
     privilegeRows(native, controller, app, *ViewRoot::mounted);
     TextDocument &document = ViewRoot::mounted->text;
     const TextReplacement seed = replacement("0123456789", 10);
+    // The privilege rows leave a live store in this document, so this seed is a replacement.
+    TextStoreRow *const outgoing = controller.fresh;
     viewValue("file-born document", "post result", document.replace(seed), POST_ACCEPTED);
     app.reconcileAtCompletion();
     TextStoreRow *row = controller.fresh;
-    if (!row)
+    if (!row || row == outgoing || document.replaceReply()->get().kind() != Reply<TextReplacement>::GRANTED)
     {
       viewFlag("ready store", false);
       return;

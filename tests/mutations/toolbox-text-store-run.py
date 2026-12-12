@@ -21,7 +21,8 @@ BINARY = Path("build/retro68/ppc/Release/tests/toolbox/text-store/LokaToolboxTex
 # its own directory so the HFS application name and resource fork stay intact.
 MUTATIONS = {
     "keep-row-on-privilege-error": (CONTROLLER,
-        "if (!store.privileges(presentation.readOnly()))", "if (!store.privileges(presentation.readOnly()) && false)"),
+        "this->retireEditTextControl(store.attachedView(), scene::NATIVE_HINT_DEFAULT);\n    this->window_->requestInvalidate();",
+        "this->window_->requestInvalidate();"),
     "no-invalidate-on-privilege-error": (CONTROLLER,
         "this->retireEditTextControl(store.attachedView(), scene::NATIVE_HINT_DEFAULT);\n    this->window_->requestInvalidate();",
         "this->retireEditTextControl(store.attachedView(), scene::NATIVE_HINT_DEFAULT);"),

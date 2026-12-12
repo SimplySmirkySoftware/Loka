@@ -234,13 +234,20 @@ void privilegeTrial(
   // Known behavior, measured on Mac OS 9.2.1 J: the direct Clear/Redo door checks the store link and the
   // requested privilege, never the edit row, so it still edits a read-write body whose row was retired.
   // No product path reaches that door today (the routed commands above need the row). Whoever gives Clear
-  // or Redo a public route must send it through the row; these rows then turn red and are rewritten.
+  // or Redo a public route must gate it on the row and add a row that drives that route with a retired row;
+  // these two rows call the door directly and would stay green.
   if (trial == RW_CLEAR || trial == RW_REDO)
   {
     ViewCheck direct(trial == RW_CLEAR ? "direct native Clear is not gated by the retired RW row"
                                        : "direct native Redo is not gated by the retired RW row");
     direct.value("handled", view->editNative(trial == RW_CLEAR ? TOOLBOX_DOCUMENT_CLEAR : TOOLBOX_DOCUMENT_REDO), true);
-    direct.value("body edited", !nativeBody(object, privilegeBody, 11), true).finish();
+    static const UInt16 cleared[] = {'0', '1', '5', '6', '7', '8', '9', 'x'};
+    static const UInt16 redone[] = {'y', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'x'};
+    direct
+        .value("body after the command",
+               trial == RW_CLEAR ? nativeBody(object, cleared, 8) : nativeBody(object, redone, 12),
+               true)
+        .finish();
     return;
   }
 
