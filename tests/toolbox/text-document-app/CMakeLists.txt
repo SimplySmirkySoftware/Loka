@@ -1,0 +1,7 @@
+add_application(LokaToolboxTextDocumentApp main.cpp Scrap.cpp ../unicode-lifecycle/Size.r)
+loka_toolbox_unicode(LokaToolboxTextDocumentApp)
+loka_enable_warnings(LokaToolboxTextDocumentApp)
+set_target_properties(LokaToolboxTextDocumentApp PROPERTIES
+  CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
+target_compile_options(LokaToolboxTextDocumentApp PRIVATE -fno-rtti)
+target_compile_definitions(LokaToolboxTextDocumentApp PRIVATE LOKA_RETRO68=1)
