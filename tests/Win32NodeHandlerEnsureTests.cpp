@@ -3676,6 +3676,62 @@ void testWin32TextEnvironmentCompletion()
   LOKA_VERIFY(window.textEnvironmentRevision().get() == initial + 3);
 }
 
+void testWin32TextHeight()
+{
+  using namespace loka::app;
+  using namespace loka::app::scene;
+  HWND root = attributedHost();
+  {
+    const RailMetrics metrics = loka::win32::DefaultRailMetrics();
+    const UINT initialDpi = loka::win32::Win32DisplayScale::forWindow(root).dpi();
+    Win32ScenePlatformController controller(root, loka::win32::Win32DisplayScale(initialDpi, metrics));
+    RegisterWin32BuiltInSupport(controller);
+    const char *samples[] = {"abc", "aa bb cc", "a\nb"};
+    const short widths[] = {0, 7, 16, 28};
+    const TextWrap modes[] = {TEXT_WRAP_NONE, TEXT_WRAP_CHAR, TEXT_WRAP_WORD};
+    const UINT resolutions[] = {initialDpi, 96, 120};
+    for (unsigned d = 0; d < 3; ++d)
+    {
+      if (d > 0 && resolutions[d] == initialDpi)
+        continue;
+      controller.updateDisplayScale(loka::win32::Win32DisplayScale(resolutions[d], metrics));
+      for (unsigned l = 0; l < 3; ++l)
+        for (unsigned m = 0; m < 3; ++m)
+        {
+          TextProps props(samples[l]);
+          props.blockStyle_.wrap(modes[m]);
+          TextNode text(props);
+          projectFontText(controller, root, text);
+          Win32TextContext *leaf = static_cast<Win32TextContext *>(text.getContext());
+          for (unsigned w = 0; w < 4; ++w)
+          {
+            int answer = -1;
+            LOKA_VERIFY(controller.queryTextHeight(
+                props.text_->get(), props.resolvedTextStyle(), props.blockStyle_, widths[w], answer));
+            for (short x = 0; x <= 4; ++x)
+            {
+              LayoutState seat = attributedSeat(widths[w]);
+              seat.x = x;
+              const int height = leaf->layout(&controller, seat) - seat.y;
+              LOKA_VERIFY(height > 0 && height == seat.height);
+              if (x == 0)
+                LOKA_VERIFY(height == answer);
+              else
+                std::printf("[estimate] dpi=%u sample=%u wrap=%u width=%d x=%d leaf-query=%d lu\n",
+                            resolutions[d],
+                            l,
+                            m,
+                            widths[w],
+                            x,
+                            height - answer);
+            }
+          }
+        }
+    }
+  }
+  LOKA_VERIFY(DestroyWindow(root));
+}
+
 void testWin32TextFamilyDpiReplacement()
 {
   using namespace loka::app;

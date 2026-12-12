@@ -1357,6 +1357,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   target_link_libraries(LokaWin32AttributedTextHostTests PRIVATE LokaCommonTesting)
   loka_enable_warnings(LokaWin32AttributedTextHostTests)
   set_target_properties(LokaWin32AttributedTextHostTests PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
+  add_test(NAME testWin32TextHeightHost COMMAND LokaWin32AttributedTextHostTests text-height)
   add_test(NAME LokaWin32AttributedTextHostTests COMMAND LokaWin32AttributedTextHostTests)
 
   # Isolated S1 pool simulation: deny Source and count global new during reclaim.

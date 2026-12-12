@@ -16,6 +16,7 @@ namespace win32_host
   HGDIOBJ restoreFont = 0;
   int refusedRestores = 0, restoreAttempts = 0, acquisitions = 0, releaseAttempts = 0, releases = 0;
   std::map<HDC, int> borrowedDCs;
+  bool failDrawText = false;
   bool failDC = false, failMetrics = false, failConversion = false;
   std::vector<HWND> windows;
   WNDPROC attributedProc = 0, rectSurfaceProc = 0;
@@ -392,7 +393,7 @@ BOOL BitBlt(HDC, int, int, int, int, HDC, int, int, DWORD)
 int DrawTextW(HDC dc, LPCWSTR text, int, RECT *r, UINT flags)
 {
   ++win32_host::drawMeasures;
-  if (win32_host::failMeasure)
+  if (win32_host::failDrawText || win32_host::failMeasure)
     return 0;
   int width = static_cast<int>(std::wcslen(text)) * dc->font->advance;
   int lines = 1;

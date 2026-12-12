@@ -1243,7 +1243,7 @@ another Canvas traversal. An eligible immediate delta from a READY predecessor
 reads one source row for UPDATE or INSERT and zero for REMOVE. A rebuild reads
 up to N rows and reuses any delta sample.
 
-Null, Web and Toolbox support this query. Null's multiline line frames use
+Null, Web, Toolbox and Win32 support this query. Null's multiline line frames use
 `std::vector::reserve`, whose allocation failure cannot be reported as a
 refusal. Web measures with the same build its Text leaves use; a refused
 canvas service or snapshot allocation declines, but text that cannot lend its
@@ -1251,8 +1251,13 @@ UTF-8 bytes is copied through a `std::string`, whose allocation failure cannot
 be reported either. Toolbox borrows the window port and counts wrapped native
 lines using the same geometry as Text. A refused native byte table declines the
 query. UTF-8 collection uses a temporary `std::string` whose internal allocation
-failure cannot be reported. Other rails currently decline it. The planned Win32 measurement uses origin zero, so even at default
-scaling its height will be an estimate near wrap thresholds.
+failure cannot be reported. On Windows the query measures at x = 0. At a
+fractional window scale (including the default window at 100%), a label's pixel
+width depends on where it is placed, so the answer is an estimate near a line
+break. Win32 declines when the line table's checked storage refuses allocation.
+Its joined lines use `std::wstring`, and building the table collects UTF-8 in a
+`std::string`; those strings cannot report internal allocation failures. Other
+rails currently decline the query.
 
 The seat recipe covers one complete component. Size its positive maximum for the
 largest window you intend to display. For viewport height H ≥ 1, minimum row

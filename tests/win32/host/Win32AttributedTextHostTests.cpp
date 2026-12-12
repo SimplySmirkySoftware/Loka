@@ -134,6 +134,7 @@ BOOL ExtTextOutW(HDC dc, int x, int y, UINT flags, const RECT *clip, const WCHAR
 }
 #include "Win32FittingPins.inc"
 #include "Win32MeasurementPins.inc"
+#include "Win32TextHeightPins.inc"
 #include "Win32LinkHitPins.inc"
 #include "Win32LinkPressPins.inc"
 namespace loka
@@ -347,6 +348,11 @@ static void pinStaticTextColor()
 
 int main(int argc, char **argv)
 {
+  if (argc == 2 && std::strcmp(argv[1], "text-height") == 0)
+  {
+    pinTextHeight();
+    return 0;
+  }
   pinLinkPressPartialPresentation();
   pinLinkPressProcedure();
   pinLinkPressHistory();
