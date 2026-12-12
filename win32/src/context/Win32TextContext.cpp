@@ -102,8 +102,8 @@ namespace
     ZeroMemory(&metrics, sizeof(metrics)); // MSVC C4701: the success flag, not the struct, gates the read
     const bool measured = previous && previous != HGDI_ERROR && GetTextMetricsW(hdc, &metrics) != FALSE;
     const bool restored = previous && previous != HGDI_ERROR && RestoreFont(hdc, previous);
-    ReleaseDC(hwnd, hdc);
-    if (!measured || !restored)
+    const bool released = ReleaseDC(hwnd, hdc) != 0;
+    if (!measured || !restored || !released)
       return false;
     const int measuredHeight = controller->displayScale().measurementToLu(metrics.tmHeight + metrics.tmExternalLeading);
     height = measuredHeight > fallback ? measuredHeight : fallback;
@@ -196,8 +196,8 @@ namespace
     if (!dc)
       return false;
     const bool joined = run.build(table, nativeWidth, dc, *controller) && table.joinLines(wide);
-    ReleaseDC(hwnd, dc);
-    if (!joined || wide.find(L'\0') != std::wstring::npos
+    const bool released = ReleaseDC(hwnd, dc) != 0;
+    if (!released || !joined || wide.find(L'\0') != std::wstring::npos
         || !MeasureTextHeightForWidth(hwnd, controller, wide, nativeWidth, drawingFont, height))
       return false;
     if (lines)
@@ -245,8 +245,8 @@ bool Win32TextContext::measureTextRect(HWND hwnd, HFONT font, const std::wstring
   const UINT flags = DT_LEFT | DT_NOPREFIX | DT_CALCRECT;
   const bool measured = selected && DrawTextW(hdc, wide.c_str(), -1, &rect, flags) != 0;
   const bool restored = !font || (selected && RestoreFont(hdc, previousFont));
-  ReleaseDC(hwnd, hdc);
-  return measured && restored;
+  const bool released = ReleaseDC(hwnd, hdc) != 0;
+  return measured && restored && released;
 }
 
 Win32NaturalAnswer Win32TextContext::measureNaturalWidth(const loka::app::TextNode *node,

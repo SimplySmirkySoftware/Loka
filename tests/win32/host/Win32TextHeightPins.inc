@@ -205,6 +205,50 @@ namespace
     LOKA_VERIFY(leaf->layout(&controller, seat) == 21 && reads == before + 1);
   }
 
+  void refuseHeightRelease(void *argument)
+  {
+    using namespace win32_host;
+    int &remaining = *static_cast<int *>(argument);
+    if (--remaining == 0)
+      refuseRelease = true;
+    else
+      pressHook.arm(PRESS_GET_DC, refuseHeightRelease, argument);
+  }
+
+  void pinHeightRelease(Win32ScenePlatformController &controller,
+                        HostWindow &root,
+                        const TextStyle &style,
+                        const BlockStyle &block,
+                        int borrow)
+  {
+    using namespace win32_host;
+    TextProps props("abc");
+    props.textStyle_ = style;
+    props.blockStyle_ = block;
+    TextNode node(props);
+    Win32TextContext *leaf = new Win32TextContext(&controller, &root, 0, 0, 8, 20, &node);
+    node.setContext(leaf);
+    int remaining = borrow;
+    int attempts = releaseAttempts;
+    int answer = -7;
+    pressHook.arm(PRESS_GET_DC, refuseHeightRelease, &remaining);
+    LOKA_VERIFY(!controller.queryTextHeight(String("abc"), style, block, 8, answer) && answer == -7);
+    LOKA_VERIFY(releaseAttempts == attempts + borrow && borrowedDCs[&root.dc] == 1);
+    refuseRelease = false;
+    LOKA_VERIFY(ReleaseDC(&root, &root.dc));
+
+    remaining = borrow;
+    attempts = releaseAttempts;
+    LayoutState seat;
+    seat.width = 8;
+    pressHook.arm(PRESS_GET_DC, refuseHeightRelease, &remaining);
+    LOKA_VERIFY(leaf->layout(&controller, seat) == 0 && seat.height == 0);
+    HWND window = leaf->hwnd();
+    LOKA_VERIFY(releaseAttempts == attempts + borrow && borrowedDCs[&window->dc] == 1);
+    refuseRelease = false;
+    LOKA_VERIFY(ReleaseDC(window, &window->dc));
+  }
+
   void pinTextHeight()
   {
     using namespace win32_host;
@@ -254,6 +298,16 @@ namespace
     const int leading = large->leading;
     large->leading = SHRT_MAX / 2;
     LOKA_VERIFY(!checkedTextHeight(controller, root, String("a\nb"), Italic, wrap, 0, answer));
+    large->leading = SHRT_MAX - large->ascent - large->descent;
+    LOKA_VERIFY(checkedTextHeight(controller, root, value, Italic, BlockStyle(), 8, answer) && answer == SHRT_MAX);
+    {
+      TextNode node((Text("abc") + Italic).props);
+      Win32TextContext *leaf = new Win32TextContext(&controller, &root, 0, 0, 8, 20, &node);
+      node.setContext(leaf);
+      LayoutState seat;
+      seat.width = 8;
+      LOKA_VERIFY(leaf->layout(&controller, seat) == SHRT_MAX && seat.height == SHRT_MAX);
+    }
     large->leading = leading;
 
     LOKA_VERIFY(!checkedTextHeight(controller, root, value, Italic, wrap, -1, answer));
@@ -311,6 +365,11 @@ namespace
     LOKA_VERIFY(leaf->layout(&controller, seat) == advance && measurementCalls() == calls);
     LOKA_VERIFY(requests == initialRequests && !controller.deferredRetries.pending());
 
+    Win32ScenePlatformController releaseController;
+    releaseController.rootHwnd_ = &root;
+    pinHeightRelease(releaseController, root, Italic, BlockStyle(), 1);
+    pinHeightRelease(releaseController, root, TextStyle(), wrap, 1);
+    pinHeightRelease(releaseController, root, TextStyle(), wrap, 2);
     pinHeightReadOrder(root);
     pinMeasuredWinRows(controller);
 
