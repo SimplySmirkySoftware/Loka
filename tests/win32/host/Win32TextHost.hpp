@@ -65,6 +65,11 @@ public:
   {
     return this->rootHwnd_;
   }
+  virtual bool queryTextHeight(const loka::core::String &text,
+                               const loka::app::TextStyle &style,
+                               const loka::app::BlockStyle &block,
+                               int width,
+                               int &out) const;
   HWND rootHwnd() const
   {
     return this->rootHwnd_;

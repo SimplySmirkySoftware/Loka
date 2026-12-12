@@ -76,6 +76,7 @@ void testWin32CardBandsLifecycleAndRepaint();
 void testWin32CardBandPaintOnlyClassification();
 
 void testWin32TextEnvironmentCompletion();
+void testWin32TextHeight();
 void testWin32TextFamilyDpiReplacement();
 void testWin32TextFamilyGeometry();
 
