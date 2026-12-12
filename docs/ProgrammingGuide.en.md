@@ -1255,8 +1255,8 @@ failure cannot be reported. On Windows the query measures at x = 0. At a
 fractional window scale (including the default window at 100%), a label's pixel
 width depends on where it is placed, so the answer is an estimate near a line
 break. Win32 declines when the line table's checked storage refuses allocation.
-Its joined lines use `std::wstring`, and building the table collects UTF-8 in a
-`std::string`; those strings cannot report internal allocation failures. Other
+Win32 cannot report internal allocation failures in the UTF-8 collection string
+(`std::string`), the UTF-32 decode buffer, or the joined lines (`std::wstring`). Other
 rails currently decline the query.
 
 The seat recipe covers one complete component. Size its positive maximum for the

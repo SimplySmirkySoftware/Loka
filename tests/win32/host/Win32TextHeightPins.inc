@@ -36,7 +36,8 @@ namespace
     TextNode node(props);
     Win32TextContext *leaf = new Win32TextContext(&controller, &root, 0, 0, 40, 20, &node);
     node.setContext(leaf);
-    const bool wrapped = block.hasWrap_ && block.wrap_ != TEXT_WRAP_NONE && !block.hasTruncation_;
+    const bool wrapped = block.hasWrap_ && block.wrap_ != TEXT_WRAP_NONE
+                         && !(block.hasTruncation_ && block.truncation_ == TEXT_TRUNCATION_ELLIPSIS);
     for (short width = 0; width <= 40; ++width)
     {
       int answer = -1;
@@ -215,6 +216,7 @@ namespace
     controller.rootHwnd_ = &root;
     const TextStyle styles[] = {TextStyle(), FontSize<24>(), Italic};
     const TextWrap wraps[] = {TEXT_WRAP_NONE, TEXT_WRAP_NONE, TEXT_WRAP_CHAR, TEXT_WRAP_WORD};
+    const TextTruncation truncations[] = {TEXT_TRUNCATION_NONE, TEXT_TRUNCATION_CLIP, TEXT_TRUNCATION_ELLIPSIS};
     const char *labels[] = {"", "x", "abc", "a\nb", "ab\n", "aa bb cc", "a\n\nb c"};
     const BlockStyle wrap = BlockStyle().wrap(TEXT_WRAP_CHAR);
     const String value("abc");
@@ -223,6 +225,20 @@ namespace
     restoreFont = &original;
     LOKA_VERIFY(checkedTextHeight(controller, root, value, Italic, wrap, 8, answer) && answer == 89);
     LOKA_VERIFY(acquisitions == acquired + 3 && restoreAttempts == restored + 3);
+    refusedRestores = 1;
+    answer = -7;
+    LOKA_VERIFY(!controller.queryTextHeight(value, Italic, BlockStyle(), 8, answer));
+    LOKA_VERIFY(refusedRestores == 0 && answer == -7 && borrowedDCs[&root.dc] == 0);
+    root.dc.font = &original; // The fake persists the selection after ReleaseDC.
+    // Refuse the final SelectObject in the wrapped query, the rectangle font restore.
+    const int beforeSelections = selections;
+    LOKA_VERIFY(checkedTextHeight(controller, root, value, Italic, wrap, 8, answer));
+    refuseSelection = selections + (selections - beforeSelections);
+    answer = -7;
+    LOKA_VERIFY(!controller.queryTextHeight(value, Italic, wrap, 8, answer));
+    LOKA_VERIFY(selections == refuseSelection && answer == -7 && borrowedDCs[&root.dc] == 0);
+    refuseSelection = 0;
+    root.dc.font = &original;
     restoreFont = 0;
     LOKA_VERIFY(checkedTextHeight(controller, root, String("a\nb"), styles[0], wrap, 0, answer) && answer == 34);
     LOKA_VERIFY(checkedTextHeight(controller, root, String("ab\n"), styles[0], wrap, 0, answer) && answer == 34);
@@ -264,6 +280,19 @@ namespace
     LOKA_VERIFY(!checkedTextHeight(controller, root, value, Italic, wrap, 8, answer));
     loka::core::testing::allowLokaAllocRaw();
 
+    {
+      const String embedded(std::string("a\0b", 3));
+      LOKA_VERIFY(!checkedTextHeight(controller, root, embedded, styles[0], wrap, 40, answer));
+      Win32ScenePlatformController leafController;
+      leafController.rootHwnd_ = &root;
+      TextNode node((Text(embedded) + wrap).props);
+      Win32TextContext *leaf = new Win32TextContext(&leafController, &root, 0, 0, 40, 20, &node);
+      node.setContext(leaf);
+      LayoutState seat;
+      seat.width = 40;
+      LOKA_VERIFY(leaf->layout(&leafController, seat) == 0 && seat.height == 0);
+    }
+
     TextNode live((Text("live text") + wrap).props);
     Win32TextContext *leaf = new Win32TextContext(&controller, &root, 0, 0, 12, 20, &live);
     live.setContext(leaf);
@@ -292,14 +321,14 @@ namespace
       for (unsigned l = 0; l < sizeof(labels) / sizeof(labels[0]); ++l)
         for (unsigned s = 0; s < 3; ++s)
           for (unsigned w = 0; w < 4; ++w)
-            for (unsigned t = 0; t < 2; ++t)
+            for (unsigned t = 0; t <= sizeof(truncations) / sizeof(truncations[0]); ++t)
               for (unsigned a = 0; a < 2; ++a)
               {
                 BlockStyle block;
                 if (w)
                   block.wrap(wraps[w]);
                 if (t)
-                  block.truncation(TEXT_TRUNCATION_ELLIPSIS);
+                  block.truncation(truncations[t - 1]);
                 block.align(a ? TEXT_ALIGN_CENTER : TEXT_ALIGN_LEFT);
                 sweepTextHeight(controller, root, labels[l], styles[s], block, largest);
               }

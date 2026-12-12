@@ -3689,44 +3689,51 @@ void testWin32TextHeight()
     const char *samples[] = {"abc", "aa bb cc", "a\nb"};
     const short widths[] = {0, 7, 16, 28};
     const TextWrap modes[] = {TEXT_WRAP_NONE, TEXT_WRAP_CHAR, TEXT_WRAP_WORD};
+    const TextTruncation truncations[] = {TEXT_TRUNCATION_NONE, TEXT_TRUNCATION_CLIP, TEXT_TRUNCATION_ELLIPSIS};
     const UINT resolutions[] = {initialDpi, 96, 120};
     for (unsigned d = 0; d < 3; ++d)
     {
       if (d > 0 && resolutions[d] == initialDpi)
         continue;
       controller.updateDisplayScale(loka::win32::Win32DisplayScale(resolutions[d], metrics));
+      const UINT observedDpi = controller.displayScale().dpi();
+      LOKA_VERIFY(observedDpi == resolutions[d]);
       for (unsigned l = 0; l < 3; ++l)
         for (unsigned m = 0; m < 3; ++m)
-        {
-          TextProps props(samples[l]);
-          props.blockStyle_.wrap(modes[m]);
-          TextNode text(props);
-          projectFontText(controller, root, text);
-          Win32TextContext *leaf = static_cast<Win32TextContext *>(text.getContext());
-          for (unsigned w = 0; w < 4; ++w)
+          for (unsigned t = 0; t <= sizeof(truncations) / sizeof(truncations[0]); ++t)
           {
-            int answer = -1;
-            LOKA_VERIFY(controller.queryTextHeight(
-                props.text_->get(), props.resolvedTextStyle(), props.blockStyle_, widths[w], answer));
-            for (short x = 0; x <= 4; ++x)
+            TextProps props(samples[l]);
+            props.blockStyle_.wrap(modes[m]);
+            if (t)
+              props.blockStyle_.truncation(truncations[t - 1]);
+            TextNode text(props);
+            projectFontText(controller, root, text);
+            Win32TextContext *leaf = static_cast<Win32TextContext *>(text.getContext());
+            for (unsigned w = 0; w < 4; ++w)
             {
-              LayoutState seat = attributedSeat(widths[w]);
-              seat.x = x;
-              const int height = leaf->layout(&controller, seat) - seat.y;
-              LOKA_VERIFY(height > 0 && height == seat.height);
-              if (x == 0)
-                LOKA_VERIFY(height == answer);
-              else
-                std::printf("[estimate] dpi=%u sample=%u wrap=%u width=%d x=%d leaf-query=%d lu\n",
-                            resolutions[d],
-                            l,
-                            m,
-                            widths[w],
-                            x,
-                            height - answer);
+              int answer = -1;
+              LOKA_VERIFY(controller.queryTextHeight(
+                  props.text_->get(), props.resolvedTextStyle(), props.blockStyle_, widths[w], answer));
+              for (short x = 0; x <= 4; ++x)
+              {
+                LayoutState seat = attributedSeat(widths[w]);
+                seat.x = x;
+                const int height = leaf->layout(&controller, seat) - seat.y;
+                LOKA_VERIFY(height > 0 && height == seat.height);
+                if (x == 0)
+                  LOKA_VERIFY(height == answer);
+                else
+                  std::printf("[estimate] dpi=%u sample=%u wrap=%u truncationCase=%u width=%d x=%d leaf-query=%d lu\n",
+                              observedDpi,
+                              l,
+                              m,
+                              t,
+                              widths[w],
+                              x,
+                              height - answer);
+              }
             }
           }
-        }
     }
   }
   LOKA_VERIFY(DestroyWindow(root));

@@ -79,6 +79,12 @@ namespace
     return ResolveTextFont(text->props.resolvedTextStyle(), controller);
   }
 
+  bool RestoreFont(HDC dc, HGDIOBJ font)
+  {
+    const HGDIOBJ replaced = SelectObject(dc, font);
+    return replaced && replaced != HGDI_ERROR;
+  }
+
   /** A null selected font preserves the historical unstyled height. */
   bool MinimumTextHeight(HWND hwnd, HFONT font, const Win32ScenePlatformController *controller, int &height)
   {
@@ -95,10 +101,9 @@ namespace
     TEXTMETRICW metrics;
     ZeroMemory(&metrics, sizeof(metrics)); // MSVC C4701: the success flag, not the struct, gates the read
     const bool measured = previous && previous != HGDI_ERROR && GetTextMetricsW(hdc, &metrics) != FALSE;
-    if (previous && previous != HGDI_ERROR)
-      SelectObject(hdc, previous);
+    const bool restored = previous && previous != HGDI_ERROR && RestoreFont(hdc, previous);
     ReleaseDC(hwnd, hdc);
-    if (!measured)
+    if (!measured || !restored)
       return false;
     const int measuredHeight = controller->displayScale().measurementToLu(metrics.tmHeight + metrics.tmExternalLeading);
     height = measuredHeight > fallback ? measuredHeight : fallback;
@@ -170,49 +175,34 @@ namespace
     const loka::app::TextStyle &style;
     const loka::app::BlockStyle &block;
 
-    bool beginLines() const
-    {
-      return GeneratesLines(this->block);
-    }
     bool build(Win32AttributedTextTable &table, int width, HDC dc, const Win32ScenePlatformController &controller) const
     {
       return BuildHeightTable(table, this->text, this->style, this->block, width, dc, controller);
     }
   };
 
-  enum TextHeightResult
-  {
-    HEIGHT_REFUSED,
-    MINIMUM_HEIGHT,
-    GENERATED_HEIGHT
-  };
-
   template <class Run>
-  TextHeightResult ResolveTextHeight(HWND hwnd,
-                                     const Win32ScenePlatformController *controller,
-                                     Run &run,
-                                     HFONT minimumFont,
-                                     HFONT drawingFont,
-                                     int nativeWidth,
-                                     int &height,
-                                     std::wstring *lines)
+  bool GeneratedTextHeight(HWND hwnd,
+                           const Win32ScenePlatformController *controller,
+                           const Run &run,
+                           HFONT drawingFont,
+                           int nativeWidth,
+                           int &height,
+                           std::wstring *lines)
   {
-    if (!MinimumTextHeight(hwnd, minimumFont, controller, height))
-      return HEIGHT_REFUSED;
-    if (!run.beginLines())
-      return MINIMUM_HEIGHT;
     Win32AttributedTextTable table;
     std::wstring wide;
     HDC dc = GetDC(hwnd);
     if (!dc)
-      return HEIGHT_REFUSED;
+      return false;
     const bool joined = run.build(table, nativeWidth, dc, *controller) && table.joinLines(wide);
     ReleaseDC(hwnd, dc);
-    if (!joined || !MeasureTextHeightForWidth(hwnd, controller, wide, nativeWidth, drawingFont, height))
-      return HEIGHT_REFUSED;
+    if (!joined || wide.find(L'\0') != std::wstring::npos
+        || !MeasureTextHeightForWidth(hwnd, controller, wide, nativeWidth, drawingFont, height))
+      return false;
     if (lines)
       lines->swap(wide);
-    return GENERATED_HEIGHT;
+    return true;
   }
 } // namespace
 
@@ -227,14 +217,18 @@ bool Win32ScenePlatformController::queryTextHeight(const loka::core::String &tex
   HWND root = this->rootHwnd();
   if (!root)
     return false;
-  const QueryTextRun run = {text, style, block};
   const HFONT minimumFont = ResolveTextFont(style, this);
-  const HFONT drawingFont = minimumFont ? minimumFont : this->displayFont();
   int height = 0;
-  if (ResolveTextHeight(
-          root, this, run, minimumFont, drawingFont, this->displayScale().nativeLength(0, width).px, height, 0)
-          == HEIGHT_REFUSED
-      || height > SHRT_MAX)
+  if (!MinimumTextHeight(root, minimumFont, this, height))
+    return false;
+  if (GeneratesLines(block))
+  {
+    const QueryTextRun run = {text, style, block};
+    const HFONT drawingFont = minimumFont ? minimumFont : this->displayFont();
+    if (!GeneratedTextHeight(root, this, run, drawingFont, this->displayScale().nativeLength(0, width).px, height, 0))
+      return false;
+  }
+  if (height > SHRT_MAX)
     return false;
   out = height;
   return true;
@@ -250,10 +244,9 @@ bool Win32TextContext::measureTextRect(HWND hwnd, HFONT font, const std::wstring
   const bool selected = !font || (previousFont && previousFont != HGDI_ERROR);
   const UINT flags = DT_LEFT | DT_NOPREFIX | DT_CALCRECT;
   const bool measured = selected && DrawTextW(hdc, wide.c_str(), -1, &rect, flags) != 0;
-  if (previousFont && previousFont != HGDI_ERROR)
-    SelectObject(hdc, previousFont);
+  const bool restored = !font || (selected && RestoreFont(hdc, previousFont));
   ReleaseDC(hwnd, hdc);
-  return measured;
+  return measured && restored;
 }
 
 Win32NaturalAnswer Win32TextContext::measureNaturalWidth(const loka::app::TextNode *node,
@@ -549,36 +542,17 @@ void Win32TextContext::onTextEnvironmentChanged()
   this->clearMeasurement();
 }
 
-/** Leaf-side delivery for a generated run. Snapshot paint after the minimum
-    succeeds, and read live props only after the table acquires its DC. */
+/** Read the leaf's live props while the table's DC is borrowed. */
 struct Win32TextContext::LayoutTextRun
 {
-  Win32TextContext &leaf;
-  loka::app::scene::PaintAnswer styleDelivery;
+  const Win32TextContext &leaf;
 
-  bool beginLines()
-  {
-    if (!this->leaf.node_ || !GeneratesLines(this->leaf.node_->props.blockStyle_))
-      return false;
-    this->styleDelivery = this->leaf.textDelivery_;
-    this->leaf.textDelivery_ = loka::app::scene::PaintAnswer::refused(loka::app::scene::PAINT_REFUSED_HISTORY_UNKNOWN);
-    return true;
-  }
   bool build(Win32AttributedTextTable &table, int width, HDC dc, const Win32ScenePlatformController &controller) const
   {
     const loka::app::TextProps &props = this->leaf.node_->props;
     return props.text_
            && BuildHeightTable(
                table, props.text_->get(), props.resolvedTextStyle(), props.blockStyle_, width, dc, controller);
-  }
-
-  bool deliver(const std::wstring &wide) const
-  {
-    const bool written = this->leaf.writeText(wide);
-    // Generated lines can be unchanged while style has queued native paint.
-    if (written && this->styleDelivery.kind == loka::app::scene::PAINT_ANSWER_NATIVE_SCHEDULED)
-      this->leaf.textDelivery_ = this->styleDelivery;
-    return written;
   }
 };
 
@@ -601,11 +575,20 @@ short Win32TextContext::layout(loka::app::scene::IPlatformController *, loka::ap
     // A synchronous WM_SETTEXT reentry must not reuse the previous snapshot.
     this->measurement_.invalidate();
     int height = 0;
-    LayoutTextRun run = {*this, loka::app::scene::PaintAnswer()};
-    std::wstring wide;
-    const TextHeightResult result = ResolveTextHeight(
-        this->hwnd(), this->controller(), run, font, constraint.font, constraint.width, height, &wide);
-    const bool measured = result == MINIMUM_HEIGHT || (result == GENERATED_HEIGHT && run.deliver(wide));
+    bool measured = MinimumTextHeight(this->hwnd(), font, this->controller(), height);
+    if (measured && this->node_ && GeneratesLines(this->node_->props.blockStyle_))
+    {
+      const loka::app::scene::PaintAnswer styleDelivery = this->textDelivery_;
+      this->textDelivery_ = loka::app::scene::PaintAnswer::refused(loka::app::scene::PAINT_REFUSED_HISTORY_UNKNOWN);
+      const LayoutTextRun run = {*this};
+      std::wstring wide;
+      measured =
+          GeneratedTextHeight(this->hwnd(), this->controller(), run, constraint.font, constraint.width, height, &wide)
+          && this->writeText(wide);
+      // Generated lines can be unchanged while style has queued native paint.
+      if (measured && styleDelivery.kind == loka::app::scene::PAINT_ANSWER_NATIVE_SCHEDULED)
+        this->textDelivery_ = styleDelivery;
+    }
     if (!measured)
     {
       this->controller()->refuseMeasurement(this->node_, state);

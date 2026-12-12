@@ -13,14 +13,15 @@ width_guard = "  if (width < 0 || width > SHRT_MAX)\n    return false;"
 font = "const HFONT minimumFont = ResolveTextFont(style, this);"
 mutations = [
     ("placed-width", "nativeLength(0, width)", "nativeLength(1, width + 1)"),
-    ("ignore-wrap", "return GeneratesLines(this->block);", "return false;"),
+    ("ignore-wrap", "if (GeneratesLines(block))", "if (false)"),
+    ("truncation-declared", "if (GeneratesLines(block))", "if (GeneratesLines(block) && !block.hasTruncation_)"),
     ("missing-inset", "measurementToLu(rc.bottom - rc.top) + 8", "measurementToLu(rc.bottom - rc.top)"),
     ("display-minimum", font, "const HFONT minimumFont = this->displayFont();"),
     ("undeclared-font", font, "const HFONT minimumFont = style.declaresFont() ? ResolveTextFont(style, this) : this->displayFont();"),
     ("unguarded-width", width_guard, ""),
-    ("dc-on-refusal", "ReleaseDC(hwnd, hdc);\n    if (!measured)",
-     "if (measured)\n      ReleaseDC(hwnd, hdc);\n    if (!measured)"),
-    ("font-restore", "SelectObject(hdc, previousFont);", "(void)previousFont;"),
+    ("dc-on-refusal", "ReleaseDC(hwnd, hdc);\n    if (!measured || !restored)",
+     "if (measured)\n      ReleaseDC(hwnd, hdc);\n    if (!measured || !restored)"),
+    ("font-restore", "RestoreFont(hdc, previousFont)", "true"),
     ("ellipsis-wrap", "&& !(block.hasTruncation_ && block.truncation_ == loka::app::TEXT_TRUNCATION_ELLIPSIS);", ";"),
     ("overwrite-refusal", width_guard, width_guard.replace("return false;", "{ out = 0; return false; }")),
 ]
