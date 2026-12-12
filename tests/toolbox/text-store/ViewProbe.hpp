@@ -18,7 +18,8 @@ namespace view_probe
     WRAP,
     PRIVILEGES,
     FRAME,
-    SELECTION
+    SELECTION,
+    ALLOW_FIRST_PRIVILEGE
   };
   extern Preparation refusal;
   extern unsigned injections, measuredReturns;
@@ -30,5 +31,7 @@ namespace view_probe
   void allow();
   bool forbidden();
 } // namespace view_probe
+// Test-only MLTE import alongside the subset declarations used by this vehicle.
+extern "C" OSStatus TXNGetTXNObjectControls(TXNObject, ItemCount, TXNControlTag *, TXNControlData *);
 extern "C" OSStatus TXNIsObjectAttachedToSpecificWindow(TXNObject, WindowRef, Boolean *);
 #endif

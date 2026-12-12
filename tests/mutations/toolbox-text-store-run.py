@@ -20,6 +20,14 @@ BINARY = Path("build/retro68/ppc/Release/tests/toolbox/text-store/LokaToolboxTex
 # Old text must identify exactly one edit site. Keep each mutated MacBinary in
 # its own directory so the HFS application name and resource fork stay intact.
 MUTATIONS = {
+    "keep-row-on-privilege-error": (CONTROLLER,
+        "this->retireEditTextControl(store.attachedView(), scene::NATIVE_HINT_DEFAULT);\n    this->window_->requestInvalidate();",
+        "this->window_->requestInvalidate();"),
+    "no-invalidate-on-privilege-error": (CONTROLLER,
+        "this->retireEditTextControl(store.attachedView(), scene::NATIVE_HINT_DEFAULT);\n    this->window_->requestInvalidate();",
+        "this->retireEditTextControl(store.attachedView(), scene::NATIVE_HINT_DEFAULT);"),
+    "skip-privilege-on-placement": (CONTROLLER,
+        "!view.store()->privileges(view.presentation().readOnly()) || !view.store()->place(rect)", "!view.store()->place(rect)"),
     "skip-blur-on-detach": (TEXT / "ToolboxTextStoreView.cpp", "  this->focus(false);", "  // Mutation: park while focused."),
     "skip-full-damage": (CONTROLLER,
         "  store.park(this->window_->window(), this->textParking_.window());\n  this->window_->requestInvalidate();",
