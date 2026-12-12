@@ -315,8 +315,12 @@ documented behavior that no Loka probe has observed yet.
 - **Toolbox MLTE 1.3** (Mac OS 9.2):
   - `TXNSetData` advances `TXNGetChangeCount` by two and leaves an undoable
     action.
-  - The change count drops on undo. `TXNGetActionChangeCount` never drops on
-    undo; only `TXNClearActionChangeCount` resets it.
+  - A typing run advances the change count on its first key only. Undo decreases it.
+    The text-input count from `TXNGetActionChangeCount` advances once per body
+    edit, including each typed character, Cut, Paste, Clear, Undo, Redo,
+    `TXNSetData` and a Kotoeri confirm. It stays constant during composition,
+    navigation, selection changes, privilege switches and refused edits.
+    Only an explicit reset clears it.
   - No API reports the changed range.
   - With the bottom-line input window, uncommitted text stays out of the
     body, and committed text is in the body when `WaitNextEvent` returns.
@@ -636,12 +640,17 @@ window. The controller sets bottom-line input, attaches the independent object
 to the parking window as an actual window and places the caret. By Loka
 convention, both Toolbox and Win32 refuse U+0000 at birth with
 NOT_REPRESENTABLE. Textension 1.0 and the TextEdit rail report UNSUPPORTED. The
-view doors still refuse attachment. Retiring a row cuts its kernel links. The
-controller deletes retired objects at its native drain with the parking window
-current, and disposes the window after the last object on either exit.
+public view door still refuses attachment. The private document view requires
+Mac OS 9.2.1 and Textension 1.3 with feature bits 1. Earlier engines can use
+the change count because their stores only change by replacement. Widening
+the view gate requires a witness for every typed edit on each newly admitted
+engine. Retiring a row cuts its kernel links. The controller deletes retired
+objects at its native drain with the parking window current, and disposes the window after the last object on either exit.
 
-MLTE's change count can decrease on undo. The row latches each observed count
-transition. Peeks preserve the latch and the first successful read consumes it.
+Each controller resolves the text-input action counter once from the loaded
+Textension fragment. Each row latches transitions of that counter and treats
+a query error as an edit. Peeks preserve the latch and the first successful
+read consumes it. Earlier engines supply the change count for parked rows.
 A parked row accepts caret placement. Chunk reads validate both native endpoints,
 including an empty interior interval, with at most two units per endpoint. One
 bounded data window supplies whole UTF-8 scalars and folds CR, LF and CRLF to LF.

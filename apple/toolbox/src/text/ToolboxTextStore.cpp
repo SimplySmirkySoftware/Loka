@@ -306,7 +306,7 @@ TextStoreBirth ToolboxTextStore::create(ToolboxTextParking &parking,
   if (status == noErr)
     status = TXNSetSelection(object, caret, caret);
   if (status == noErr)
-    fresh = new (std::nothrow) ToolboxTextStore(parking.ledger(), controller, object, frame);
+    fresh = new (std::nothrow) ToolboxTextStore(parking.ledger(), controller, object, frame, parking.editWitness());
   if (!fresh)
   {
     if (object)
@@ -318,23 +318,6 @@ TextStoreBirth ToolboxTextStore::create(ToolboxTextParking &parking,
   const TextChangedRange range(0, 0, buffer.size());
   reading = TextStoreReading(false, &range, caret, caret, false);
   return TEXT_STORE_BORN;
-}
-ToolboxTextStore::~ToolboxTextStore()
-{
-  TXNDeleteObject(this->object_);
-}
-bool ToolboxTextStore::read(TextStoreReading &out)
-{
-  this->observe();
-  TXNOffset start, end;
-  TXNGetSelection(this->object_, &start, &end);
-  out = TextStoreReading(this->mark_.take(), 0, end, start, false);
-  return true;
-}
-bool ToolboxTextStore::pending()
-{
-  this->observe();
-  return this->mark_.pending();
 }
 bool ToolboxTextStore::apply(unsigned long target)
 {

@@ -2,7 +2,7 @@
 #define LOKA_TOOLBOX_TEXT_STORE_HPP
 #include "ToolboxChangeMark.hpp"
 #include "app/scene/projection/PlatformController.hpp"
-#include "unicode/MacTextEditorSubset.h"
+#include "ToolboxEditWitness.hpp"
 class ToolboxTextParking;
 
 namespace loka
@@ -58,19 +58,12 @@ private:
   ToolboxTextStore(loka::app::scene::TextStoreLedger &ledger,
                    loka::app::scene::IPlatformController &controller,
                    TXNObject object,
-                   TXNFrameID frame)
-      : TextStoreRow(ledger, controller),
-        object_(object),
-        frame_(frame),
-        mark_(TXNGetChangeCount(object))
-  {
-  }
-  void observe()
-  {
-    this->mark_.observe(TXNGetChangeCount(this->object_));
-  }
+                   TXNFrameID frame,
+                   const ToolboxEditWitness &witness);
+  void observe(bool establishBaseline = false);
   TXNObject object_;
   const TXNFrameID frame_;
+  const ToolboxEditWitness witness_;
   ToolboxChangeMark mark_;
   friend struct loka::toolbox::testing::TextStoreAccess;
 };
