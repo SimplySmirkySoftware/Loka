@@ -106,10 +106,6 @@ namespace loka
         {
           return static_cast<ToolboxTextStore &>(row).object_;
         }
-        static bool resolved(loka::app::scene::TextStoreRow &row)
-        {
-          return static_cast<ToolboxTextStore &>(row).witness_.actionCount_ != 0;
-        }
         static bool witnessCount(loka::app::scene::TextStoreRow &row, ItemCount &count)
         {
           ToolboxTextStore &store = static_cast<ToolboxTextStore &>(row);

@@ -312,15 +312,18 @@ documented behavior that no Loka probe has observed yet.
     character edits, both focused and unfocused.
   - Not yet observed: the order in which a real input method calls
     `setMarkedText:` and `insertText:`, and Mac OS X 10.4 to 10.6.
-- **Toolbox MLTE 1.3** (Mac OS 9.2):
-  - `TXNSetData` advances `TXNGetChangeCount` by two and leaves an undoable
-    action.
-  - A typing run advances the change count on its first key only. Undo decreases it.
-    The text-input count from `TXNGetActionChangeCount` advances once per body
-    edit, including each typed character, Cut, Paste, Clear, Undo, Redo,
-    `TXNSetData` and a Kotoeri confirm. It stays constant during composition,
-    navigation, selection changes, privilege switches and refused edits.
-    Only an explicit reset clears it.
+- **Toolbox MLTE 1.3** (Mac OS 9.2.1 J):
+  - In the operations measured on Mac OS 9.2.1 J, the text-input count from
+    `TXNGetActionChangeCount` advanced once per typed character, Cut, Paste,
+    Clear, Undo, Redo, `TXNSetData` and input-method confirmation. The vehicle
+    checks the published revision after typing, Cut, Paste and Undo. It also
+    checks that arrows, selection changes and refused read-only edits leave the
+    revision unchanged. Counts for Clear, Redo, `TXNSetData` and Kotoeri
+    confirmation come from the probes, which also observed no count advance
+    during privilege switches or composition in progress.
+  - The undo change count moved on the first key only and decreased on Undo.
+    `TXNSetData` advanced it by two and left an undoable action. The text-input
+    count never fell in these operations. An explicit reset clears it.
   - No API reports the changed range.
   - With the bottom-line input window, uncommitted text stays out of the
     body, and committed text is in the body when `WaitNextEvent` returns.
@@ -641,16 +644,21 @@ to the parking window as an actual window and places the caret. By Loka
 convention, both Toolbox and Win32 refuse U+0000 at birth with
 NOT_REPRESENTABLE. Textension 1.0 and the TextEdit rail report UNSUPPORTED. The
 public view door still refuses attachment. The private document view requires
-Mac OS 9.2.1 and Textension 1.3 with feature bits 1. Earlier engines can use
-the change count because their stores only change by replacement. Widening
-the view gate requires a witness for every typed edit on each newly admitted
-engine. Retiring a row cuts its kernel links. The controller deletes retired
-objects at its native drain with the parking window current, and disposes the window after the last object on either exit.
+Mac OS 9.2.1, Textension 1.3 with feature bits 1, and a resolved text-input
+action counter. A failed lookup leaves parked-store birth available. Earlier
+engines admit only empty, parked stores. A document replacement installs a
+fresh row. Widening the view gate requires a witness for each typed edit on
+the newly admitted engine. Retiring a row cuts its kernel links. The controller
+deletes retired objects at its native drain with the parking window current,
+and disposes the window after the last object on either exit.
 
 Each controller resolves the text-input action counter once from the loaded
-Textension fragment. Each row latches transitions of that counter and treats
-a query error as an edit. Peeks preserve the latch and the first successful
-read consumes it. Earlier engines supply the change count for parked rows.
+Textension fragment. A row latches count transitions and treats a query error
+as an edit. Peeks preserve the latch and the first successful store read
+consumes it. A persistent error advances the revision once per completion,
+even when both readings fail to obtain a count. Body queries decline while
+the edit is pending. Recovery compares against the last good count. A moved
+count can advance the revision once more, and a subsequent equal count is clean.
 A parked row accepts caret placement. Chunk reads validate both native endpoints,
 including an empty interior interval, with at most two units per endpoint. One
 bounded data window supplies whole UTF-8 scalars and folds CR, LF and CRLF to LF.

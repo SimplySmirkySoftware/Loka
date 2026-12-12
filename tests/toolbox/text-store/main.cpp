@@ -850,6 +850,8 @@ namespace
     native.requestInvalidate();
     native.flushInvalidate();
     blank.capture(native.window());
+    viewFlag("edit witness resolved from Textension",
+             TextStoreAccess::parking(controller).editWitness().countsEveryEdit());
     ToolboxDocumentViewContext *view = installView(controller, *native.scene(), node);
     viewFlag("private production attach", view != 0);
     if (!view)
@@ -883,7 +885,6 @@ namespace
     checkSelection("file-born caret after focus", object, 10);
     app.reconcileAtCompletion();
     const char *const labels[] = {"typing run first key", "typing run second key", "typing run third key"};
-    viewFlag("edit witness resolved from Textension", TextStoreAccess::resolved(*row));
     const ItemCount beforeTyping = TXNGetChangeCount(object);
     for (unsigned i = 0; i < 3; ++i)
     {

@@ -44,6 +44,7 @@ namespace TextensionFake
   void lieSize(long);
   void lieHandle(long);
   void reset();
+  void actionCountStatus(OSStatus status);
   void engineVersion(TXNVersionValue version);
   void failNth(const char *, unsigned, OSStatus);
   extern void (*afterKey)();

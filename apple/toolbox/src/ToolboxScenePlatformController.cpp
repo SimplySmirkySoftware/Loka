@@ -1053,11 +1053,10 @@ bool ToolboxScenePlatformController::prepareDocumentView(scene::TextStoreRow &ro
 {
   ToolboxDocumentViewContext &view = static_cast<ToolboxDocumentViewContext &>(context);
   const Rect rect = view.chromeRect();
-  TXNFeatureBits features;
   long version = 0;
   if (&row.controller() != this || !this->textParking_.window() || !this->paintSuppressClipRgn_
       || Gestalt(gestaltSystemVersion, &version) != noErr || version != 0x0921
-      || TXNVersionInformation(&features) != 0x01308000UL || features != 1 || !this->admitsDocumentFrame(rect))
+      || !TextensionAdmitsDocumentView(this->textParking_.editWitness()) || !this->admitsDocumentFrame(rect))
     return false;
   std::size_t index;
   const bool existing = this->editControls_.find(&view, index);

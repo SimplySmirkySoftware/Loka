@@ -19,7 +19,8 @@ void ToolboxTextStore::observe(bool establishBaseline)
   ItemCount count = 0;
   if (!this->witness_.count(this->object_, count))
   {
-    // An unreadable witness may hide an edit. Allow a spurious revision advance.
+    // Persistent errors advance the revision once per completion and make body queries decline while pending.
+    // Keep the last good count so recovery still observes an edit made during the error.
     this->mark_.unreadable();
     return;
   }

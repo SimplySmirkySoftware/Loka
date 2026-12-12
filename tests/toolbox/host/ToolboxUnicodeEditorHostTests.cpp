@@ -1802,6 +1802,10 @@ namespace
       reading = TextStoreReading(false, &range);
       return TEXT_STORE_BORN;
     }
+    virtual bool peekTextStore(TextStoreRow &row)
+    {
+      return static_cast<ToolboxTextStore &>(row).pending();
+    }
     virtual bool readTextStore(TextStoreRow &row, TextStoreReading &out)
     {
       return static_cast<ToolboxTextStore &>(row).read(out);
@@ -1865,6 +1869,55 @@ namespace
     LOKA_VERIFY(count("get-library") == 1 && count("find-symbol") == 1);
     LOKA_VERIFY(count("changes") > 0 && count("action-count") == 0);
   }
+  void testToolboxStoreFailedLookupRefusesView()
+  {
+    TextensionFake::reset();
+    TextensionFake::engineVersion(0x01308000UL);
+    const ToolboxEditWitness resolved;
+    LOKA_VERIFY(TextensionAdmitsDocumentView(resolved));
+    TextensionFake::failNext("find-symbol", paramErr);
+    UnicodeWindow native;
+    StoreController controller(native);
+    const TextReplacement empty = TextReplacement::Empty();
+    TextStoreSource source(empty);
+    TextStoreReading reading;
+    TextStoreRow *row = 0;
+    LOKA_VERIFY(controller.createTextStore(source, 0, row, reading) == TEXT_STORE_BORN && row);
+    LOKA_VERIFY(!TextensionAdmitsDocumentView(controller.witness));
+    LOKA_VERIFY(count("find-symbol") == 2);
+  }
+  void testToolboxStoreMovedCountRecovery()
+  {
+    TextensionFake::reset();
+    TextensionFake::engineVersion(0x01308000UL);
+    UnicodeWindow native;
+    StoreController controller(native);
+    loka::testing::StandaloneMountTestPlatformContext platform;
+    FocusWindow window(&platform, controller, new Scene(Boundary<StoreRoot>()));
+    WindowAdmissionTestApp app(window);
+    app.reconcileAtCompletion();
+    TextDocument &document =
+        static_cast<StoreRoot *>(loka::dsl::testing::SceneTestAccess::rootBoundary(*window.scene()))->text;
+    const unsigned long initial = document.fact()->get().textRevision();
+    TextPosition start;
+    LOKA_VERIFY(document.queryPositionAtUtf8(0, start));
+    TextensionFake::actionCountStatus(paramErr);
+    app.reconcileAtCompletion();
+    LOKA_VERIFY(document.fact()->get().textRevision() == initial + 1);
+    LOKA_VERIFY(!document.queryPositionAtUtf8(0, start));
+    EventRecord key = EventRecord();
+    key.what = keyDown;
+    key.message = 'a';
+    TXNKeyDown(TextensionFake::latest(), &key);
+    app.reconcileAtCompletion();
+    LOKA_VERIFY(document.fact()->get().textRevision() == initial + 2);
+    TextensionFake::actionCountStatus(noErr);
+    app.reconcileAtCompletion();
+    LOKA_VERIFY(document.fact()->get().textRevision() == initial + 3);
+    LOKA_VERIFY(document.queryPositionAtUtf8(0, start));
+    app.reconcileAtCompletion();
+    LOKA_VERIFY(document.fact()->get().textRevision() == initial + 3);
+  }
   void testToolboxStoreWitnessError()
   {
     TextensionFake::reset();
@@ -1917,6 +1970,8 @@ int main(int argc, char **argv)
   RUN(documentCommands);
   RUN(testToolboxStoreTypingRun);
   RUN(testToolboxStoreWitnessError);
+  RUN(testToolboxStoreFailedLookupRefusesView);
+  RUN(testToolboxStoreMovedCountRecovery);
   RUN(testToolboxStoreAbsentWitnessReplacement);
   RUN(testUnicodeEditorServiceKeyPredicate);
   RUN(testUnicodeEditorServiceKeyDispatch);

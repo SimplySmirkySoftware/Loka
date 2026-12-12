@@ -31,6 +31,7 @@ namespace
   std::vector<TextensionFake::Draw> drawings;
   std::vector<TextensionFake::Creation> creationRecords;
   std::vector<TextensionFake::Control> controlRecords;
+  OSStatus counterStatus = noErr;
   TXNVersionValue engineVersionValue = 0x01100000UL;
   std::string failure;
   OSStatus failureStatus;
@@ -201,6 +202,8 @@ static OSStatus actionChangeCount(TXNObject object, UInt32 options, ItemCount *c
 {
   LOKA_VERIFY(options == 1);
   const OSStatus status = record("action-count", object);
+  if (counterStatus != noErr)
+    return counterStatus;
   if (status == noErr)
     *count = object->actions;
   return status;
@@ -223,7 +226,9 @@ OSErr FindSymbol(CFragConnectionID fragment, const unsigned char *name, Ptr *add
 {
   LOKA_VERIFY(fragment == &textensionFragment);
   LOKA_VERIFY(name[0] == 23 && !std::memcmp(name + 1, "TXNGetActionChangeCount", 23));
-  record("find-symbol");
+  const OSStatus status = record("find-symbol");
+  if (status != noErr)
+    return static_cast<OSErr>(status);
   if (engineVersionValue < 0x01308000UL)
     return -50;
   *address = reinterpret_cast<Ptr>(&actionChangeCount);
@@ -338,6 +343,10 @@ namespace TextensionFake
   {
     return controlRecords;
   }
+  void actionCountStatus(OSStatus status)
+  {
+    counterStatus = status;
+  }
   void engineVersion(TXNVersionValue version)
   {
     engineVersionValue = version;
@@ -346,6 +355,7 @@ namespace TextensionFake
   {
     LOKA_VERIFY(objects == 0);
     engineVersionValue = 0x01100000UL;
+    counterStatus = noErr;
     eventRecords.clear();
     consumedEvent = rewriteEvent = false;
     sequence.clear();
@@ -427,7 +437,7 @@ void TXNTerminateTextension()
 }
 TXNVersionValue TXNVersionInformation(TXNFeatureBits *bits)
 {
-  *bits = 0;
+  *bits = engineVersionValue == 0x01308000UL ? 1 : 0;
   record("version");
   return engineVersionValue;
 }

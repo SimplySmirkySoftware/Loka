@@ -2,27 +2,20 @@
 #define LOKA_TOOLBOX_EDIT_WITNESS_HPP
 #include "unicode/MacTextEditorSubset.h"
 
-namespace loka
-{
-  namespace toolbox
-  {
-    namespace testing
-    {
-      struct TextStoreAccess;
-    }
-  } // namespace toolbox
-} // namespace loka
-
 /** The edit counter available from the already-loaded Textension fragment. */
 class ToolboxEditWitness
 {
 public:
   ToolboxEditWitness();
+  bool countsEveryEdit() const
+  {
+    return this->actionCount_ != 0;
+  }
   bool count(TXNObject object, ItemCount &out) const
   {
     if (this->actionCount_)
       return this->actionCount_(object, kTXNTextInputCountMask, &out) == noErr;
-    // Below 1.3 no document view attaches. Only replacement edits the parked document.
+    // The fallback serves parked stores. Replacement installs a fresh row.
     out = TXNGetChangeCount(object);
     return true;
   }
@@ -35,6 +28,12 @@ private:
   };
   static ActionCount resolve();
   const ActionCount actionCount_;
-  friend struct loka::toolbox::testing::TextStoreAccess;
 };
+
+/** Textension qualification for prepareDocumentView on the supported system. */
+inline bool TextensionAdmitsDocumentView(const ToolboxEditWitness &witness)
+{
+  TXNFeatureBits features;
+  return TXNVersionInformation(&features) == 0x01308000UL && features == 1 && witness.countsEveryEdit();
+}
 #endif
