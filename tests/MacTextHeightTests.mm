@@ -71,6 +71,11 @@ namespace
     return NSMakeSize(10, CGFLOAT_MAX);
   }
 
+  NSSize UnpaddableCell(id, SEL, NSRect)
+  {
+    return NSMakeSize(10, static_cast<CGFloat>(INT_MAX - 1));
+  }
+
   IMP originalFieldInit, originalPoolInit;
   unsigned fieldInits, poolInits;
   id CountFieldInit(id field, SEL selector, NSRect frame)
@@ -97,7 +102,8 @@ namespace
     const int widths[] = {0, 200, 40, 16};
     const BlockStyle blocks[] = {
         BlockStyle(), BlockStyle(), BlockStyle().wrap(TEXT_WRAP_WORD), BlockStyle().wrap(TEXT_WRAP_CHAR)};
-    const TextStyle styles[] = {TextStyle(), Bold, FontSize<24>(), TextStyle()};
+    const TextStyle styles[] = {TextStyle(), FontSize<24>(), Bold};
+    const int styleIndices[] = {0, 2, 1, 0};
     int firstHeights[sizeof(labels) / sizeof(labels[0])];
     for (NSUInteger i = 0; i < [screens count]; ++i)
     {
@@ -121,10 +127,18 @@ namespace
       LOKA_VERIFY(observed == scale);
       for (size_t k = 0; k < sizeof(labels) / sizeof(labels[0]); ++k)
       {
-        LOKA_VERIFY((Text(labels[k]) + styles[k] + blocks[k]).applyPropsToNode(&f.node));
+        LOKA_VERIFY((Text(labels[k]) + styles[styleIndices[k]] + blocks[k]).applyPropsToNode(&f.node));
         f.state.width = widths[k];
         const int height = Query(f.controller, f.node.props, widths[k]);
         f.layout();
+        std::printf("[height] scale=%g label=%zu width=%d wrap=%d style=%d query=%d leaf=%d\n",
+                    static_cast<double>(observed),
+                    k,
+                    widths[k],
+                    blocks[k].hasWrap_ ? static_cast<int>(blocks[k].wrap_) : -1,
+                    styleIndices[k],
+                    height,
+                    f.state.height);
         LOKA_VERIFY(f.state.height == height);
         if (scales.empty())
           firstHeights[k] = height;
@@ -143,6 +157,30 @@ namespace
     std::printf("\n");
     if (scales.size() == 1)
       std::printf("[skip] cross-scale: only %gx available\n", static_cast<double>(scales.front()));
+  }
+
+  void VerifyLeafRefusal(IMP cellSize)
+  {
+    TextVersionFixture f((Text(sentence) + BlockStyle().wrap(TEXT_WRAP_WORD)).props);
+    typedef loka::dsl::testing::MacTextVersionTestAccess Access;
+    f.installRoot();
+    f.layout();
+    const short height = f.state.height;
+    const NSRect frame = [f.label() frame];
+    LOKA_VERIFY(height > 0 && Access::version(f.context()).value());
+    LOKA_VERIFY(!f.controller.hasPendingRelayout());
+    {
+      MacNativeRefusal refusal(@selector(cellSizeForBounds:), cellSize);
+      f.node.requeueLayoutInputs(NODE_DIRTY_LAYOUT);
+      LOKA_VERIFY(f.node.layout(&f.controller, f.state) == f.state.y);
+      LOKA_VERIFY(!Access::version(f.context()).value() && ![[f.label() stringValue] length]);
+      LOKA_VERIFY(f.state.height == 0 && NSEqualRects([f.label() frame], NSZeroRect));
+      LOKA_VERIFY(Node::LayoutInputsCheckpoint(f.node).inputs() & NODE_DIRTY_LAYOUT);
+      LOKA_VERIFY(f.controller.hasPendingRelayout());
+    }
+    f.layout();
+    LOKA_VERIFY(f.state.height == height && NSEqualRects([f.label() frame], frame));
+    LOKA_VERIFY(Access::version(f.context()).value() && [[f.label() stringValue] length]);
   }
 
   class MeasuredLabel;
@@ -267,32 +305,23 @@ void testMacTextHeightRefusals()
     MacNativeRefusal oversized(@selector(cellSizeForBounds:), (IMP)OversizeCell);
     LOKA_VERIFY(!controller.queryTextHeight(label, style, block, 1, out) && out == good);
   }
+  if (sizeof(CGFloat) == 8)
+  {
+    LOKA_VERIFY(projection.queryMeasurementToLu(static_cast<CGFloat>(INT_MAX - 1), rounded) && rounded == INT_MAX - 1);
+    MacNativeRefusal unpaddable(@selector(cellSizeForBounds:), (IMP)UnpaddableCell);
+    LOKA_VERIFY(!controller.queryTextHeight(label, style, block, 40, out) && out == good);
+  }
   MacNativeRefusal unrepresentable(@selector(cellSizeForBounds:), (IMP)UnrepresentableCell);
   LOKA_VERIFY(!controller.queryTextHeight(label, style, block, 40, out) && out == good);
 }
 
 void testMacTextHeightLeafRefusal()
 {
-  TextVersionFixture f((Text(sentence) + BlockStyle().wrap(TEXT_WRAP_WORD)).props);
-  typedef loka::dsl::testing::MacTextVersionTestAccess Access;
-  f.installRoot();
-  f.layout();
-  const short height = f.state.height;
-  const NSRect frame = [f.label() frame];
-  LOKA_VERIFY(height > 0 && Access::version(f.context()).value());
-  LOKA_VERIFY(!f.controller.hasPendingRelayout());
-  {
-    MacNativeRefusal unrepresentable(@selector(cellSizeForBounds:), (IMP)UnrepresentableCell);
-    f.node.requeueLayoutInputs(NODE_DIRTY_LAYOUT);
-    LOKA_VERIFY(f.node.layout(&f.controller, f.state) == f.state.y);
-    LOKA_VERIFY(!Access::version(f.context()).value() && ![[f.label() stringValue] length]);
-    LOKA_VERIFY(f.state.height == 0 && NSEqualRects([f.label() frame], NSZeroRect));
-    LOKA_VERIFY(Node::LayoutInputsCheckpoint(f.node).inputs() & NODE_DIRTY_LAYOUT);
-    LOKA_VERIFY(f.controller.hasPendingRelayout());
-  }
-  f.layout();
-  LOKA_VERIFY(f.state.height == height && NSEqualRects([f.label() frame], frame));
-  LOKA_VERIFY(Access::version(f.context()).value() && [[f.label() stringValue] length]);
+  VerifyLeafRefusal((IMP)UnrepresentableCell);
+  if (sizeof(CGFloat) == 8)
+    VerifyLeafRefusal((IMP)UnpaddableCell);
+  else
+    std::printf("[skip] padding guard: 32-bit CGFloat\n");
 }
 
 void testMacTextHeightNilPool()

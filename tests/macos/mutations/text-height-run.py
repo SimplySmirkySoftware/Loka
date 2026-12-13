@@ -35,6 +35,7 @@ MUTATIONS = [
      "[[NSTextField alloc] initWithFrame:NSZeroRect]", POOL),
     ("query-only-native-range", f"if ({INVALID_HEIGHT})\n          return MacTextVersion();",
      f"if ({INVALID_HEIGHT}) {{\n          if (queryOnly) return MacTextVersion();\n          measured = 0;\n        }}", LEAF),
+    ("unguarded-padding", " || measured > INT_MAX - 2", "", LEAF),
     ("unbounded-height", "  if (height < 1 || height > SHRT_MAX)\n    return false;\n", "", REFUSALS),
 ]
 
@@ -100,6 +101,7 @@ def main():
                 elif b"MacTextHeightTests.mm:" in output and b"LOKA_VERIFY failed" in output:
                     expected = {
                         "query-only-native-range": b"f.node.layout(&f.controller, f.state) == f.state.y",
+                        "unguarded-padding": b"f.node.layout(&f.controller, f.state) == f.state.y",
                         "placed-width": b"Query(f.controller, f.node.props, 101) == expected",
                         "nil-pool-field": b"fieldInits == 0",
                     }.get(name)
