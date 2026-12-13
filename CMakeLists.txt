@@ -7,6 +7,7 @@ if(LOKA_WEB_SUBPROJECT AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
 endif()
 project(Loka VERSION 0.0.8 LANGUAGES CXX)
 include(cmake/LokaWarnings.cmake)
+include(cmake/LokaPictures.cmake)
 if(LOKA_WEB_SUBPROJECT)
   add_subdirectory(web)
   return()
@@ -1525,6 +1526,9 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
         ${PROJECT_SOURCE_DIR}/tests/scripts/LrpcStageWriteFailureTest.py
         $<TARGET_FILE:LokaLrpcTestTool>
         ${PROJECT_SOURCE_DIR}/example/ScrapbookUI/ASSETS.LRP)
+    add_test(NAME scriptPicturePackBuild
+      COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/scripts/PicturePackBuildTest.py
+        ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/picture-pack-build)
     add_test(NAME scriptToolboxPicturePackDrift
       COMMAND bash ${PROJECT_SOURCE_DIR}/tests/picture-pack/check-drift.sh
         $<TARGET_FILE:LokaLrpcTestTool>)
