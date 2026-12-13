@@ -659,7 +659,8 @@ consumes it. A persistent error advances the revision once per publication.
 Both `commitTextInput()` and the enclosing completion can publish. Body queries
 decline while the edit is pending. Recovery compares against the last successful
 sample, or the zero seed if the birth sample failed and none has succeeded. A moved
-count can advance the revision once more, and a subsequent equal count is clean.
+count can advance the revision once more, and after the store read that consumes
+it an equal count is clean.
 A parked row accepts caret placement. Chunk reads validate both native endpoints,
 including an empty interior interval, with at most two units per endpoint. One
 bounded data window supplies whole UTF-8 scalars and folds CR, LF and CRLF to LF.

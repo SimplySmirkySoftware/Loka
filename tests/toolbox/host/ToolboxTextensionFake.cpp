@@ -10,9 +10,10 @@ struct OpaqueTXNObject
   TXNFrameOptions options;
   std::vector<unsigned short> units, history;
   TXNOffset start, end;
-  ItemCount changes, actions;
+  ItemCount changes;
 
 private:
+  ItemCount actions;
   bool typing;
   void setTyping(bool value)
   {
@@ -26,6 +27,10 @@ public:
     ++this->actions;
     this->setTyping(typed);
     return newAction;
+  }
+  ItemCount actionCount() const
+  {
+    return this->actions;
   }
   void endTypingRun()
   {
@@ -221,7 +226,7 @@ static OSStatus actionChangeCount(TXNObject object, UInt32 options, ItemCount *c
   if (counterStatus != noErr)
     return counterStatus;
   if (status == noErr)
-    *count = object->actions;
+    *count = object->actionCount();
   return status;
 }
 struct HostCFragConnection
