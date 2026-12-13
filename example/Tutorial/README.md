@@ -24,7 +24,7 @@ When you want to check an answer, switch the active typedef to one of:
 
 ## Web preview
 
-With the Web preview extension configured, choose **Tutorial** with
+Install the [Web preview extension](https://github.com/SimplySmirkySoftware/loka-vscode#install-into-a-workspace) and run **Loka: Configure**. Choose **Tutorial** with
 **Loka: Select Example**, then run **Loka: Build** and **Loka: Open Preview**.
 Edit `src/DoItYourselfNode.hpp`, save, and run **Loka: Build** again; the preview
 reloads after a successful build. Switching the `TutorialNode` typedef in
