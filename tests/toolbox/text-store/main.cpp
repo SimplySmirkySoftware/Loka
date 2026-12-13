@@ -21,6 +21,9 @@
 #include <MacMemory.h>
 #include <Fonts.h>
 #include <Menus.h>
+#ifndef LOKA_TOOLBOX_MULTIVERSAL_INTERFACES
+#include <Scrap.h>
+#endif
 #include <Dialogs.h>
 #include <cstring>
 #include <cstdio>
@@ -550,12 +553,14 @@ namespace
     static ViewRoot *mounted;
     TextDocument text;
     NodeState<bool> shown;
+    NodeState<TextViewAttachment> attachment;
     explicit ViewRoot(const BoundaryPropsFor<ViewRoot> &p)
         : BoundaryNodeFor<ViewRoot>(p)
     {
       mounted = this;
       this->document(this->text);
       this->state(this->shown, false);
+      this->state(this->attachment, TextViewAttachment());
     }
     virtual ~ViewRoot()
     {
@@ -663,7 +668,7 @@ namespace
       viewInfo("attached status=%ld expected=0 observed=%d expected=%d", (long)status, int(attached), int(expected));
     return status == noErr && !!attached == expected;
   }
-  ToolboxDocumentViewContext *installView(Controller &controller, Scene &scene, TextDocumentEditorNode &node)
+  ToolboxDocumentViewContext *attachView(Controller &controller, Scene &scene, TextDocumentEditorNode &node)
   {
     LayoutState state;
     state.x = 8;
@@ -674,7 +679,12 @@ namespace
     if (!node.adoptContext(view))
       return 0;
     view->readLifecycleFactOnAttach();
-    if (!view->hasNativeHandle())
+    return view;
+  }
+  ToolboxDocumentViewContext *installView(Controller &controller, Scene &scene, TextDocumentEditorNode &node)
+  {
+    ToolboxDocumentViewContext *view = attachView(controller, scene, node);
+    if (!view || !view->hasNativeHandle())
       return 0;
     TextStoreAccess::render(controller, *view);
     return view;
@@ -808,6 +818,8 @@ namespace
     app.reconcileAtCompletion();
     viewValue(label, "revision advance", document.fact()->get().textRevision() - before, advance);
   }
+#include "PrivilegeRows.inc"
+
   void documentView(ToolboxPlatformContext &platform, WindowPtr sentinel, bool interactiveIME)
   {
     if (!view_probe::controls())
@@ -835,12 +847,15 @@ namespace
     app.reconcileAtCompletion();
     if (!viewFlag("view root mounted", ViewRoot::mounted != 0))
       return;
+    privilegeRows(native, controller, app, *ViewRoot::mounted);
     TextDocument &document = ViewRoot::mounted->text;
     const TextReplacement seed = replacement("0123456789", 10);
+    // The privilege rows leave a live store in this document, so this seed is a replacement.
+    TextStoreRow *const outgoing = controller.fresh;
     viewValue("file-born document", "post result", document.replace(seed), POST_ACCEPTED);
     app.reconcileAtCompletion();
     TextStoreRow *row = controller.fresh;
-    if (!row)
+    if (!row || row == outgoing || document.replaceReply()->get().kind() != Reply<TextReplacement>::GRANTED)
     {
       viewFlag("ready store", false);
       return;
@@ -1109,7 +1124,7 @@ namespace
     viewFlag("read-only Cut handled", ToolboxInputDoor::editCommand(controller, EDIT_CUT));
     viewFlag("read-only Cut preserves bytes", nativeBody(object, typed, 11));
     checkMarkCompletion("read-only Cut preserves revision", app, document, 0);
-    viewFlag("RO Copy", ToolboxInputDoor::editCommand(controller, EDIT_COPY));
+    viewFlag("RO Copy", ToolboxInputDoor::editCommand(controller, EDIT_COPY) && scrapEquals("0123456789x", 11));
     placed->props.presentation(TextViewPresentation());
     view->onPropsApplied();
     ToolboxInputDoor::editCommand(controller, EDIT_UNDO);

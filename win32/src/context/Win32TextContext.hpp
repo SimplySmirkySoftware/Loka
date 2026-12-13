@@ -87,6 +87,7 @@ protected:
   virtual void onNativeFact(loka::app::scene::NodeLifecycleFact previous, loka::app::scene::NodeLifecycleFact next);
 
 private:
+  struct LayoutTextRun;
   friend class loka::testing::Win32TextColorAccess;
   friend class loka::testing::Win32TextFamilyAccess;
   Win32TextEnvironment::Subscription textEnvironmentSubscription_;
