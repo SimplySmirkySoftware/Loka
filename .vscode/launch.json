@@ -20,14 +20,6 @@
       "preLaunchTask": "Build: Linux LokaSite"
     },
     {
-      "name": "Loka: Preview Extension",
-      "type": "extensionHost",
-      "request": "launch",
-      "args": ["--extensionDevelopmentPath=${workspaceFolder}/tools/vscode-loka"],
-      "preLaunchTask": "Build: Loka Preview Extension",
-      "outFiles": ["${workspaceFolder}/tools/vscode-loka/out/**/*.js"]
-    },
-    {
       "name": "Run (macOS HelloWorld)",
       "type": "lldb-dap",
       "request": "launch",
