@@ -540,8 +540,10 @@ An incompatible module change requires a new catalog version that older hosts
 reject and instructions to rebuild the artifacts.
 
 The host loads the selected script and calls `window[exportName]({locateFile, lokaSkin})`.
-It calls `module.web.start()` once and, when replacing the document, calls
-`module.web.dispose()` and awaits `module.web.completed` with a host-owned timeout. See the
+It calls `module.web.start()` once, unless the document was already being replaced
+when the factory resolved; then it never starts the module. When replacing the
+document it calls `module.web.dispose()` and awaits `module.web.completed` with a
+host-owned timeout. See the
 [host contract](#host-contract) and [catalog schema](#generated-web-example-catalog).
 The extension repository documents [the shell](https://github.com/SimplySmirkySoftware/loka-vscode/blob/main/docs/preview.md#vs-code-shell)
 and [workspace placement](https://github.com/SimplySmirkySoftware/loka-vscode#install-into-a-workspace).
