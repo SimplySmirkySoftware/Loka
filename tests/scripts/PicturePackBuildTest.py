@@ -112,7 +112,14 @@ def exercise_builds(loka, work, generator, tools):
         data = payload.read_bytes()
         assert data[:512] == bytes(512) and data[522:528] == bytes.fromhex("001102ff0c00"), \
             f"{payload.name} lacks its PICT v2 header"
-        assert data == direct.read_bytes() and data in original, f"wrong packed PICT for {name}"
+        assert data == direct.read_bytes(), f"wrong staged PICT for {name}"
+
+    manifest = work / "classic-oracle.txt"
+    manifest.write_text("bag 1\nasset 1 image Pictures/probe-a.png 1.pict\n"
+                        "bag 2\nasset 2 image probe-b.png 2.pict\n")
+    oracle_pack = work / "classic-oracle.LRP"
+    run(tools[0], "pack", manifest, "-o", oracle_pack)
+    assert original == oracle_pack.read_bytes(), "Classic pack differs from the independent oracle"
     placed.unlink()
     build(classic)
     assert placed.read_bytes() == original, "deleted placed pack was not restored"
@@ -165,7 +172,10 @@ def exercise_refusals(loka, work, generator, tools, source):
     missing = work / "absent-tool"
     non_executable = work / "tool.txt"
     non_executable.write_text("not an executable\n")
-    for lrpc in (missing, non_executable):
+    exits_127 = work / "exits-127"
+    exits_127.write_text("#!/bin/sh\nexit 127\n")
+    exits_127.chmod(0o755)
+    for lrpc in (missing, non_executable, exits_127, Path("/bin/false")):
         configure(source, tree, generator, loka, (lrpc, tools[1]), args,
                   refusal=("LOKA_LRPC", str(lrpc), host_command))
     configure(source, tree, generator, loka, (tools[0], missing), args + CLASSIC,
@@ -174,6 +184,8 @@ def exercise_refusals(loka, work, generator, tools, source):
 
 
 def main():
+    if not __debug__:
+        sys.exit("Run PicturePackBuildTest.py without -O")
     start = time.monotonic()
     loka, scratch = (Path(arg).resolve() for arg in sys.argv[1:])
     scratch.mkdir(parents=True, exist_ok=True)
@@ -194,7 +206,7 @@ def main():
             source = exercise_builds(loka, work, generator, tools)
             exercise_refusals(loka, work, generator, tools, source)
             print(f"[pass] {generator}")
-        checkout = root / "checkout with spaces"
+        checkout = root / "checkout [1] with spaces"
         # Copy the module and its complete fixture, including the catalog's one include.
         for name in ("cmake/LokaPictures.cmake", "common/app/doc/PictureCatalog.hpp"):
             dest = checkout / name
@@ -202,10 +214,15 @@ def main():
             shutil.copy(loka / name, dest)
         fixture = checkout / "tests/picture-pack"
         project_copy(loka / "tests/picture-pack", fixture)
+        with (fixture / "CMakeLists.txt").open("a") as project:
+            project.write('add_executable(PACK probe.cpp)\nloka_add_pictures(PACK FILES Pictures/probe-a.png probe-b.png)\n')
         tree = checkout / "build"
         configure(fixture, tree, generators[0], checkout, tools, declaration(NAMES))
         build(tree)
-        assert outputs(tree)[0].read_bytes() == (loka / "tests/picture-pack/modern" / PACK).read_bytes()
+        run("cmake", "--build", tree, "--target", "PACK-pictures")
+        expected = (loka / "tests/picture-pack/modern" / PACK).read_bytes()
+        assert outputs(tree)[0].read_bytes() == expected
+        assert (tree / "PACK-pictures/PICTURES.LRP").read_bytes() == expected
     print(f"PicturePackBuild passed in {time.monotonic() - start:.2f}s")
 
 
