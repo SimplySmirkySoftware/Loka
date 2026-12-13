@@ -1,3 +1,4 @@
+#include "support/MacTextVersionFixture.hpp"
 #include "support/MacAttributedTextTestAccess.hpp"
 #include "MacTextVersionTests.hpp"
 #include "MacScenePlatformController.hpp"
@@ -21,69 +22,6 @@ namespace
   using namespace loka::app;
   using namespace loka::app::scene;
   using namespace loka::core;
-
-  struct TextVersionNativeScope
-  {
-    NSAutoreleasePool *pool;
-    NSView *root;
-    TextVersionNativeScope()
-        : pool([[NSAutoreleasePool alloc] init]),
-          root([[NSView alloc] initWithFrame:NSMakeRect(0, 0, 500, 500)])
-    {
-      [NSApplication sharedApplication];
-    }
-    ~TextVersionNativeScope()
-    {
-      [root release];
-      [pool release];
-    }
-  };
-
-  class TextVersionFixture : public TextVersionNativeScope
-  {
-  public:
-    MacScenePlatformController controller;
-    TextNode node;
-    LayoutState state;
-    explicit TextVersionFixture(const TextProps &props, const RailMetrics &metrics = RailMetrics())
-        : controller(root, metrics),
-          node(props)
-    {
-      [NSApplication sharedApplication];
-      node.setPropsTypeId(TextProps::staticTypeId());
-      state.width = 100;
-      NotifySubtreeNodeAttached(&node);
-      LOKA_VERIFY(controller.prepareProjectedLayout(&node, state));
-    }
-    ~TextVersionFixture()
-    {
-      controller.onChange(0, NODE_DIRTY_NONE, false);
-      LifecycleFactTestAccess::MarkSubtreeRetired(&node);
-      LifecycleFactTestAccess::DeliverFacts(&node);
-      node.setContext(0);
-    }
-    NSTextField *label() const
-    {
-      return (NSTextField *)[[root subviews] objectAtIndex:0];
-    }
-    MacTextContext &context() const
-    {
-      return *static_cast<MacTextContext *>(node.getContext());
-    }
-    void layout()
-    {
-      node.layout(&controller, state);
-    }
-    void installRoot()
-    {
-      controller.onChange(&node, NODE_DIRTY_NONE, false);
-      controller.relayout(120, 500);
-    }
-
-  private:
-    TextVersionFixture(const TextVersionFixture &);
-    TextVersionFixture &operator=(const TextVersionFixture &);
-  };
 
   NSTextField *PlainControl(const TextProps &props, MacScenePlatformController &controller, NSRect frame)
   {
@@ -456,15 +394,6 @@ namespace
     {
       out.append("partial words repeated near wrapping threshold");
       return available;
-    }
-  };
-  class VersionInvalidUtf8 : public loka::platform::String
-  {
-  public:
-    virtual bool appendUtf8(std::string &out) const
-    {
-      out.append(1, static_cast<char>(0xff));
-      return true;
     }
   };
   id NoNativeObject(id, SEL)
