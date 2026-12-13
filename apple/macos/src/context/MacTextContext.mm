@@ -348,12 +348,10 @@ namespace
         *naturalSize = size;
       else
       {
-        // Refuse an unrepresentable padded advance before narrowing the native measurement.
-        const loka::app::Ratio &scale = controller->projection().railMetrics().spaceScale;
-        const double logicalHeight = size.height / (static_cast<double>(scale.num) / scale.den);
-        if (!(logicalHeight >= 0 && logicalHeight <= INT_MAX - 2))
+        int measured = 0;
+        if (!controller->projection().queryMeasurementToLu(size.height, measured) || measured > INT_MAX - 2)
           return MacTextVersion();
-        const int padded = controller->projection().measurementToLu(size.height) + 2;
+        const int padded = measured + 2;
         if (padded > height)
           height = padded;
       }

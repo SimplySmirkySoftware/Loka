@@ -9,6 +9,15 @@
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <limits>
+#include <string>
+#include <vector>
+
+// The Tiger SDK predates backingScaleFactor. The guarded send uses the
+// compatibility signature for NSWindow and the matching screen signature here.
+@interface NSScreen (LokaTextHeightBackingScale)
+- (CGFloat)backingScaleFactor;
+@end
 
 namespace
 {
@@ -60,6 +69,80 @@ namespace
   NSSize UnrepresentableCell(id, SEL, NSRect)
   {
     return NSMakeSize(10, CGFLOAT_MAX);
+  }
+
+  IMP originalFieldInit, originalPoolInit;
+  unsigned fieldInits, poolInits;
+  id CountFieldInit(id field, SEL selector, NSRect frame)
+  {
+    ++fieldInits;
+    return ((id(*)(id, SEL, NSRect))originalFieldInit)(field, selector, frame);
+  }
+
+  id RefusePoolInit(id pool, SEL selector)
+  {
+    // Balance the allocated receiver using the pool's normal push/pop pair.
+    id initialized = ((id(*)(id, SEL))originalPoolInit)(pool, selector);
+    if (++poolInits != 1)
+      return initialized;
+    [initialized release];
+    return nil;
+  }
+
+  void VerifyScreenScales()
+  {
+    NSArray *screens = [NSScreen screens];
+    std::vector<CGFloat> scales;
+    const char *const labels[] = {"", "x", sentence, japanese};
+    const int widths[] = {0, 200, 40, 16};
+    const BlockStyle blocks[] = {
+        BlockStyle(), BlockStyle(), BlockStyle().wrap(TEXT_WRAP_WORD), BlockStyle().wrap(TEXT_WRAP_CHAR)};
+    const TextStyle styles[] = {TextStyle(), Bold, FontSize<24>(), TextStyle()};
+    int firstHeights[sizeof(labels) / sizeof(labels[0])];
+    for (NSUInteger i = 0; i < [screens count]; ++i)
+    {
+      NSScreen *screen = [screens objectAtIndex:i];
+      const CGFloat scale = [screen respondsToSelector:@selector(backingScaleFactor)] ? [screen backingScaleFactor] : 1;
+      if (std::find(scales.begin(), scales.end(), scale) != scales.end())
+        continue;
+      TextVersionFixture f(Text("").props, loka::macos::DefaultRailMetrics());
+      NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(20, 20, 160, 120)
+                                                     styleMask:0
+                                                       backing:NSBackingStoreBuffered
+                                                         defer:NO
+                                                        screen:screen];
+      LOKA_VERIFY(window);
+      [window setReleasedWhenClosed:NO];
+      [window setContentView:f.root];
+      [window orderFront:nil];
+      LOKA_VERIFY([f.label() window] == window && [window screen] == screen);
+      const CGFloat observed =
+          [window respondsToSelector:@selector(backingScaleFactor)] ? [window backingScaleFactor] : 1;
+      LOKA_VERIFY(observed == scale);
+      for (size_t k = 0; k < sizeof(labels) / sizeof(labels[0]); ++k)
+      {
+        LOKA_VERIFY((Text(labels[k]) + styles[k] + blocks[k]).applyPropsToNode(&f.node));
+        f.state.width = widths[k];
+        const int height = Query(f.controller, f.node.props, widths[k]);
+        f.layout();
+        LOKA_VERIFY(f.state.height == height);
+        if (scales.empty())
+          firstHeights[k] = height;
+        else
+          LOKA_VERIFY(height == firstHeights[k]);
+      }
+      scales.push_back(observed);
+      [window orderOut:nil];
+      [window close];
+      [window release];
+    }
+    LOKA_VERIFY(!scales.empty());
+    std::printf("[scale] screens=");
+    for (size_t i = 0; i < scales.size(); ++i)
+      std::printf("%s%gx", i ? "," : "", static_cast<double>(scales[i]));
+    std::printf("\n");
+    if (scales.size() == 1)
+      std::printf("[skip] cross-scale: only %gx available\n", static_cast<double>(scales.front()));
   }
 
   class MeasuredLabel;
@@ -119,10 +202,7 @@ void testMacTextHeightAgreement()
                                                      defer:NO];
   LOKA_VERIFY(window);
   [window setContentView:f.root];
-  if ([window respondsToSelector:@selector(backingScaleFactor)])
-    std::printf("[scale] backing=%g\n", static_cast<double>([window backingScaleFactor]));
-  else
-    std::printf("[scale] backing=none\n");
+  VerifyScreenScales();
 
   const char *const labels[] = {"", "x", "abc", "a\nb", "ab\n", "aa bb cc dd ee", "a\n\nb c", sentence, japanese};
   const int widths[] = {0, 1, 7, 16, 40, 80, 200};
@@ -153,8 +233,7 @@ void testMacTextHeightAgreement()
           }
   const TextProps wrapped = (Text(sentence) + BlockStyle().wrap(TEXT_WRAP_WORD)).props;
   LOKA_VERIFY(Query(f.controller, wrapped, 40) > Query(f.controller, wrapped, 200));
-  originalAttributedValue =
-      method_getImplementation(class_getInstanceMethod([NSTextFieldCell class], @selector(attributedStringValue)));
+  originalAttributedValue = [NSTextFieldCell instanceMethodForSelector:@selector(attributedStringValue)];
   {
     MacNativeRefusal observe(@selector(attributedStringValue), (IMP)ObserveAlignment);
     draftAlignment = LOKA_MAC_TEXT_ALIGNMENT_LEFT;
@@ -172,6 +251,13 @@ void testMacTextHeightRefusals()
   const TextStyle style;
   const BlockStyle block = BlockStyle().wrap(TEXT_WRAP_WORD);
   int out = -71;
+  const loka::macos::MacProjection &projection = controller.projection();
+  LOKA_VERIFY(!projection.queryMeasurementToLu(-0.25, out) && out == -71);
+  LOKA_VERIFY(!projection.queryMeasurementToLu(std::numeric_limits<CGFloat>::quiet_NaN(), out) && out == -71);
+  LOKA_VERIFY(!projection.queryMeasurementToLu(CGFLOAT_MAX, out) && out == -71);
+  int rounded = -1;
+  LOKA_VERIFY(projection.queryMeasurementToLu(3.25, rounded) && rounded == 4
+              && rounded == projection.measurementToLu(3.25));
   LOKA_VERIFY(!controller.queryTextHeight(label, style, block, -1, out) && out == -71);
   LOKA_VERIFY(controller.queryTextHeight(label, style, block, SHRT_MAX, out));
   const int good = out;
@@ -183,6 +269,84 @@ void testMacTextHeightRefusals()
   }
   MacNativeRefusal unrepresentable(@selector(cellSizeForBounds:), (IMP)UnrepresentableCell);
   LOKA_VERIFY(!controller.queryTextHeight(label, style, block, 40, out) && out == good);
+}
+
+void testMacTextHeightLeafRefusal()
+{
+  TextVersionFixture f((Text(sentence) + BlockStyle().wrap(TEXT_WRAP_WORD)).props);
+  typedef loka::dsl::testing::MacTextVersionTestAccess Access;
+  f.installRoot();
+  f.layout();
+  const short height = f.state.height;
+  const NSRect frame = [f.label() frame];
+  LOKA_VERIFY(height > 0 && Access::version(f.context()).value());
+  LOKA_VERIFY(!f.controller.hasPendingRelayout());
+  {
+    MacNativeRefusal unrepresentable(@selector(cellSizeForBounds:), (IMP)UnrepresentableCell);
+    f.node.requeueLayoutInputs(NODE_DIRTY_LAYOUT);
+    LOKA_VERIFY(f.node.layout(&f.controller, f.state) == f.state.y);
+    LOKA_VERIFY(!Access::version(f.context()).value() && ![[f.label() stringValue] length]);
+    LOKA_VERIFY(f.state.height == 0 && NSEqualRects([f.label() frame], NSZeroRect));
+    LOKA_VERIFY(Node::LayoutInputsCheckpoint(f.node).inputs() & NODE_DIRTY_LAYOUT);
+    LOKA_VERIFY(f.controller.hasPendingRelayout());
+  }
+  f.layout();
+  LOKA_VERIFY(f.state.height == height && NSEqualRects([f.label() frame], frame));
+  LOKA_VERIFY(Access::version(f.context()).value() && [[f.label() stringValue] length]);
+}
+
+void testMacTextHeightNilPool()
+{
+  TextVersionNativeScope native;
+  MacScenePlatformController controller(native.root, RailMetrics());
+  const String label = String::Literal("short");
+  const TextStyle style;
+  const BlockStyle block;
+  int out = -71;
+  originalFieldInit = [NSTextField instanceMethodForSelector:@selector(initWithFrame:)];
+  originalPoolInit = [NSAutoreleasePool instanceMethodForSelector:@selector(init)];
+  MacNativeRefusal count(@selector(initWithFrame:), (IMP)CountFieldInit, [NSTextField class]);
+  fieldInits = poolInits = 0;
+  bool answered;
+  {
+    MacNativeRefusal refuse(@selector(init), (IMP)RefusePoolInit, [NSAutoreleasePool class]);
+    answered = controller.queryTextHeight(label, style, block, 80, out);
+  }
+  LOKA_VERIFY(fieldInits == 0);
+  LOKA_VERIFY(poolInits == 1 && !answered && out == -71);
+  LOKA_VERIFY(controller.queryTextHeight(label, style, block, 80, out));
+  LOKA_VERIFY(fieldInits == 1 && out > 0);
+}
+
+void testMacTextHeightPlacedWidth()
+{
+  TextVersionFixture f(Text("").props, loka::macos::DefaultRailMetrics());
+  f.state.x = 1;
+  f.state.width = 101;
+  const CGFloat originWidth = f.controller.projection().projectLength(0, 101).pt;
+  const CGFloat placedWidth = f.controller.projection().projectLength(1, 102).pt;
+  LOKA_VERIFY(originWidth == 126 && placedWidth == 127);
+  // Find a native wrap boundary with wide and narrow glyphs in the rig's font.
+  const BlockStyle block = BlockStyle().wrap(TEXT_WRAP_CHAR);
+  for (int wide = 0; wide <= 12; ++wide)
+    for (int narrow = 1; narrow <= 48; ++narrow)
+    {
+      const std::string text = std::string(wide, 'W') + std::string(narrow, 'i');
+      LOKA_VERIFY((Text(String::Utf8(text.c_str(), text.size())) + block).applyPropsToNode(&f.node));
+      f.layout();
+      NSTextFieldCell *cell = [f.label() cell];
+      const NSSize atOrigin = [cell cellSizeForBounds:NSMakeRect(0, 0, originWidth, CGFLOAT_MAX)];
+      const NSSize atPlacement = [cell cellSizeForBounds:NSMakeRect(0, 0, placedWidth, CGFLOAT_MAX)];
+      const int minimum = layout::FallbackControlMetrics::kTextHeight;
+      const int expected = std::max(minimum, f.controller.projection().measurementToLu(atOrigin.height) + 2);
+      const int placed = std::max(minimum, f.controller.projection().measurementToLu(atPlacement.height) + 2);
+      if (expected == placed)
+        continue;
+      LOKA_VERIFY(expected == f.state.height);
+      LOKA_VERIFY(Query(f.controller, f.node.props, 101) == expected);
+      return;
+    }
+  LOKA_VERIFY(false && "no wrapped label distinguished 126 from 127 points");
 }
 
 void testMacTextHeightNoSideEffects()
@@ -305,6 +469,7 @@ void testMacTextHeightTiming()
         }
       }
       const double elapsed = CFAbsoluteTimeGetCurrent() - start;
+      LOKA_VERIFY(failures == 0);
       std::printf("[time] N=%d %s total_ms=%.3f per_query_us=%.3f failures=%d\n",
                   n,
                   leaf ? "mixed_leaf_layout" : "mixed",
