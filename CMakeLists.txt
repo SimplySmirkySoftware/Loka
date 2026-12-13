@@ -965,11 +965,13 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
 
   add_executable(LokaToolboxUnicodeEditorTests tests/toolbox/host/ToolboxUnicodeEditorHostTests.cpp
     apple/toolbox/src/text/ToolboxEditWitness.cpp apple/toolbox/src/text/ToolboxTextStoreReading.cpp
+    apple/toolbox/src/context/ToolboxDocumentViewContext.cpp apple/toolbox/src/text/ToolboxTextStoreView.cpp
+    apple/toolbox/src/text/ToolboxTextParking.cpp
     tests/toolbox/host/ToolboxTextensionFake.cpp apple/toolbox/src/context/ToolboxUnicodeTextEditorContext.cpp
     ${_editor_host_sources})
   target_include_directories(LokaToolboxUnicodeEditorTests PRIVATE tests/toolbox/host tests/toolbox/host/unicode tests/toolbox/host/startup tests apple/toolbox/src)
   target_compile_options(LokaToolboxUnicodeEditorTests PRIVATE -include ${PROJECT_SOURCE_DIR}/tests/toolbox/host/ToolboxHost.hpp -Wno-multichar)
-  target_compile_definitions(LokaToolboxUnicodeEditorTests PRIVATE LOKA_HOST_EDITOR_SCROLL LOKA_HOST_ZSTACK_UNITS LOKA_HOST_UNICODE_EDITOR LOKA_TOOLBOX_UNICODE=1)
+  target_compile_definitions(LokaToolboxUnicodeEditorTests PRIVATE LOKA_HOST_DOCUMENT_PLACE LOKA_HOST_EDITOR_SCROLL LOKA_HOST_ZSTACK_UNITS LOKA_HOST_UNICODE_EDITOR LOKA_TOOLBOX_UNICODE=1)
   target_link_libraries(LokaToolboxUnicodeEditorTests PRIVATE LokaCommonTesting)
   loka_enable_warnings(LokaToolboxUnicodeEditorTests)
   set_target_properties(LokaToolboxUnicodeEditorTests PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
@@ -978,6 +980,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     testToolboxStoreTypingRun
     testToolboxStoreWitnessError
     testToolboxStoreFailedLookupRefusesView
+    testToolboxStoreSameCountRecovery
     testToolboxStoreMovedCountRecovery
     testToolboxStoreAbsentWitnessReplacement
     testUnicodeEditorProjectionAtomicity

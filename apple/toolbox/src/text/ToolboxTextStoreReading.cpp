@@ -19,8 +19,9 @@ void ToolboxTextStore::observe(bool establishBaseline)
   ItemCount count = 0;
   if (!this->witness_.count(this->object_, count))
   {
-    // Persistent errors advance the revision once per completion and make body queries decline while pending.
-    // Keep the last good count so recovery still observes an edit made during the error.
+    // Persistent errors advance the revision once per publication. commitTextInput() and its enclosing completion can
+    // each publish. Pending body queries decline. Recovery uses the last successful count, or the zero seed until one
+    // succeeds.
     this->mark_.unreadable();
     return;
   }

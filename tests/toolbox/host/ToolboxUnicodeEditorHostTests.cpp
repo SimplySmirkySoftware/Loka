@@ -121,6 +121,7 @@ static void allocation()
   TextensionFake::reset();
   {
     Fixture f;
+    TextensionFake::clearCalls();
     failLokaAllocRaw("ToolboxEditControlLedger", "Rows", 1);
     f.render();
     LOKA_VERIFY(!f.context->hasNativeHandle() && f.controller.editControls_.size() == 0);
@@ -617,10 +618,12 @@ namespace
   {
   public:
     TextDocument text;
+    NodeState<TextViewAttachment> result;
     explicit StoreRoot(const BoundaryPropsFor<StoreRoot> &props)
         : BoundaryNodeFor<StoreRoot>(props)
     {
       this->document(this->text);
+      this->state(this->result, TextViewAttachment());
     }
     virtual void composeNode(NodeComposition &) {}
   };
@@ -1751,16 +1754,15 @@ namespace loka
     {
       struct TextStoreAccess
       {
-        static ToolboxTextStore *open(TextStoreLedger &ledger,
-                                      IPlatformController &controller,
-                                      WindowPtr window,
-                                      const ToolboxEditWitness &witness)
+        static ToolboxTextStore *open(ToolboxScenePlatformController &controller)
         {
+          ToolboxTextParking &parking = controller.textParking_;
+          LOKA_VERIFY(parking.ensure() == TEXT_STORE_BORN);
           TXNObject object = 0;
           TXNFrameID frame = 0;
           Rect rect = {0, 0, 32, 128};
           LOKA_VERIFY(TXNNewObject(0,
-                                   window,
+                                   parking.window(),
                                    &rect,
                                    0,
                                    kTXNTextEditStyleFrameType,
@@ -1770,7 +1772,7 @@ namespace loka
                                    &frame,
                                    0)
                       == noErr);
-          return new ToolboxTextStore(ledger, controller, object, frame, witness);
+          return new ToolboxTextStore(parking.ledger(), controller, object, frame, parking.editWitness());
         }
       };
     } // namespace testing
@@ -1781,8 +1783,10 @@ namespace
   class StoreController : public ToolboxScenePlatformController
   {
   public:
-    const ToolboxEditWitness witness;
-    TextStoreLedger ledger;
+    virtual bool attachTextView(TextStoreRow &row, NodeContext &context, const TextViewPresentation &presentation)
+    {
+      return this->prepareDocumentView(row, context, presentation);
+    }
     explicit StoreController(ToolboxWindow &native)
         : ToolboxScenePlatformController(&native)
     {
@@ -1797,7 +1801,7 @@ namespace
       LOKA_VERIFY(!nonempty);
       if (!TextensionAdmitsTextStore(TXNVersionInformation(&features), nonempty))
         return TEXT_STORE_REFUSED_UNSUPPORTED;
-      out = loka::toolbox::testing::TextStoreAccess::open(this->ledger, *this, this->window_->window(), this->witness);
+      out = loka::toolbox::testing::TextStoreAccess::open(*this);
       const TextChangedRange range(0, 0, 0);
       reading = TextStoreReading(false, &range);
       return TEXT_STORE_BORN;
@@ -1839,7 +1843,7 @@ namespace
     TXNUndo(object);
     LOKA_VERIFY(TextensionFake::body(object).empty() && TXNGetChangeCount(object) == 0);
     ItemCount actions = 0;
-    LOKA_VERIFY(controller.witness.count(object, actions) && actions == 3);
+    LOKA_VERIFY(controller.textParking_.editWitness().count(object, actions) && actions == 3);
     app.reconcileAtCompletion();
     LOKA_VERIFY(document.fact()->get().textRevision() == initial + 3);
   }
@@ -1873,18 +1877,59 @@ namespace
   {
     TextensionFake::reset();
     TextensionFake::engineVersion(0x01308000UL);
-    const ToolboxEditWitness resolved;
-    LOKA_VERIFY(TextensionAdmitsDocumentView(resolved));
     TextensionFake::failNext("find-symbol", paramErr);
     UnicodeWindow native;
     StoreController controller(native);
-    const TextReplacement empty = TextReplacement::Empty();
-    TextStoreSource source(empty);
-    TextStoreReading reading;
-    TextStoreRow *row = 0;
-    LOKA_VERIFY(controller.createTextStore(source, 0, row, reading) == TEXT_STORE_BORN && row);
-    LOKA_VERIFY(!TextensionAdmitsDocumentView(controller.witness));
-    LOKA_VERIFY(count("find-symbol") == 2);
+    loka::testing::StandaloneMountTestPlatformContext platform;
+    FocusWindow window(&platform, controller, new Scene(Boundary<StoreRoot>()));
+    WindowAdmissionTestApp app(window);
+    app.reconcileAtCompletion();
+    StoreRoot &root = *static_cast<StoreRoot *>(loka::dsl::testing::SceneTestAccess::rootBoundary(*window.scene()));
+    LOKA_VERIFY(root.text.fact()->get().state() == TEXT_DOCUMENT_READY);
+    TextDocumentEditorNode node(TextDocumentEditorProps(root.text).attachment(root.result));
+    LayoutState state;
+    state.x = state.y = 8;
+    state.width = 120;
+    state.height = 32;
+    ToolboxDocumentViewContext *view =
+        new ToolboxDocumentViewContext(controller, window.scene()->textDocuments(), node, state);
+    LOKA_VERIFY(node.adoptContext(view));
+    view->readLifecycleFactOnAttach();
+    app.reconcileAtCompletion();
+    LOKA_VERIFY(root.result.get().value() == TextViewAttachment::VIEW_REFUSED_UNSUPPORTED);
+    LOKA_VERIFY(count("find-symbol") == 1);
+    LOKA_VERIFY(TextensionFake::creations().size() == 1);
+    LOKA_VERIFY(TextensionFake::creations().front().window == controller.textParking_.window());
+    LOKA_VERIFY(count("attach-window") == 0);
+    LOKA_VERIFY(!view->hasNativeHandle() && controller.editControls_.size() == 0);
+    LOKA_VERIFY(view->key('a') == EDITOR_UNAVAILABLE && count("key") == 0);
+  }
+  void testToolboxStoreSameCountRecovery()
+  {
+    TextensionFake::reset();
+    TextensionFake::engineVersion(0x01308000UL);
+    UnicodeWindow native;
+    StoreController controller(native);
+    loka::testing::StandaloneMountTestPlatformContext platform;
+    FocusWindow window(&platform, controller, new Scene(Boundary<StoreRoot>()));
+    WindowAdmissionTestApp app(window);
+    app.reconcileAtCompletion();
+    TextDocument &document =
+        static_cast<StoreRoot *>(loka::dsl::testing::SceneTestAccess::rootBoundary(*window.scene()))->text;
+    const unsigned long initial = document.fact()->get().textRevision();
+    EventRecord key = EventRecord();
+    key.what = keyDown;
+    key.message = 'a';
+    TXNKeyDown(TextensionFake::latest(), &key);
+    app.reconcileAtCompletion();
+    LOKA_VERIFY(document.fact()->get().textRevision() == initial + 1);
+    TextensionFake::actionCountStatus(paramErr);
+    app.reconcileAtCompletion();
+    const unsigned long afterError = document.fact()->get().textRevision();
+    LOKA_VERIFY(afterError == initial + 2);
+    TextensionFake::actionCountStatus(noErr);
+    app.reconcileAtCompletion();
+    LOKA_VERIFY(document.fact()->get().textRevision() == afterError);
   }
   void testToolboxStoreMovedCountRecovery()
   {
@@ -1924,8 +1969,7 @@ namespace
     TextensionFake::engineVersion(0x01308000UL);
     UnicodeWindow native;
     StoreController controller(native);
-    ToolboxTextStore *row = loka::toolbox::testing::TextStoreAccess::open(
-        controller.ledger, controller, native.window(), controller.witness);
+    ToolboxTextStore *row = loka::toolbox::testing::TextStoreAccess::open(controller);
     TextStoreReading reading;
     TextensionFake::failNext("action-count", paramErr);
     LOKA_VERIFY(row->pending());
@@ -1971,6 +2015,7 @@ int main(int argc, char **argv)
   RUN(testToolboxStoreTypingRun);
   RUN(testToolboxStoreWitnessError);
   RUN(testToolboxStoreFailedLookupRefusesView);
+  RUN(testToolboxStoreSameCountRecovery);
   RUN(testToolboxStoreMovedCountRecovery);
   RUN(testToolboxStoreAbsentWitnessReplacement);
   RUN(testUnicodeEditorServiceKeyPredicate);
@@ -2010,7 +2055,7 @@ void ExitToShell()
 }
 OSErr Gestalt(OSType, long *response)
 {
-  *response = 0x0900;
+  *response = 0x0921;
   return noErr;
 }
 namespace loka

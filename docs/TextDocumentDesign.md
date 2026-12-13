@@ -655,9 +655,10 @@ and disposes the window after the last object on either exit.
 Each controller resolves the text-input action counter once from the loaded
 Textension fragment. A row latches count transitions and treats a query error
 as an edit. Peeks preserve the latch and the first successful store read
-consumes it. A persistent error advances the revision once per completion,
-even when both readings fail to obtain a count. Body queries decline while
-the edit is pending. Recovery compares against the last good count. A moved
+consumes it. A persistent error advances the revision once per publication.
+Both `commitTextInput()` and the enclosing completion can publish. Body queries
+decline while the edit is pending. Recovery compares against the last successful
+sample, or the zero seed if the birth sample failed and none has succeeded. A moved
 count can advance the revision once more, and a subsequent equal count is clean.
 A parked row accepts caret placement. Chunk reads validate both native endpoints,
 including an empty interior interval, with at most two units per endpoint. One

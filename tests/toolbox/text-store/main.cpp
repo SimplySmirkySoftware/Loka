@@ -867,10 +867,12 @@ namespace
     blank.capture(native.window());
     viewFlag("edit witness resolved from Textension",
              TextStoreAccess::parking(controller).editWitness().countsEveryEdit());
+    app.reconcileAtCompletion();
     ToolboxDocumentViewContext *view = installView(controller, *native.scene(), node);
     viewFlag("private production attach", view != 0);
     if (!view)
       return;
+    checkMarkCompletion("clean attach preserves revision", app, document, 0);
     TXNObject object = TextStoreAccess::object(*row);
     Point hit = {18, 18};
     viewFlag("attached to the named window", atWindow(object, native.window(), true));
@@ -959,7 +961,11 @@ namespace
       }
     }
     // Start the history trial with a new file-born store. No Tab contributes to its undo stack.
+    app.reconcileAtCompletion();
     node.setContext(0);
+    viewFlag("clean row returned to parking window",
+             atWindow(object, TextStoreAccess::parking(controller).window(), true));
+    checkMarkCompletion("clean park preserves revision", app, document, 0);
     if (!viewValue("history trial seed posted", "post result", document.replace(seed), POST_ACCEPTED))
       return;
     app.reconcileAtCompletion();
