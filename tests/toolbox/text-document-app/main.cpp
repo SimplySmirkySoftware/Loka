@@ -496,14 +496,15 @@ namespace docapp
     this->status.set(line);
     std::fprintf(this->file_, "PROMPT %u %s%s\r", this->number_, step.input, step.check == FINISH ? "" : "; Cmd-J");
     this->interval_ = Interval();
-    if (step.check == COPY_CONTROL && !primePublicScrap())
+    // Both rows judge the public scrap; a known distinct TEXT makes a verb that exports nothing visible.
+    if ((step.check == COPY_CONTROL || step.check == WRITABLE_CUT) && !primePublicScrap())
       this->record("prime-public-scrap", false);
     if (step.check == PLACEHOLDER)
       std::fputs("INFO manual placeholder inspect Editor unavailable\r", this->file_);
     if (step.check == HIGHLIGHT)
       std::fputs("INFO manual highlight inspect X for stale highlight\r", this->file_);
     if (step.check == RESUME)
-      std::fputs("INFO manual resume requires a Finder round trip\r", this->file_);
+      std::fputs("INFO manual typing-after-finder requires a Finder round trip\r", this->file_);
     std::fflush(this->file_);
   }
 
@@ -577,13 +578,11 @@ namespace docapp
       ok = ok && this->interval_.replaceAttempted && x->granted(3);
       break;
     case FIELD_TAB:
+    case FIELD_Q:
       ok = ok && fieldFocus && !this->interval_.keys && !this->interval_.edits;
       break;
     case Y_FOCUS:
       ok = ok && documentFocus;
-      break;
-    case FIELD_Q:
-      ok = ok && fieldFocus;
       break;
     case CLOSED_COPY:
       ok = ok && this->interval_.edits == 1 && this->interval_.lastEdit == COPY;

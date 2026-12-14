@@ -72,7 +72,7 @@ namespace docapp
       {"attached-replace", "Press Cmd-A then Cmd-R", "NEW", "Yb", REPLACED, "t"},
       {"highlight", "Capture X and inspect the highlight", "NEW", "Yb", HIGHLIGHT, "t"},
       {"fresh-typing", "Type k without clicking", "NEWk", "Yb", DOCUMENT_FOCUS, "t"},
-      {"resume", "Switch to Finder, return to X, type f", "NEWkf", "Yb", RESUME, "t"},
+      {"typing-after-finder", "Switch to Finder, return to X, type f", "NEWkf", "Yb", RESUME, "t"},
       {"modal", "Cmd-M, type z in dialog, click Cancel, type g", "NEWkfg", "Yb", DIALOG_CANCEL, "t"},
       {"ime-rw",
        "Kotoeri: type nihon, Space, choose 日本, Return",
