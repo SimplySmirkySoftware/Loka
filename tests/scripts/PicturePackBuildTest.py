@@ -41,9 +41,9 @@ def declaration(names, pack=PACK):
 
 def configure(source, tree, generator, loka, tools, args, *, second="", refusal=None):
     lrpc, pictgen = tools
-    run("cmake", "-S", source, "-B", tree, "-G", generator, f"-DLOKA_SOURCE_DIR={loka}",
-        f"-DLOKA_LRPC={lrpc}", f"-DLOKA_PICTGEN={pictgen}", f"-DSECOND_TARGET={second}",
-        "-DPICTURE_ARGS=" + ";".join(args), refusal=refusal)
+    return run("cmake", "-S", source, "-B", tree, "-G", generator, f"-DLOKA_SOURCE_DIR={loka}",
+               f"-DLOKA_LRPC={lrpc}", f"-DLOKA_PICTGEN={pictgen}", f"-DSECOND_TARGET={second}",
+               "-DPICTURE_ARGS=" + ";".join(args), refusal=refusal)
 
 
 def outputs(tree):
@@ -54,7 +54,7 @@ def outputs(tree):
 def project_copy(fixture, source):
     source.mkdir(parents=True)
     for name in ("CMakeLists.txt", "probe.cpp"):
-        shutil.copy(fixture / name, source / name)
+        shutil.copy(fixture / "fixture" / name, source / name)
     shutil.copytree(fixture / "assets", source / "assets")
 
 
@@ -168,18 +168,22 @@ def exercise_refusals(loka, work, generator, tools, source):
     args = declaration(NAMES)
     reject(args, "probe already declared", second="probe")
     reject(args, PACK, "already claimed by probe", second="other")
-    host_command = "cmake -S tools -B build/host-tools && cmake --build build/host-tools"
+    host_commands = ["cmake -S tools -B build/host-tools", "cmake --build build/host-tools"]
     missing = work / "absent-tool"
     non_executable = work / "tool.txt"
     non_executable.write_text("not an executable\n")
     exits_127 = work / "exits-127"
     exits_127.write_text("#!/bin/sh\nexit 127\n")
     exits_127.chmod(0o755)
+
+    def reject_tool(tool_pair, declaration_args, diagnostic):
+        output = configure(source, tree, generator, loka, tool_pair, declaration_args, refusal=diagnostic)
+        commands = [line.strip() for line in output.splitlines() if line.strip().startswith("cmake ")]
+        assert commands == host_commands, f"expected separate host build commands, got {commands!r}"
+
     for lrpc in (missing, non_executable, exits_127, Path("/bin/false")):
-        configure(source, tree, generator, loka, (lrpc, tools[1]), args,
-                  refusal=("LOKA_LRPC", str(lrpc), host_command))
-    configure(source, tree, generator, loka, (tools[0], missing), args + CLASSIC,
-              refusal=("LOKA_PICTGEN", str(missing), host_command))
+        reject_tool((lrpc, tools[1]), args, ("LOKA_LRPC", str(lrpc)))
+    reject_tool((tools[0], missing), args + CLASSIC, ("LOKA_PICTGEN", str(missing)))
     configure(source, tree, generator, loka, (tools[0], missing), args)
 
 

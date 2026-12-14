@@ -66,6 +66,8 @@ v0.16.2 source archive and verifies its SHA-256; only the engine is built.
 From a configured Windows developer command prompt:
 
 ```sh
+cmake -S tools -B build/host-tools
+cmake --build build/host-tools --config Release
 cmake --preset win32-debug -DLOKA_BUILD_SMIRKYCARD=ON
 cmake --build --preset win32-debug --target LokaSmirkyCardWin32
 ```

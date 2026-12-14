@@ -164,6 +164,8 @@ the same file works on any rig:
 for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VSPATH=%%i
 if "%PROCESSOR_ARCHITECTURE%"=="ARM64" (set VCARCH=arm64) else (set VCARCH=x64)
 call "%VSPATH%\VC\Auxiliary\Build\vcvarsall.bat" %VCARCH% || exit /b 1
+cmake -S tools -B build/host-tools || exit /b 1
+cmake --build build/host-tools --config Release || exit /b 1
 cmake --preset win32-debug || exit /b 1
 cmake --build --preset win32-debug || exit /b 1
 cmake --build --preset win32-tests || exit /b 1

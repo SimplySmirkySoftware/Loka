@@ -53,6 +53,14 @@ This is the environment where binaries are actually built.
 - On older macOS systems such as Snow Leopard, CMake and Ninja can be installed through MacPorts.
 - On Windows, run release commands from an appropriate Visual Studio Developer Command Prompt so that MSVC environment variables match the intended target architecture. VS Code may inherit the same environment, but is not required.
 - On Windows on ARM, use the ARM64 Native Tools Command Prompt for native ARM64 builds, or ARM64_x86 / ARM64_x64 Cross Tools prompts for x86-family builds.
+- Before selecting a Win32 Configure Preset directly in CMake Tools, build the
+  host tools from the repository root in the same developer prompt:
+
+  ```bat
+  cmake -S tools -B build/host-tools
+  cmake --build build/host-tools --config Release
+  ```
+
 - The ordinary macOS, Win32, and Retro68 Configure Presets do not register
   Standalone executable targets, so those applications do not clutter CMake
   Tools' normal launch/debug target picker. For interactive Standalone Flow or
@@ -182,6 +190,8 @@ This is the environment where binaries are actually built.
   Tools prompt:
 
   ```bat
+  cmake -S tools -B build/host-tools
+  cmake --build build/host-tools --config Release
   cmake --preset win32-arm64-release
   cmake --build --preset win32-scenario-loop-arm64-release
   start "" build\win32\presentation\arm64\Release\example\MineSweeper\scenario-loop\LokaMineSweeperScenarioLoopWin32.exe

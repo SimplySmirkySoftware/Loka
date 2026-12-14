@@ -14,6 +14,10 @@ PRESETS = json.loads((ROOT / "CMakePresets.json").read_text())
 
 class NativeBuildPickerTest(unittest.TestCase):
     def check_calls(self, calls, platform, key):
+        if platform == "win32":
+            self.assertEqual(calls[:2], [["-S", "tools", "-B", "build/host-tools"],
+                                         ["--build", "build/host-tools", "--config", "Release"]])
+            calls = calls[2:]
         configure, build = calls
         configure_name = configure[1]
         build_name = build[2]

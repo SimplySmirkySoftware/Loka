@@ -16,16 +16,18 @@ $Subject = Join-Path $ProjectDirectory "scripts/win32-standalone-flow.ps1"
 if ($Child) {
     # Functions stand in for native tools on both Windows PowerShell and pwsh.
     function cl.exe { }
+    $expectedArchitecture = if ($TargetProfile -eq "xp") { "x86-xp" } else { $Architecture }
+    $vehicle = if ($Action -eq "Release") { "loop" } else { "flow" }
+    $expectedCommands = [System.Collections.Queue]@(
+        "-S tools -B build/host-tools",
+        "--build build/host-tools --config Release",
+        "--preset win32-standalone-$expectedArchitecture-release",
+        "--build --preset win32-standalone-$vehicle-$expectedArchitecture-release"
+    )
     function cmake {
-        $expectedArchitecture = if ($TargetProfile -eq "xp") { "x86-xp" } else { $Architecture }
-        $expectedPreset = if ($args[0] -eq "--build") {
-            $vehicle = if ($Action -eq "Release") { "loop" } else { "flow" }
-            "win32-standalone-$vehicle-$expectedArchitecture-release"
-        } else {
-            "win32-standalone-$expectedArchitecture-release"
-        }
-        if ($args[-1] -ne $expectedPreset) {
-            throw "Wrong preset: $($args[-1]); expected $expectedPreset"
+        $expected = $expectedCommands.Dequeue()
+        if (($args -join " ") -ne $expected) {
+            throw "Wrong CMake command: $args (expected $expected)"
         }
         $global:LASTEXITCODE = 0
     }
