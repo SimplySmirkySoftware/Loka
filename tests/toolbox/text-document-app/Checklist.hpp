@@ -54,7 +54,9 @@ namespace docapp
       {"ro-copy", "Press Cmd-A, Cmd-C; visit Finder and return", "Xacd\t\t", "Yb", COPY_SELECTION, "q"},
       {"ro-cut", "Press Cmd-X", "Xacd\t\t", "Yb", READ_ONLY, "q"},
       {"ro-paste", "Press Right to collapse selection, then Cmd-V", "Xacd\t\t", "Yb", READ_ONLY, "q"},
-      {"write-e", "Press Cmd-L and type e at the end of X", "Xacd\t\te", "Yb", DOCUMENT_FOCUS, "q"},
+      // Textension folds typing that continues at the same place into one undo action, even across clicks and
+      // privilege switches (measured: e typed at the end undid back to X). Typing at the start begins a new action.
+      {"write-e", "Press Cmd-L, click before X and type e", "eXacd\t\t", "Yb", DOCUMENT_FOCUS, "q"},
       {"undo", "Press Cmd-Z", "Xacd\t\t", "Yb", DOCUMENT_FOCUS, "q"},
       {"attached-replace", "Press Cmd-A then Cmd-R", "NEW", "Yb", REPLACED, "q"},
       {"highlight", "Capture X and inspect the highlight", "NEW", "Yb", BODIES, "q"},
