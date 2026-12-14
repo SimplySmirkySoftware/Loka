@@ -61,6 +61,7 @@
       "generator": "Ninja",
       "binaryDir": "build/win32/Debug",
       "cacheVariables": {
+        "LOKA_PICTURE_PINS": "ON",
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "LOKA_WARNINGS_AS_ERRORS": "ON"
