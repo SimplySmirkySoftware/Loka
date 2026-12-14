@@ -1259,8 +1259,10 @@ Win32 cannot report internal allocation failures in the UTF-8 collection string
 (`std::string`), the UTF-32 decode buffer, or the joined lines (`std::wstring`).
 On macOS the answer is exact. The query uses the label's own off-screen
 measurement at the offered width. Each query creates and discards a temporary
-text field, so measuring many rows costs time (TBD-us per query in the mixed
-workload). The UTF-8 collection string (`std::string`) and the Cocoa string
+text field, so measuring many rows costs time. In a Debug build with half short
+labels and half wrapped sentences, one query took about 80 to 100 µs on macOS 26
+(2019 Intel MacBook Pro) and about 20 µs on macOS 10.9, so a cold list of 1,000
+measured rows spends roughly 20 to 100 ms measuring. The UTF-8 collection string (`std::string`) and the Cocoa string
 conversion buffer (`std::vector<char>`) cannot report internal allocation failure.
 
 The seat recipe covers one complete component. Size its positive maximum for the
