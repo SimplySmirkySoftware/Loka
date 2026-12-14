@@ -2225,9 +2225,19 @@ which application facts are current.
 
 ### Previewing your own app in VS Code
 
-Open your app's folder as the first folder in the VS Code workspace. This workflow
-supports the Web target only. Write the app and preview sources in C++98 with
-exceptions and RTTI disabled.
+Clone [SimplySmirkySoftware/loka-vscode](https://github.com/SimplySmirkySoftware/loka-vscode). From the extension checkout,
+with Node and npm on your path, build the extension and place it in your existing
+app folder using its absolute path.
+
+```sh
+npm ci
+npm run build
+npm run place -- /absolute/MyApp
+```
+
+Open your app as the first folder in the VS Code workspace. The preview uses
+the Web target. Write the app and preview sources in C++98 with exceptions and
+RTTI disabled.
 
 ```text
 MyApp/
@@ -2266,24 +2276,13 @@ Save this `CMakePresets.json`, replacing `/absolute/Loka` with your checkout.
 }
 ```
 
-With Node and npm on your path, run these commands from the Loka checkout's
-`tools/vscode-loka` directory, substituting your app's absolute path.
-
-```sh
-npm ci
-node scripts/place.cjs /absolute/MyApp
-```
-
 Open the trusted app folder with the Emscripten environment available to VS Code
 tasks. Under **Extensions → Workspace Recommendations → Loka Preview**, choose
 **Install Workspace Extension**. Run **Loka: Configure**, **Loka: Build**, then
 **Loka: Open Preview** to see the app. With `src/Counter.hpp` open, run
 **Loka: Preview This File** to build and show `previews/Counter.cpp`.
 
-If an older extension reports an unsupported catalog, place it again from the
-checkout used to build the app and reopen the window. To clean up older copies,
-close all VS Code windows for the app and run
-`node scripts/place.cjs --clean /absolute/MyApp` from the same extension directory.
+For installation and updates, see the [extension README](https://github.com/SimplySmirkySoftware/loka-vscode#install-into-a-workspace). The [preview guide](https://github.com/SimplySmirkySoftware/loka-vscode/blob/main/docs/preview.md) describes how placement and the preview shell work.
 
 ## 17. Dialogs, Windows, And App Scope
 

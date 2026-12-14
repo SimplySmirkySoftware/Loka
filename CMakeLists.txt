@@ -7,6 +7,7 @@ if(LOKA_WEB_SUBPROJECT AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
 endif()
 project(Loka VERSION 0.0.8 LANGUAGES CXX)
 include(cmake/LokaWarnings.cmake)
+include(cmake/LokaPictures.cmake)
 if(LOKA_WEB_SUBPROJECT)
   add_subdirectory(web)
   return()
@@ -18,6 +19,7 @@ option(LOKA_MACOS_EXPLICIT_NO_ARC_FLAGS "Add explicit -fno-objc-arc flags to mac
 option(LOKA_MACOS_SUPPRESS_ARCLITE_LINK "Remove libarclite from generated macOS link settings" OFF)
 option(TEST_BUILD "Enable test build mode" OFF)
 option(LOKA_COMPILE_PINS "Register compile-refusal tests (Linux CI gate)" OFF)
+option(LOKA_PICTURE_PINS "Register the picture-pack pins, which need the host tools (lrpc, LokaPictGen)" OFF)
 option(LOKA_MAME_SCENARIOS "Register the MAME-backed scenario tests" OFF)
 option(LOKA_WIN32_SCENARIOS "Register the rig-local Win32 scenario tests" OFF)
 option(LOKA_ENABLE_STANDALONE_TARGETS
@@ -964,16 +966,25 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   endforeach()
 
   add_executable(LokaToolboxUnicodeEditorTests tests/toolbox/host/ToolboxUnicodeEditorHostTests.cpp
+    apple/toolbox/src/text/ToolboxEditWitness.cpp apple/toolbox/src/text/ToolboxTextStoreReading.cpp
+    apple/toolbox/src/context/ToolboxDocumentViewContext.cpp apple/toolbox/src/text/ToolboxTextStoreView.cpp
+    apple/toolbox/src/text/ToolboxTextParking.cpp
     tests/toolbox/host/ToolboxTextensionFake.cpp apple/toolbox/src/context/ToolboxUnicodeTextEditorContext.cpp
     ${_editor_host_sources})
   target_include_directories(LokaToolboxUnicodeEditorTests PRIVATE tests/toolbox/host tests/toolbox/host/unicode tests/toolbox/host/startup tests apple/toolbox/src)
   target_compile_options(LokaToolboxUnicodeEditorTests PRIVATE -include ${PROJECT_SOURCE_DIR}/tests/toolbox/host/ToolboxHost.hpp -Wno-multichar)
-  target_compile_definitions(LokaToolboxUnicodeEditorTests PRIVATE LOKA_HOST_EDITOR_SCROLL LOKA_HOST_ZSTACK_UNITS LOKA_HOST_UNICODE_EDITOR LOKA_TOOLBOX_UNICODE=1)
+  target_compile_definitions(LokaToolboxUnicodeEditorTests PRIVATE LOKA_HOST_DOCUMENT_PLACE LOKA_HOST_EDITOR_SCROLL LOKA_HOST_ZSTACK_UNITS LOKA_HOST_UNICODE_EDITOR LOKA_TOOLBOX_UNICODE=1)
   target_link_libraries(LokaToolboxUnicodeEditorTests PRIVATE LokaCommonTesting)
   loka_enable_warnings(LokaToolboxUnicodeEditorTests)
   set_target_properties(LokaToolboxUnicodeEditorTests PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
   add_test(NAME LokaToolboxUnicodeEditorTests COMMAND LokaToolboxUnicodeEditorTests)
   foreach(_unicode_body_pin
+    testToolboxStoreTypingRun
+    testToolboxStoreWitnessError
+    testToolboxStoreFailedLookupRefusesView
+    testToolboxStoreSameCountRecovery
+    testToolboxStoreMovedCountRecovery
+    testToolboxStoreAbsentWitnessReplacement
     testUnicodeEditorProjectionAtomicity
     testUnicodeEditorNewObjectProjection
     testUnicodeEditorReadBackRefusals
@@ -1427,13 +1438,6 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   endfunction()
 
   if(NOT WIN32)
-    add_test(NAME scriptVscodeLoka
-      COMMAND bash ${PROJECT_SOURCE_DIR}/tests/scripts/VscodeLokaTest.sh)
-    set_tests_properties(scriptVscodeLoka PROPERTIES
-      WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools/vscode-loka SKIP_RETURN_CODE 77)
-    add_test(NAME scriptVscodeLokaLauncher
-      COMMAND bash ${PROJECT_SOURCE_DIR}/tests/scripts/VscodeLokaLauncherTest.sh)
-    set_tests_properties(scriptVscodeLokaLauncher PROPERTIES SKIP_RETURN_CODE 77)
     add_test(NAME scriptMameDebugLaunch
       COMMAND bash ${PROJECT_SOURCE_DIR}/tests/scripts/MameDebugLaunchTest.sh)
     add_test(NAME scriptMameRunLaunch
@@ -1525,6 +1529,9 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
         ${PROJECT_SOURCE_DIR}/tests/scripts/LrpcStageWriteFailureTest.py
         $<TARGET_FILE:LokaLrpcTestTool>
         ${PROJECT_SOURCE_DIR}/example/ScrapbookUI/ASSETS.LRP)
+    add_test(NAME scriptPicturePackBuild
+      COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/scripts/PicturePackBuildTest.py
+        ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/picture-pack-build)
     add_test(NAME scriptToolboxPicturePackDrift
       COMMAND bash ${PROJECT_SOURCE_DIR}/tests/picture-pack/check-drift.sh
         $<TARGET_FILE:LokaLrpcTestTool>)

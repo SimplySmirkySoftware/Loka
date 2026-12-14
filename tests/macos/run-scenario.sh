@@ -182,7 +182,7 @@ publish_verified() {
 }
 
 if [ ! -x "$BINARY" ]; then
-  fail_stage build "missing $BINARY; run: cmake --preset macos-debug && cmake --build --preset macos-scenarios"
+  fail_stage build "missing $BINARY; run: cmake -S tools -B build/host-tools && cmake --build build/host-tools && cmake --preset macos-debug && cmake --build --preset macos-scenarios"
 fi
 # The app override still belongs to this checkout's default build stamp.
 SOURCE_STAMP="$PROJECT_DIR/build/macos/Debug/scenario-source-stamp.txt"

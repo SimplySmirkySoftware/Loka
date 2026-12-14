@@ -40,6 +40,10 @@ jobs:
       - name: Verify Ninja
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: ninja --version
+      - run: cmake -S tools -B build/host-tools
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+      - run: cmake --build build/host-tools --config Release
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
       - run: cmake --preset win32-debug -DLOKA_BUILD_SMIRKYCARD=ON
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
       # Two builds, because neither target set implies the other: win32-debug

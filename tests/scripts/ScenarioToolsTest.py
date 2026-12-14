@@ -681,6 +681,24 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
             task_document = json.load(handle)
         return configure_presets, build_presets, task_document
 
+    def test_macos_picture_pin_presets(self):
+        configure, build, _ = self.load_documents()
+        key = "LOKA_PICTURE_PINS"
+        self.assertEqual(configure["macos-debug"]["cacheVariables"][key], "ON")
+        self.assertNotIn(key, resolve_preset_cache(configure, "macos-release"))
+        self.assertNotIn(key, configure["macos-standalone-debug"]["cacheVariables"])
+        self.assertEqual(resolve_preset_cache(configure, "macos-standalone-debug")[key], "ON")
+        self.assertEqual(build["macos-tests"]["configurePreset"], "macos-debug")
+        self.assertIn("LokaTestsMacOS", build["macos-tests"]["targets"])
+
+    def test_win32_picture_pin_presets(self):
+        configure, build, _ = self.load_documents()
+        enabled = {name for name in configure if name.startswith("win32-")
+                   and resolve_preset_cache(configure, name).get("LOKA_PICTURE_PINS") == "ON"}
+        self.assertEqual(enabled, {"win32-debug", "win32-standalone-debug"})
+        self.assertEqual(build["win32-tests"]["configurePreset"], "win32-debug")
+        self.assertIn("LokaPicturePackWin32", build["win32-tests"]["targets"])
+
     def test_standalone_configure_presets_own_separate_build_trees(self):
         configure_presets, _, _ = self.load_documents()
         expected_parents = {
@@ -1001,8 +1019,6 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
         self.assertEqual(
             set(names),
             {
-                # The VS Code preview extension host (Web rail page 5), not an example.
-                "Loka: Preview Extension",
                 "Run (Linux DocumentSite)",
                 "Run (Linux LokaSite)",
                 "Run (macOS HelloWorld)",
@@ -1030,14 +1046,6 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
                 "Run (Windows SmirkyCard)",
             },
         )
-        preview = next(c for c in launch_document["configurations"]
-                       if c["name"] == "Loka: Preview Extension")
-        # VS Code drops a folder argument that another window already has open,
-        # so passing the debugging window's own folder can never take effect.
-        self.assertEqual(
-            preview["args"],
-            ["--extensionDevelopmentPath=${workspaceFolder}/tools/vscode-loka"])
-        self.assertEqual(preview["preLaunchTask"], "Build: Loka Preview Extension")
         self.assertEqual(len(names), len(set(names)))
         self.assertFalse(any("Standalone" in name for name in names))
         self.assertFalse(any("Scenario Loop" in name for name in names))

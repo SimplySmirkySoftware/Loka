@@ -1,6 +1,7 @@
 #include "ToolboxTextensionFake.hpp"
 #include "support/TestVerify.hpp"
 #include <cstring>
+#include <CodeFragments.h>
 #include <algorithm>
 #include <map>
 struct OpaqueTXNObject
@@ -10,12 +11,39 @@ struct OpaqueTXNObject
   std::vector<unsigned short> units, history;
   TXNOffset start, end;
   ItemCount changes;
+
+private:
+  ItemCount actions;
+  bool typing;
+  void setTyping(bool value)
+  {
+    this->typing = value;
+  }
+
+public:
+  bool recordEdit(bool typed)
+  {
+    const bool newAction = !typed || !this->typing;
+    ++this->actions;
+    this->setTyping(typed);
+    return newAction;
+  }
+  ItemCount actionCount() const
+  {
+    return this->actions;
+  }
+  void endTypingRun()
+  {
+    this->setTyping(false);
+  }
   OpaqueTXNObject()
       : frame(),
         options(0),
         start(0),
         end(0),
-        changes(0)
+        changes(0),
+        actions(0),
+        typing(false)
   {
   }
 };
@@ -27,6 +55,8 @@ namespace
   std::vector<TextensionFake::Draw> drawings;
   std::vector<TextensionFake::Creation> creationRecords;
   std::vector<TextensionFake::Control> controlRecords;
+  OSStatus counterStatus = noErr;
+  TXNVersionValue engineVersionValue = 0x01100000UL;
   std::string failure;
   OSStatus failureStatus;
   unsigned failureOrdinal = 1;
@@ -55,15 +85,19 @@ namespace
   TXNObject latestObject;
   long sizeOverride = -1, handleOverride = -1;
   std::map<Handle, long> handleSizes;
-  void replaceUnits(TXNObject object, TXNOffset start, TXNOffset end, const std::vector<unsigned short> &units)
+  void replaceUnits(
+      TXNObject object, TXNOffset start, TXNOffset end, const std::vector<unsigned short> &units, bool typing = false)
   {
     start = std::min<TXNOffset>(start, object->units.size());
     end = std::max(start, std::min<TXNOffset>(end, object->units.size()));
-    object->history = object->units;
+    if (object->recordEdit(typing))
+    {
+      object->history = object->units;
+      ++object->changes;
+    }
     object->units.erase(object->units.begin() + start, object->units.begin() + end);
     object->units.insert(object->units.begin() + start, units.begin(), units.end());
     object->start = object->end = start + units.size();
-    ++object->changes;
   }
 } // namespace
 Handle NewHandle(long size)
@@ -120,6 +154,7 @@ namespace TextensionFake
   {
     latestObject->units = units;
     ++latestObject->changes;
+    latestObject->recordEdit(false);
   }
   void publicText(const std::vector<unsigned short> &units)
   {
@@ -184,6 +219,43 @@ ItemCount TXNGetChangeCount(TXNObject object)
   record("changes", object);
   return object->changes;
 }
+static OSStatus actionChangeCount(TXNObject object, UInt32 options, ItemCount *count)
+{
+  LOKA_VERIFY(options == 1);
+  const OSStatus status = record("action-count", object);
+  if (counterStatus != noErr)
+    return counterStatus;
+  if (status == noErr)
+    *count = object->actionCount();
+  return status;
+}
+struct HostCFragConnection
+{
+};
+static HostCFragConnection textensionFragment;
+OSErr GetSharedLibrary(
+    const unsigned char *name, OSType arch, UInt32 options, CFragConnectionID *out, Ptr *mainAddress, Str255)
+{
+  LOKA_VERIFY(name[0] == 10 && !std::memcmp(name + 1, "Textension", 10));
+  LOKA_VERIFY(arch == kPowerPCCFragArch && options == kFindCFrag);
+  record("get-library");
+  *out = &textensionFragment;
+  *mainAddress = 0;
+  return noErr;
+}
+OSErr FindSymbol(CFragConnectionID fragment, const unsigned char *name, Ptr *address, CFragSymbolClass *kind)
+{
+  LOKA_VERIFY(fragment == &textensionFragment);
+  LOKA_VERIFY(name[0] == 23 && !std::memcmp(name + 1, "TXNGetActionChangeCount", 23));
+  const OSStatus status = record("find-symbol");
+  if (status != noErr)
+    return static_cast<OSErr>(status);
+  if (engineVersionValue < 0x01308000UL)
+    return -50;
+  *address = reinterpret_cast<Ptr>(&actionChangeCount);
+  *kind = kTVectorCFragSymbol;
+  return noErr;
+}
 void TXNGetSelection(TXNObject object, TXNOffset *start, TXNOffset *end)
 {
   record("get-selection", object);
@@ -195,6 +267,7 @@ OSStatus TXNSetSelection(TXNObject object, TXNOffset start, TXNOffset end)
   const OSStatus result = record("set-selection", object, start);
   if (result != noErr)
     return result;
+  object->endTypingRun();
   object->start = std::min<TXNOffset>(start, object->units.size());
   object->end = std::max(object->start, std::min<TXNOffset>(end, object->units.size()));
   return noErr;
@@ -202,6 +275,7 @@ OSStatus TXNSetSelection(TXNObject object, TXNOffset start, TXNOffset end)
 void TXNSelectAll(TXNObject object)
 {
   record("select-all", object);
+  object->endTypingRun();
   object->start = 0;
   object->end = object->units.size();
 }
@@ -244,11 +318,12 @@ OSStatus TXNPaste(TXNObject object)
 }
 void TXNUndo(TXNObject object)
 {
-  if (record("undo", object) != noErr)
+  if (record("undo", object) != noErr || !object->changes)
     return;
   object->units.swap(object->history);
   object->start = object->end = 0;
-  ++object->changes;
+  --object->changes;
+  object->recordEdit(false);
 }
 void TXNRedo(TXNObject object)
 {
@@ -288,9 +363,19 @@ namespace TextensionFake
   {
     return controlRecords;
   }
+  void actionCountStatus(OSStatus status)
+  {
+    counterStatus = status;
+  }
+  void engineVersion(TXNVersionValue version)
+  {
+    engineVersionValue = version;
+  }
   void reset()
   {
     LOKA_VERIFY(objects == 0);
+    engineVersionValue = 0x01100000UL;
+    counterStatus = noErr;
     eventRecords.clear();
     consumedEvent = rewriteEvent = false;
     sequence.clear();
@@ -372,9 +457,9 @@ void TXNTerminateTextension()
 }
 TXNVersionValue TXNVersionInformation(TXNFeatureBits *bits)
 {
-  *bits = 0;
+  *bits = engineVersionValue == 0x01308000UL ? 1 : 0;
   record("version");
-  return 0x01100000;
+  return engineVersionValue;
 }
 OSStatus TXNNewObject(const FSSpec *file,
                       WindowRef window,
@@ -402,6 +487,15 @@ OSStatus TXNNewObject(const FSSpec *file,
   ++objects;
   return noErr;
 }
+OSStatus TXNAttachObjectToWindow(TXNObject object, GWorldPtr window, Boolean isWindow)
+{
+  LOKA_VERIFY(isWindow && window);
+  return record("attach-window", object);
+}
+void TXNGetViewRect(TXNObject object, Rect *rect)
+{
+  *rect = object->frame;
+}
 void TXNDeleteObject(TXNObject object)
 {
   LOKA_VERIFY(object && objects);
@@ -415,6 +509,8 @@ TXNSetTXNObjectControls(TXNObject object, Boolean clear, ItemCount count, TXNCon
 {
   LOKA_VERIFY(object && !clear && count == 1);
   LOKA_VERIFY((*tag == kTXNInlineStateTag && data->uValue == kTXNUseBottomline)
+              || (*tag == kTXNWordWrapStateTag && (data->uValue == kTXNAutoWrap || data->uValue == kTXNNoAutoWrap))
+              || (*tag == kTXNIOPrivilegesTag && (data->uValue == kTXNReadOnly || data->uValue == kTXNReadWrite))
               || (*tag == kTXNDisableDragAndDropTag && data->uValue == 1));
   const TextensionFake::Control control = {*tag, data->uValue};
   controlRecords.push_back(control);
@@ -481,18 +577,21 @@ void TXNKeyDown(TXNObject object, const EventRecord *event)
   if (caretPending)
   {
     caretPending = false;
+    object->endTypingRun();
     object->start = std::min<TXNOffset>(caretStart, object->units.size());
     object->end = std::max(object->start, std::min<TXNOffset>(caretEnd, object->units.size()));
   }
   else if (keyPending)
   {
     keyPending = false;
-    replaceUnits(object, object->start, replaceKeySelection ? object->end : object->start, keyUnits);
+    replaceUnits(object, object->start, replaceKeySelection ? object->end : object->start, keyUnits, true);
   }
   else if ((event->message & 255) == 8)
-    replaceUnits(object, object->start ? object->start - 1 : 0, object->end, std::vector<unsigned short>());
+    replaceUnits(object, object->start ? object->start - 1 : 0, object->end, std::vector<unsigned short>(), true);
   else if ((event->message & 255) >= 32 || (event->message & 255) == 13)
-    replaceUnits(object, object->start, object->end, std::vector<unsigned short>(1, event->message & 255));
+    replaceUnits(object, object->start, object->end, std::vector<unsigned short>(1, event->message & 255), true);
+  else
+    object->endTypingRun();
   if (TextensionFake::afterKey)
     TextensionFake::afterKey();
 }
@@ -500,6 +599,7 @@ void TXNClick(TXNObject object, const EventRecord *event)
 {
   if (record("click", object, event->what) != noErr)
     return;
+  object->endTypingRun();
   if (clickPending)
   {
     clickPending = false;

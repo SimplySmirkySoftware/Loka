@@ -289,7 +289,7 @@ try {
     $BuiltExecutable = Join-Path $ProjectDirectory `
         "build/win32/Debug/example/$VehicleOutputDirectory/$VehicleExecutableName"
     if (-not (Test-Path -LiteralPath $BuiltExecutable -PathType Leaf)) {
-        Fail-Stage "build" "missing $BuiltExecutable; enter vcvarsall.bat for this machine's architecture, run cmake --preset win32-debug, then cmake --build --preset win32-tests"
+        Fail-Stage "build" "missing $BuiltExecutable; enter vcvarsall.bat for this machine's architecture, run cmake -S tools -B build/host-tools, then cmake --build build/host-tools --config Release, then cmake --preset win32-debug, then cmake --build --preset win32-tests"
     }
     . (Join-Path $PSScriptRoot "SourceTreeStamp.ps1")
     $SourceStamp = Join-Path $ProjectDirectory "build/win32/Debug/scenario-source-stamp.txt"

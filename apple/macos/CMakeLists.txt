@@ -86,6 +86,9 @@ set(LOKA_MACOS_CORE_SOURCES
   src/context/LokaClipHostView.mm
   src/context/MacClipBoxContext.mm
   src/context/MacZStackContext.mm
+)
+list(TRANSFORM LOKA_MACOS_CORE_SOURCES PREPEND "${CMAKE_CURRENT_LIST_DIR}/")
+list(APPEND LOKA_MACOS_CORE_SOURCES
   ${PROJECT_SOURCE_DIR}/apple/common/cocoa/src/AppleString.mm
 )
 
@@ -254,8 +257,8 @@ function(loka_configure_scenario_test_bundle target bundle_id example_include_di
     ${PROJECT_SOURCE_DIR}/tests/scenarios
     ${PROJECT_SOURCE_DIR}/tests/standalone
     ${PROJECT_SOURCE_DIR}/${example_include_dir}
-    ${CMAKE_CURRENT_LIST_DIR}/src
-    ${CMAKE_CURRENT_LIST_DIR}/src/context
+    ${PROJECT_SOURCE_DIR}/apple/macos/src
+    ${PROJECT_SOURCE_DIR}/apple/macos/src/context
   )
   target_compile_definitions(${target} PRIVATE TEST_BUILD)
   target_compile_options(${target} PRIVATE -fno-exceptions)
@@ -310,19 +313,9 @@ target_compile_definitions(LokaLinkPressProbeMacOS PRIVATE
   LOKA_PROBE_REVISION="${LOKA_MAC_PROBE_REVISION}")
 
 if(NOT LOKA_MAC_OS_10_4)
-  set(picture_fixture ${PROJECT_SOURCE_DIR}/tests/picture-pack/modern)
-  set(picture_resources ${picture_fixture}/PROBE.LRP ${picture_fixture}/decoy/probe-b.png)
-  set_source_files_properties(${picture_resources} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-  add_executable(LokaPicturePackMacOS EXCLUDE_FROM_ALL MACOSX_BUNDLE
-    ${PROJECT_SOURCE_DIR}/tests/macos/PicturePackPin.mm
-    ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
-    ${LOKA_MACOS_CORE_SOURCES} ${COMMON_SOURCES}
-    ${picture_resources})
-  loka_configure_scenario_test_bundle(LokaPicturePackMacOS
-    "com.cubenoy22.loka.picture-pack" "tests")
-  add_dependencies(LokaTestsMacOS LokaPicturePackMacOS)
-  add_test(NAME LokaPicturePackMacOS COMMAND LokaPicturePackMacOS)
-  set_tests_properties(LokaPicturePackMacOS PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+  if(LOKA_PICTURE_PINS)
+    add_subdirectory(${PROJECT_SOURCE_DIR}/tests/picture-pack ${CMAKE_CURRENT_BINARY_DIR}/picture-pack)
+  endif()
 
   # URLReceiveProbe-Info.plist.in embeds the same revision as the executable.
   set(LOKA_URL_RECEIVE_PROBE_REVISION "${LOKA_MAC_PROBE_REVISION}")

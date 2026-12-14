@@ -422,12 +422,29 @@ public:
 #include "ToolboxCharWidthCache.hpp"
 #ifdef LOKA_HOST_DOCUMENT_PLACE
 #include "context/ToolboxDocumentViewContext.hpp"
+#ifdef LOKA_HOST_UNICODE_EDITOR
+#include "text/ToolboxTextParking.hpp"
+#endif
 #endif
 class ToolboxScenePlatformController : public loka::app::scene::IPlatformController,
                                        public loka::app::layout::INaturalSizeSource
 {
 public:
 #ifdef LOKA_HOST_DOCUMENT_PLACE
+#ifdef LOKA_HOST_UNICODE_EDITOR
+  ToolboxTextParking textParking_;
+  bool admitsDocumentFrame(const Rect &) const;
+  bool prepareDocumentView(loka::app::scene::TextStoreRow &,
+                           loka::app::scene::NodeContext &,
+                           const loka::app::TextViewPresentation &);
+  bool placeDocumentView(ToolboxDocumentViewContext &)
+  {
+    LOKA_VERIFY(false);
+    return false;
+  }
+  bool documentFramePlaced(const ToolboxTextStore &, const Rect &) const;
+  void commitDocumentReplacement(ToolboxTextStore &, ToolboxTextStore &, ToolboxDocumentViewContext &, bool);
+#endif
   ToolboxDocumentViewContext *createDocumentView(loka::app::TextDocumentEditorNode &,
                                                  const loka::app::scene::LayoutState &);
 #endif

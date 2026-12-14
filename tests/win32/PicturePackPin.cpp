@@ -18,7 +18,7 @@
 #include "platform/file/FileHandle.hpp"
 #include "testing/app/AppTestAccess.hpp"
 #include "testing/app/NativeResourceRetirementTestAccess.hpp"
-#include "../picture-pack/modern/Pictures.hpp"
+#include "Pictures.hpp"
 #include "../support/TestVerify.hpp"
 
 namespace loka

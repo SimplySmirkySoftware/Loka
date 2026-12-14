@@ -7,7 +7,7 @@ inline bool TextensionAdmitsTextStore(unsigned long version, bool nonempty)
   return nonempty ? version >= 0x01308000UL : version > 0x01008000UL;
 }
 
-/** Records transitions even when undo returns MLTE's count to its baseline. */
+/** Latches observed edits across peeks until the next successful store read. */
 class ToolboxChangeMark
 {
 public:
@@ -23,6 +23,10 @@ public:
       this->baseline_ = count;
       this->edited_ = true;
     }
+  }
+  void unreadable()
+  {
+    this->edited_ = true;
   }
   bool pending() const
   {

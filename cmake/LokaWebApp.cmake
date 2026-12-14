@@ -246,6 +246,7 @@ function(_loka_web_embed_assets TARGET)
     if(_dir STREQUAL "previews/assets" AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/previews")
       set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/previews")
     endif()
+    # Keep literal glob escaping in step with _loka_picture_check_file in LokaPictures.cmake.
     string(REGEX REPLACE "([][*?])" "[\\1]" _literal "${_root}")
     file(GLOB_RECURSE _entries CONFIGURE_DEPENDS LIST_DIRECTORIES true "${_literal}/*")
     # GLOB returns a CMake list. Diagnose forbidden names (especially ';' and

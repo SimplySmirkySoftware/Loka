@@ -13,13 +13,22 @@ STORE = TEXT / "ToolboxTextStore.cpp"
 MARK = TEXT / "ToolboxChangeMark.hpp"
 VEHICLE = Path("tests/toolbox/text-store/main.cpp")
 CONTROLLER = Path("apple/toolbox/src/ToolboxScenePlatformController.cpp")
-HOST_BUILD = ["cmake", "--build", "--preset", "testing", "--target", "LokaContractTests", "-j8"]
+HOST_BUILD = ["cmake", "--build", "--preset", "testing", "--target", "LokaContractTests", "LokaToolboxUnicodeEditorTests", "-j8"]
 PPC_BUILD = ["cmake", "--build", "--preset", "retro68-ppc-release", "--target", "LokaToolboxTextStore_APPL", "-j8"]
 BINARY = Path("build/retro68/ppc/Release/tests/toolbox/text-store/LokaToolboxTextStore.bin")
 
 # Old text must identify exactly one edit site. Keep each mutated MacBinary in
 # its own directory so the HFS application name and resource fork stay intact.
 MUTATIONS = {
+    "admit-view-without-witness": (Path("apple/toolbox/src/context/ToolboxDocumentViewContext.cpp"),
+        "  long version = 0;", "  TXNFeatureBits features;\n  long version = 0;",
+        ("!TextensionAdmitsDocumentView(this->textParking_.editWitness())",
+         "TXNVersionInformation(&features) != 0x01308000UL || features != 1")),
+    "unreadable-resets-baseline": (MARK, "  void unreadable()\n  {",
+        "  void unreadable()\n  {\n    this->baseline_ = 0;"),
+    "witness-is-change-count": (TEXT / "ToolboxEditWitness.cpp",
+        "return reinterpret_cast<ActionCount>(address);", "return 0;"),
+    "ignore-witness-error": (TEXT / "ToolboxTextStoreReading.cpp", "    this->mark_.unreadable();", ""),
     "keep-row-on-privilege-error": (CONTROLLER,
         "this->retireEditTextControl(store.attachedView(), scene::NATIVE_HINT_DEFAULT);\n    this->window_->requestInvalidate();",
         "this->window_->requestInvalidate();"),
@@ -105,6 +114,12 @@ MUTATIONS = {
     "scalar-refusal-class": (STORE, "return TEXT_STORE_REFUSED_NOT_REPRESENTABLE;", "return TEXT_STORE_REFUSED_CAPACITY;"),
 }
 HOST = {
+    "admit-view-without-witness": [("testToolboxStoreFailedLookupRefusesView",
+        "root.result.get().value() == TextViewAttachment::VIEW_REFUSED_UNSUPPORTED")],
+    "unreadable-resets-baseline": [("testToolboxStoreSameCountRecovery",
+        "document.fact()->get().textRevision() == afterError")],
+    "witness-is-change-count": [("testToolboxStoreTypingRun", "document.fact()->get().textRevision() == initial + 2")],
+    "ignore-witness-error": [("testToolboxStoreWitnessError", "row->pending()")],
     "pre13-file-birth": [("testToolboxTextStoreVersion13", "!TextensionAdmitsTextStore(0x01300000UL, true)")],
     "latch-never-clears": [("testToolboxTextStoreChangeMark", "!mark.take()")],
     "invert-version": [("testToolboxTextStoreVersion10", "!TextensionAdmitsTextStore(0x01008000UL, false)"),

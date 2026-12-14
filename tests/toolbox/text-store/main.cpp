@@ -439,7 +439,8 @@ namespace
       {
         // The kernel has read the old row before entering create. Exercise its
         // change latch at the rail door, then consume it before the kernel reread.
-        unsigned long n = STORE_RESULT(TXNGetChangeCount, TXNGetChangeCount(TextStoreAccess::object(*old)));
+        ItemCount n = 0;
+        LOKA_VERIFY(TextStoreAccess::witnessCount(*old, n));
         TextStoreAccess::entry(*old, n + 1);
         TextStoreAccess::entry(*old, n);
       }
@@ -810,6 +811,13 @@ namespace
   private:
     RGBColor pixels_[24][96];
   };
+  void
+  checkMarkCompletion(const char *label, WindowAdmissionTestApp &app, TextDocument &document, unsigned long advance)
+  {
+    const unsigned long before = document.fact()->get().textRevision();
+    app.reconcileAtCompletion();
+    viewValue(label, "revision advance", document.fact()->get().textRevision() - before, advance);
+  }
 #include "PrivilegeRows.inc"
 
   void documentView(ToolboxPlatformContext &platform, WindowPtr sentinel, bool interactiveIME)
@@ -857,10 +865,14 @@ namespace
     native.requestInvalidate();
     native.flushInvalidate();
     blank.capture(native.window());
+    viewFlag("edit witness resolved from Textension",
+             TextStoreAccess::parking(controller).editWitness().countsEveryEdit());
+    app.reconcileAtCompletion();
     ToolboxDocumentViewContext *view = installView(controller, *native.scene(), node);
     viewFlag("private production attach", view != 0);
     if (!view)
       return;
+    checkMarkCompletion("clean attach preserves revision", app, document, 0);
     TXNObject object = TextStoreAccess::object(*row);
     Point hit = {18, 18};
     viewFlag("attached to the named window", atWindow(object, native.window(), true));
@@ -888,6 +900,30 @@ namespace
     checkSelection("file-born caret after attachment", object, 10);
     viewFlag("document accepted focus", controller.applyNativeFocus(*view));
     checkSelection("file-born caret after focus", object, 10);
+    app.reconcileAtCompletion();
+    const char *const labels[] = {"typing run first key", "typing run second key", "typing run third key"};
+    const ItemCount beforeTyping = TXNGetChangeCount(object);
+    for (unsigned i = 0; i < 3; ++i)
+    {
+      viewFlag("typing run key handled", offer(controller, 'a', 0));
+      if (i == 1)
+        viewFlag("typing run peek preserves second key", controller.peekTextStore(*row));
+      controller.readingNumber = 1;
+      checkMarkCompletion(labels[i], app, document, 1);
+    }
+    viewValue("typing run forms one undo action", "change count", TXNGetChangeCount(object), beforeTyping + 1);
+    checkSelection("typing run inserted three characters", object, 13);
+    viewFlag("mark trial left arrow handled", offer(controller, 0x1c, 0x7b));
+    checkSelection("left arrow moved caret", object, 12);
+    checkMarkCompletion("arrow preserves revision", app, document, 0);
+    viewValue("mark trial select character", "status", TXNSetSelection(object, 0, 1), noErr);
+    checkMarkCompletion("selection preserves revision", app, document, 0);
+    viewFlag("mark trial Cut handled", ToolboxInputDoor::editCommand(controller, EDIT_CUT));
+    checkMarkCompletion("Cut advances revision", app, document, 1);
+    viewFlag("mark trial Paste handled", ToolboxInputDoor::editCommand(controller, EDIT_PASTE));
+    checkMarkCompletion("Paste advances revision", app, document, 1);
+    viewFlag("mark trial Undo handled", ToolboxInputDoor::editCommand(controller, EDIT_UNDO));
+    checkMarkCompletion("Undo advances revision", app, document, 1);
     const UInt16 typed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'x'};
     const UInt16 tabbed[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 9};
     for (int reverse = 0; reverse <= 1; ++reverse)
@@ -925,7 +961,11 @@ namespace
       }
     }
     // Start the history trial with a new file-born store. No Tab contributes to its undo stack.
+    app.reconcileAtCompletion();
     node.setContext(0);
+    viewFlag("clean row returned to parking window",
+             atWindow(object, TextStoreAccess::parking(controller).window(), true));
+    checkMarkCompletion("clean park preserves revision", app, document, 0);
     if (!viewValue("history trial seed posted", "post result", document.replace(seed), POST_ACCEPTED))
       return;
     app.reconcileAtCompletion();
@@ -1082,6 +1122,14 @@ namespace
         .value("end", end, 11)
         .value("bytes match", nativeBody(object, typed, 11), true)
         .finish();
+    app.reconcileAtCompletion();
+    viewFlag("read-only key handled", offer(controller, 'a', 0));
+    viewFlag("read-only key preserves bytes", nativeBody(object, typed, 11));
+    checkMarkCompletion("read-only key preserves revision", app, document, 0);
+    viewValue("read-only Cut selects body", "status", TXNSetSelection(object, 0, 11), noErr);
+    viewFlag("read-only Cut handled", ToolboxInputDoor::editCommand(controller, EDIT_CUT));
+    viewFlag("read-only Cut preserves bytes", nativeBody(object, typed, 11));
+    checkMarkCompletion("read-only Cut preserves revision", app, document, 0);
     viewFlag("RO Copy", ToolboxInputDoor::editCommand(controller, EDIT_COPY) && scrapEquals("0123456789x", 11));
     placed->props.presentation(TextViewPresentation());
     view->onPropsApplied();
@@ -1385,7 +1433,8 @@ namespace
     app.reconcileAtCompletion();
     record("kernel caret request",
            document->fact()->get().caret() == position && document->fact()->get().selectionAnchor() == position);
-    const unsigned long n = TXNGetChangeCount(object);
+    ItemCount n = 0;
+    LOKA_VERIFY(TextStoreAccess::witnessCount(row, n));
     TextStoreAccess::entry(row, n + 1);
     TextStoreAccess::entry(row, n);
     record("first peek pending", controller.peekTextStore(row));
@@ -1561,6 +1610,19 @@ namespace
     record("parking window stays hidden with empty update region and no controls",
            !window->visible && EmptyRgn(window->updateRgn) && !window->controlList);
     record("parking window stays behind the front window", FrontWindow() != parkingWindow);
+  }
+  void unreadableWitness(ToolboxWindow &window)
+  {
+    failure = WITNESS_ERROR;
+    Controller controller(&window);
+    failure = NONE;
+    const TextReplacement empty = TextReplacement::Empty();
+    TextStoreSource source(empty);
+    TextStoreReading reading;
+    TextStoreRow *row = 0;
+    const bool born = controller.createTextStore(source, 0, row, reading) == TEXT_STORE_BORN;
+    record("unreadable witness advances revision mark",
+           born && row && controller.readTextStore(*row, reading) && reading.changed());
   }
   void refusals(ToolboxWindow &window)
   {
@@ -1778,6 +1840,7 @@ int main()
       DisposeWindow(caller);
     }
     observeMlteNul();
+    unreadableWitness(window);
     refusals(window);
     exitOrder(window, true);
     record("destroy reached bucket witness", exitEditors == 0);
