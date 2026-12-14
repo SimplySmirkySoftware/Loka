@@ -2613,55 +2613,74 @@ width and height in CSS pixels. HTML adds both attributes to the image, and
 Markdown emits the same raw HTML image tag as its own block.
 
 To make the pack, keep the PNG files under the application's `assets`
-directory and list them in its `CMakeLists.txt`, after the target exists:
+directory. In the `CMakeLists.txt` beside that directory, list them once the
+target exists, all in one call:
 
 ```cmake
 loka_add_pictures(MyApp FILES map.png Pictures/trail.png)
 ```
 
-The build writes `PICTURES.LRP` and a header `Pictures.hpp`, and the target can
-include that header. Declare the pack in the app's config and register it:
+A native build then writes the pack, named `PICTURES.LRP`, and a header
+`Pictures.hpp` that the target can include. Keep the pack in the app's config,
+which outlives the app and its windows, and register it once:
 
 ```cpp
 #include "app/doc/Pictures.hpp"
 #include "Pictures.hpp"
 
-doc::PicturePack pictures_;   // pictures_(Pictures::Catalog, "PICTURES.LRP")
-composition << doc::Pictures(this->pictures_);
+class MyConfig : public AppConfigurable
+{
+public:
+  explicit MyConfig(PlatformContext *context)
+      : AppConfigurable(context), pictures_(Pictures::Catalog, "PICTURES.LRP")
+  {
+  }
+  virtual void compose(AppComposition &composition)
+  {
+    composition << doc::Pictures(this->pictures_);
+  }
+
+private:
+  doc::PicturePack pictures_;
+};
 ```
 
 A picture's name in `doc::Image` is its path below `assets`, such as
 `"Pictures/trail.png"`. The list takes 1 to 16 files, each directly in `assets`
-or one folder below it, with names made of ASCII letters, digits, dot,
-underscore, and hyphen that end in lowercase `.png`. Two names that differ
-only in letter case are refused. The order of the list does not matter.
-`PACK <name>` after the files gives the pack another name: up to 31 characters
-of ASCII letters, digits, underscore, and hyphen ending in `.LRP`. Use the same
-name in the `doc::PicturePack` declaration. Give each application its own
-`PACK` name when several are built into one output directory.
+or one folder below it. Spell each name as it is on disk, with ASCII letters,
+digits, dot, underscore, and hyphen, ending in lowercase `.png`. Two names that
+differ only in letter case are refused, and so is a symbolic link. The order of
+the list does not matter. `PACK <name>` after the files gives the pack another
+name: ASCII letters, digits, underscore, and hyphen followed by `.LRP`, at most
+31 characters in all. Use the same name in the config. Targets declared in one
+`CMakeLists.txt` need different pack names, and so do packs that end up in the
+same directory.
 
-The build needs Loka's host tools. Build them once per Loka checkout, before
-configuring the application:
+A native build needs Loka's host tools. Build them once, from the root of the
+Loka checkout, before configuring:
 
 ```sh
-cmake -S /absolute/Loka/tools -B /absolute/Loka/build/host-tools
-cmake --build /absolute/Loka/build/host-tools
+cmake -S tools -B build/host-tools
+cmake --build build/host-tools
 ```
 
-On Windows, add `--config Release` to the second command. A configure that
-cannot run the tools stops and prints these commands. Ninja and Makefiles are
-the supported generators.
+With a multi-configuration generator such as Visual Studio, add
+`--config Release` to the second command. A configure that cannot run the tools
+stops and prints these commands. Ninja and Makefiles are the supported
+generators for the application.
 
-Each build places the pack where the application reads it: beside the
-executable on Windows, in `Contents/Resources` of a macOS application bundle,
-and in the target's build directory for a Classic application, to be copied
-beside the application on the Mac. A changed PNG rebuilds and places the pack
-without relinking the application, so an application that signs its bundle
-signs it after this step. For a Classic application the build converts each
-PNG to a 1-bit PICT at the PNG's own size and stops if a file is not a PNG it
-can read; elsewhere the PNG is packed as it is, and a file that cannot be
-decoded leaves its picture empty. On the Web target the call makes no pack;
-the files under `assets` are embedded as they are.
+Each build of the target places the pack where the application reads it:
+beside the executable on Windows, in `Contents/Resources` of a macOS
+application bundle, and in the target's build directory for a Classic
+application, to be copied beside the application on the Mac. A changed PNG
+rebuilds the pack, and it is placed again even when the executable is already
+up to date, so an application that signs its bundle signs it after this step.
+For a Classic application the build converts each PNG to a 1-bit PICT at the
+PNG's own size, and stops if it cannot: use non-interlaced PNG files of at most
+4096 pixels on a side. Elsewhere the PNG bytes are packed unchanged. On the Web
+target the call checks the list and makes neither a pack nor a header; the
+files under `assets` are embedded as they are, so keep the pack's include and
+registration out of the Web build.
 
 A Classic application draws PICT files, not PNG. The host tool
 `LokaPictGen map.png map.pict --size 480 320` turns a PNG into a 1-bit PICT
