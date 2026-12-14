@@ -2612,6 +2612,57 @@ Pass `doc::ImageSize(480, 320)` as the third argument to supply a positive
 width and height in CSS pixels. HTML adds both attributes to the image, and
 Markdown emits the same raw HTML image tag as its own block.
 
+To make the pack, keep the PNG files under the application's `assets`
+directory and list them in its `CMakeLists.txt`, after the target exists:
+
+```cmake
+loka_add_pictures(MyApp FILES map.png Pictures/trail.png)
+```
+
+The build writes `PICTURES.LRP` and a header `Pictures.hpp`, and the target can
+include that header. Declare the pack in the app's config and register it:
+
+```cpp
+#include "app/doc/Pictures.hpp"
+#include "Pictures.hpp"
+
+doc::PicturePack pictures_;   // pictures_(Pictures::Catalog, "PICTURES.LRP")
+composition << doc::Pictures(this->pictures_);
+```
+
+A picture's name in `doc::Image` is its path below `assets`, such as
+`"Pictures/trail.png"`. The list takes 1 to 16 files, each directly in `assets`
+or one folder below it, with names made of ASCII letters, digits, dot,
+underscore, and hyphen that end in lowercase `.png`. Two names that differ
+only in letter case are refused. The order of the list does not matter.
+`PACK <name>` after the files gives the pack another name: up to 31 characters
+of ASCII letters, digits, underscore, and hyphen ending in `.LRP`. Use the same
+name in the `doc::PicturePack` declaration. Give each application its own
+`PACK` name when several are built into one output directory.
+
+The build needs Loka's host tools. Build them once per Loka checkout, before
+configuring the application:
+
+```sh
+cmake -S /absolute/Loka/tools -B /absolute/Loka/build/host-tools
+cmake --build /absolute/Loka/build/host-tools
+```
+
+On Windows, add `--config Release` to the second command. A configure that
+cannot run the tools stops and prints these commands. Ninja and Makefiles are
+the supported generators.
+
+Each build places the pack where the application reads it: beside the
+executable on Windows, in `Contents/Resources` of a macOS application bundle,
+and in the target's build directory for a Classic application, to be copied
+beside the application on the Mac. A changed PNG rebuilds and places the pack
+without relinking the application, so an application that signs its bundle
+signs it after this step. For a Classic application the build converts each
+PNG to a 1-bit PICT at the PNG's own size and stops if a file is not a PNG it
+can read; elsewhere the PNG is packed as it is, and a file that cannot be
+decoded leaves its picture empty. On the Web target the call makes no pack;
+the files under `assets` are embedded as they are.
+
 A Classic application draws PICT files, not PNG. The host tool
 `LokaPictGen map.png map.pict --size 480 320` turns a PNG into a 1-bit PICT
 that `ImageView().file("map.pict")` can show. At 480 x 320 the picture is at
