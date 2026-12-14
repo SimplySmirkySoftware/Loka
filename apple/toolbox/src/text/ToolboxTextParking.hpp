@@ -2,6 +2,7 @@
 #define LOKA_TOOLBOX_TEXT_PARKING_HPP
 #include <QDOffscreen.h>
 #include <Windows.h>
+#include "ToolboxEditWitness.hpp"
 #include "app/text/TextStore.hpp"
 /** Controller clock for parked text stores. Rows die before their native parent. */
 class ToolboxTextParking
@@ -40,6 +41,10 @@ public:
     this->destroy();
   }
   loka::app::scene::TextStoreBirth ensure();
+  const ToolboxEditWitness &editWitness() const
+  {
+    return this->editWitness_;
+  }
   WindowPtr window() const
   {
     return this->window_;
@@ -66,6 +71,7 @@ private:
   // Like Win32TextParking, the controller creates this lazily and drains rows before disposal.
   // The Window Manager lists it, but Loka never registers it with its window group.
   WindowPtr window_;
+  const ToolboxEditWitness editWitness_;
   loka::app::scene::TextStoreLedger ledger_;
 };
 #endif

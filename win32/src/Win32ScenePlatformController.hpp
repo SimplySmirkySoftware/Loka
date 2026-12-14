@@ -117,6 +117,13 @@ public:
   virtual bool applyTextRequest(loka::app::scene::TextStoreRow &, unsigned long);
   virtual loka::app::scene::TextChunkResult readTextChunk(
       loka::app::scene::TextStoreRow &, unsigned long &, unsigned long, char *, unsigned long, unsigned long &);
+  /** Per lazy row query: a metrics DC for a declared font,
+      and for generated lines one extent table and one CALCRECT DC. No list rows walked. */
+  virtual bool queryTextHeight(const loka::core::String &text,
+                               const loka::app::TextStyle &style,
+                               const loka::app::BlockStyle &block,
+                               int width,
+                               int &out) const;
   /** Direct probes measure one child per call and leave the layout clock alone. */
   virtual bool queryNaturalHeight(loka::app::scene::Node *child, short &height) const;
   virtual bool queryNaturalWidth(loka::app::scene::Node *child, short &width) const;

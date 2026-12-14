@@ -1,5 +1,5 @@
 // Compile the production row and parking with vehicle-local native call interception.
-// The shipping Unicode core and every other application use the native imports directly.
+// The shipping Unicode core calls the native routines without these hooks.
 #include "Hooks.hpp"
 #include "ViewProbe.hpp"
 #include "text/ToolboxTextParking.hpp"
@@ -7,6 +7,7 @@
 #include "app/text/TextStoreSource.hpp"
 #include <MacMemory.h>
 #include <Script.h>
+#include <CodeFragments.h>
 #include <climits>
 #include <cstring>
 #ifndef LOKA_TOOLBOX_MULTIVERSAL_INTERFACES
@@ -14,6 +15,23 @@
 #endif
 #include <cstdio>
 using namespace loka::toolbox::testing;
+namespace
+{
+  OSStatus unreadableCount(TXNObject, UInt32, ItemCount *)
+  {
+    return paramErr;
+  }
+  OSErr observeWitnessLookup(OSErr status, Ptr *address)
+  {
+    if (status == noErr && failure == WITNESS_ERROR)
+      *address = reinterpret_cast<Ptr>(&unreadableCount);
+    return status;
+  }
+} // namespace
+#define FindSymbol(connection, symbol, address, kind)                                                                  \
+  observeWitnessLookup(FindSymbol(connection, symbol, address, kind), address)
+#include "text/ToolboxEditWitness.cpp"
+#undef FindSymbol
 namespace loka
 {
   namespace toolbox
@@ -387,3 +405,4 @@ void loka::toolbox::testing::checkBirthFiles(loka::app::scene::TextStoreBirth re
 #undef LONG_MAX
 #define LONG_MAX (failure == CAPACITY ? 4UL : nativeByteLimit)
 #include "text/ToolboxTextStore.cpp"
+#include "text/ToolboxTextStoreReading.cpp"

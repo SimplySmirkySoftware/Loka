@@ -17,6 +17,13 @@ bool loka::toolbox::testing::TextStoreAccess::attach(ToolboxScenePlatformControl
   return controller.prepareDocumentView(row, context, presentation);
 }
 
+bool loka::toolbox::testing::TextStoreAccess::editRow(ToolboxScenePlatformController &controller,
+                                                      ToolboxDocumentViewContext &view)
+{
+  std::size_t index;
+  return controller.editControls_.find(&view, index);
+}
+
 void loka::toolbox::testing::TextStoreAccess::render(ToolboxScenePlatformController &controller,
                                                      ToolboxDocumentViewContext &view)
 {

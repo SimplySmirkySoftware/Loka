@@ -375,6 +375,8 @@ namespace
       ++injections;
       return memFullErr;
     }
+    if (refusal == ALLOW_FIRST_PRIVILEGE && tags[0] == kTXNIOPrivilegesTag)
+      refusal = PRIVILEGES;
     return TXNSetTXNObjectControls(object, clear, count, tags, data);
   }
   void readFrame(TXNObject object, Rect *rect)
