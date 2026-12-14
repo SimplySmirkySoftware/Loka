@@ -624,10 +624,11 @@
     {
       "label": "Configure: Win32 XP",
       "type": "shell",
-      "command": "cmake -S tools -B build/host-tools && cmake --build build/host-tools --config Release && cmake --preset win32-xp-release",
-      "options": {
-        "shell": { "executable": "cmd.exe", "args": ["/d", "/c"] }
-      },
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "win32-xp-release"
+      ],
       "problemMatcher": "$msCompile"
     },
     {

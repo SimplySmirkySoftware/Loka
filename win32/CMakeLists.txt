@@ -92,7 +92,9 @@ if(LOKA_WIN32_TOP_LEVEL_SOURCE_NORMALIZED STREQUAL
     LOKA_WIN32_REPOSITORY_ROOT_NORMALIZED)
   include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/LokaWin32VisualStyles.cmake)
 
-  add_subdirectory(${PROJECT_SOURCE_DIR}/tests/picture-pack ${CMAKE_CURRENT_BINARY_DIR}/picture-pack)
+  if(LOKA_PICTURE_PINS)
+    add_subdirectory(${PROJECT_SOURCE_DIR}/tests/picture-pack ${CMAKE_CURRENT_BINARY_DIR}/picture-pack)
+  endif()
 
   set(LOKA_WIN32_SCENARIO_PRESENTATION_COMMON_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../tests/scenarios/ScenarioTypes.cpp

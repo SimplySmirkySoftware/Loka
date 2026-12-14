@@ -681,6 +681,14 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
             task_document = json.load(handle)
         return configure_presets, build_presets, task_document
 
+    def test_win32_picture_pin_presets(self):
+        configure, build, _ = self.load_documents()
+        enabled = {name for name in configure if name.startswith("win32-")
+                   and resolve_preset_cache(configure, name).get("LOKA_PICTURE_PINS") == "ON"}
+        self.assertEqual(enabled, {"win32-debug", "win32-standalone-debug"})
+        self.assertEqual(build["win32-tests"]["configurePreset"], "win32-debug")
+        self.assertIn("LokaPicturePackWin32", build["win32-tests"]["targets"])
+
     def test_standalone_configure_presets_own_separate_build_trees(self):
         configure_presets, _, _ = self.load_documents()
         expected_parents = {

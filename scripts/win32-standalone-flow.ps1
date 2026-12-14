@@ -321,10 +321,6 @@ if (-not $IsPackagedVerifier) {
     Assert-CompilerEnvironment $Architecture
     Push-Location $ProjectDirectory
     try {
-        & cmake -S tools -B build/host-tools
-        if ($LASTEXITCODE) { throw "Host tools configure failed with exit code $LASTEXITCODE." }
-        & cmake --build build/host-tools --config Release
-        if ($LASTEXITCODE) { throw "Host tools build failed with exit code $LASTEXITCODE." }
         & cmake --preset $configurePreset
         if ($LASTEXITCODE) {
             throw "CMake configure failed with exit code $LASTEXITCODE."

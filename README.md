@@ -176,7 +176,8 @@ cmake --build --preset macos-tests
 ctest --preset macos-tests
 ```
 
-From a Visual Studio Developer Prompt on Windows:
+The `win32-debug` tree registers the picture pins, so build the host tools first
+from a native Visual Studio Developer Prompt.
 
 ```bat
 cmake -S tools -B build/host-tools
