@@ -5,7 +5,13 @@ namespace docapp
 {
   enum Check
   {
-    BODIES,
+    PARKED_TYPING,
+    PLACEHOLDER,
+    HIGHLIGHT,
+    RESUME,
+    RO_PASTE,
+    WRITABLE_CUT,
+    WRITABLE_PASTE,
     REPLACED,
     FIELD_TAB,
     FIELD_Q,
@@ -32,12 +38,15 @@ namespace docapp
     const char *field;
   };
 
-  const Step closed[] = {{"parked-replace", "In X press Cmd-R", "NEW", "Y", REPLACED, 0},
-                         {"parked-typing", "Click X placeholder and type abc", "NEW", "Y", BODIES, 0},
-                         {"field-tab", "Click X field and press Tab", "NEW", "Y", FIELD_TAB, 0},
-                         {"field-q", "Select any field text with the mouse, type q", "NEW", "Y", FIELD_Q, "q"},
+  // Toolbox traverses back to the sole EditText and selects its contents.
+  // Replacement typing witnesses that selection. Focus alone cannot distinguish
+  // wraparound from a dropped Tab, or identify the native traversal path.
+  const Step closed[] = {{"parked-replace", "In X press Cmd-R", "NEW", "Y", REPLACED, ""},
+                         {"parked-typing", "Click X placeholder and type abc", "NEW", "Y", PARKED_TYPING, ""},
+                         {"field-tab", "Click X field, type p, press Tab, type s", "NEW", "Y", FIELD_TAB, "s"},
+                         {"field-q", "Press Tab then type q without clicking", "NEW", "Y", FIELD_Q, "q"},
                          {"parked-copy", "Press Cmd-C", "NEW", "Y", CLOSED_COPY, "q"},
-                         {"placeholder", "Capture the Editor unavailable placeholder", "NEW", "Y", BODIES, "q"},
+                         {"placeholder", "Capture the Editor unavailable placeholder", "NEW", "Y", PLACEHOLDER, "q"},
                          {"quit", "Quit with Cmd-Q", "NEW", "Y", FINISH, "q"}};
 
   const Step open[] = {
@@ -48,25 +57,42 @@ namespace docapp
       {"x-d", "Click after Xac in the document and type d", "Xacd", "Yb", DOCUMENT_FOCUS, "q"},
       {"doc-tab", "Press Tab", "Xacd\t", "Yb", DOCUMENT_FOCUS, "q"},
       {"doc-shift-tab", "Press Shift-Tab", "Xacd\t\t", "Yb", DOCUMENT_FOCUS, "q"},
-      {"field-tab", "Click the field and press Tab", "Xacd\t\t", "Yb", FIELD_TAB, "q"},
-      {"read-only", "Click X document, press Cmd-L, type r", "Xacd\t\t", "Yb", READ_ONLY, "q"},
-      {"copy-control", "Cmd-A, Left, Shift-Right, Cmd-C; Finder and back", "Xacd\t\t", "Yb", COPY_CONTROL, "q"},
-      {"ro-copy", "Press Cmd-A, Cmd-C; visit Finder and return", "Xacd\t\t", "Yb", COPY_SELECTION, "q"},
-      {"ro-cut", "Press Cmd-X", "Xacd\t\t", "Yb", READ_ONLY, "q"},
-      {"ro-paste", "Press Right to collapse selection, then Cmd-V", "Xacd\t\t", "Yb", READ_ONLY, "q"},
+      {"field-tab", "Click after q in the field, press Tab, type t", "Xacd\t\t", "Yb", FIELD_TAB, "t"},
+      {"read-only", "Click X document, press Cmd-L, type r", "Xacd\t\t", "Yb", READ_ONLY, "t"},
+      {"copy-control", "Cmd-A, Left, Shift-Right, Cmd-C; Finder and back", "Xacd\t\t", "Yb", COPY_CONTROL, "t"},
+      {"ro-copy", "Press Cmd-A, Cmd-C; visit Finder and return", "Xacd\t\t", "Yb", COPY_SELECTION, "t"},
+      {"ro-cut", "Press Cmd-X", "Xacd\t\t", "Yb", READ_ONLY, "t"},
+      {"ro-paste", "Press Right to collapse selection, then Cmd-V", "Xacd\t\t", "Yb", RO_PASTE, "t"},
       // Textension folds typing that continues at the same place into one undo action, even across clicks and
       // privilege switches (measured: e typed at the end undid back to X). Typing at the start begins a new action.
-      {"write-e", "Press Cmd-L, click before X and type e", "eXacd\t\t", "Yb", DOCUMENT_FOCUS, "q"},
-      {"undo", "Press Cmd-Z", "Xacd\t\t", "Yb", DOCUMENT_FOCUS, "q"},
-      {"attached-replace", "Press Cmd-A then Cmd-R", "NEW", "Yb", REPLACED, "q"},
-      {"highlight", "Capture X and inspect the highlight", "NEW", "Yb", BODIES, "q"},
-      {"fresh-typing", "Type k without clicking", "NEWk", "Yb", DOCUMENT_FOCUS, "q"},
-      {"resume", "Switch to Finder, return to X, type f", "NEWkf", "Yb", DOCUMENT_FOCUS, "q"},
-      {"modal", "Cmd-M, type z in dialog, click Cancel, type g", "NEWkfg", "Yb", DIALOG_CANCEL, "q"},
-      {"ime-rw", "Kotoeri: type nihon, Space, Return", "NEWkfg\xe6\x97\xa5\xe6\x9c\xac", "Yb", JAPANESE, "q"},
-      {"ime-ro", "Press Cmd-L, type nihon, Space, Return", "NEWkfg\xe6\x97\xa5\xe6\x9c\xac", "Yb", RO_JAPANESE, "q"},
-      {"ime-unlock", "Return to Roman input and press Cmd-L", "NEWkfg\xe6\x97\xa5\xe6\x9c\xac", "Yb", BODIES, "q"},
-      {"survivor", "Close Y, click past end of X, type h", 0, 0, SURVIVOR, "q"},
-      {"quit", "Quit with Cmd-Q", 0, 0, FINISH, "q"}};
+      {"write-e", "Press Cmd-L, click before X and type e", "eXacd\t\t", "Yb", DOCUMENT_FOCUS, "t"},
+      {"undo", "Press Cmd-Z", "Xacd\t\t", "Yb", DOCUMENT_FOCUS, "t"},
+      {"writable-cut", "Press Cmd-A, Cmd-X; visit Finder and return", "", "Yb", WRITABLE_CUT, "t"},
+      {"writable-paste", "Press Cmd-V", "Xacd\t\t", "Yb", WRITABLE_PASTE, "t"},
+      {"attached-replace", "Press Cmd-A then Cmd-R", "NEW", "Yb", REPLACED, "t"},
+      {"highlight", "Capture X and inspect the highlight", "NEW", "Yb", HIGHLIGHT, "t"},
+      {"fresh-typing", "Type k without clicking", "NEWk", "Yb", DOCUMENT_FOCUS, "t"},
+      {"resume", "Switch to Finder, return to X, type f", "NEWkf", "Yb", RESUME, "t"},
+      {"modal", "Cmd-M, type z in dialog, click Cancel, type g", "NEWkfg", "Yb", DIALOG_CANCEL, "t"},
+      {"ime-rw",
+       "Kotoeri: type nihon, Space, choose 日本, Return",
+       "NEWkfg\xe6\x97\xa5\xe6\x9c\xac",
+       "Yb",
+       JAPANESE,
+       "t"},
+      {"ime-ro",
+       "Press Cmd-L, type nihon, Space, choose 日本, Return",
+       "NEWkfg\xe6\x97\xa5\xe6\x9c\xac",
+       "Yb",
+       RO_JAPANESE,
+       "t"},
+      {"ime-unlock",
+       "Return to Roman input and press Cmd-L",
+       "NEWkfg\xe6\x97\xa5\xe6\x9c\xac",
+       "Yb",
+       DOCUMENT_FOCUS,
+       "t"},
+      {"survivor", "Close Y, click past end of X, type h", 0, 0, SURVIVOR, "t"},
+      {"quit", "Quit with Cmd-Q", 0, 0, FINISH, "t"}};
 } // namespace docapp
 #endif

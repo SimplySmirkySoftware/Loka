@@ -22,6 +22,8 @@
 #include <cstring>
 #include <string>
 
+unsigned long checklistTicks();
+bool primePublicScrap();
 bool scrapEquals(const char *bytes);
 
 namespace docapp
@@ -74,7 +76,21 @@ namespace docapp
 
   struct Snapshot
   {
-    explicit Snapshot(DocumentWindow *window);
+    explicit Snapshot(const TextDocument *document = 0);
+    bool selection(long a, long b) const
+    {
+      return this->valid && ((this->anchor == a && this->caret == b) || (this->anchor == b && this->caret == a));
+    }
+    bool fullySelected() const
+    {
+      return !this->body.empty() && this->selection(0, static_cast<long>(this->body.size()));
+    }
+    bool follows(const Snapshot &prior) const
+    {
+      return this->valid
+             && (!prior.valid
+                 || (this->body == prior.body ? this->revision == prior.revision : this->revision > prior.revision));
+    }
     bool valid;
     std::string body;
     unsigned long revision;
@@ -86,16 +102,38 @@ namespace docapp
   {
   public:
     explicit DocumentWindow(const Props &p);
-    TextDocument text;
-    NodeState<TextViewAttachment> attachment;
-    Focus<int> focus;
-    NodeState<String> field;
-    NodeState<bool> readOnly, dialog;
-    NodeState<ConfirmResult> answer;
-    bool replace(const char *value);
-    bool granted() const
+    Snapshot sample() const
     {
-      return this->text.replaceReply()->get().kind() == Reply<TextReplacement>::GRANTED;
+      return Snapshot(&this->text);
+    }
+    TextViewAttachment::Value attachmentValue() const
+    {
+      return this->attachment.get().value();
+    }
+    bool focused(int key) const
+    {
+      return this->focus.state()->get().is(key);
+    }
+    bool locked() const
+    {
+      return this->readOnly.get();
+    }
+    bool fieldEquals(const char *bytes) const
+    {
+      return this->field.get().equals(String::Literal(bytes));
+    }
+    bool canceled() const
+    {
+      return this->answer.get().kind == ConfirmResult::CONFIRM_CANCEL;
+    }
+    bool seed()
+    {
+      return this->replace(this->props.id == X ? "X" : "Y");
+    }
+    bool granted(unsigned length) const
+    {
+      const Reply<TextReplacement> &reply = this->text.replaceReply()->get();
+      return reply.kind() == Reply<TextReplacement>::GRANTED && reply.requested().logicalLength() == length;
     }
     void attachNode(NodeComposition &);
     void detachNode(NodeComposition &);
@@ -108,6 +146,13 @@ namespace docapp
     }
 
   private:
+    TextDocument text;
+    NodeState<TextViewAttachment> attachment;
+    Focus<int> focus;
+    NodeState<String> field;
+    NodeState<bool> readOnly, dialog;
+    NodeState<ConfirmResult> answer;
+    bool replace(const char *value);
     void dismissDialog()
     {
       this->dialog.set(false);
@@ -128,12 +173,10 @@ namespace docapp
           steps_(0),
           index_(0),
           number_(0),
-
           passes_(0),
           failures_(0)
     {
       this->windows[X] = this->windows[Y] = 0;
-      this->revision_[X] = this->revision_[Y] = 0;
     }
     App *app;
     DocumentWindow *windows[2];
@@ -163,17 +206,31 @@ namespace docapp
         std::fprintf(this->file_, "INFO fallback-key=%02x\r", static_cast<unsigned char>(key));
       return true;
     }
-    void command(Command cmd, DocumentWindow &sender);
-    void unexpectedExit()
+    void command(Command cmd);
+    bool running() const
     {
-      this->record("exited-before-quit", false);
-      this->finish();
+      return this->phase_ == RUNNING;
     }
-    void finish();
-    bool complete() const
+    bool checking(Check check) const
     {
-      return this->phase_ == COMPLETE;
+      return this->running() && this->steps_[this->index_].check == check;
     }
+    bool admitReplacement()
+    {
+      if (!this->checking(REPLACED) || this->interval_.replaceAttempted)
+        return false;
+      this->interval_.replaceAttempted = true;
+      return true;
+    }
+    void replacementResult(bool posted)
+    {
+      this->record("post-replace", posted);
+    }
+    bool openMode() const
+    {
+      return this->steps_ == open;
+    }
+    bool returned();
 
   private:
     enum Phase
@@ -182,8 +239,15 @@ namespace docapp
       START,
       SEEDING,
       RUNNING,
-      COMPLETE
+      AWAIT_QUIT_PASS,
+      AWAIT_RECORDED_EXIT
     };
+    void requestExit(Phase phase)
+    {
+      this->phase_ = phase;
+      std::fflush(this->file_);
+      this->app->requestQuitAtCompletion();
+    }
     void prompt();
     void evaluate(bool timeout);
     void record(const char *label, bool ok, bool timeout = false)
@@ -199,28 +263,27 @@ namespace docapp
     Phase phase_;
     const Step *steps_;
     unsigned index_, number_;
-    /** A fresh interval begins with each prompt. The first idle sample can
-        include time before the prompt (for example a blocking modal). */
     struct Interval
     {
       Interval()
-          : seconds(-1),
+          : started(checklistTicks()),
+            replaceAttempted(false),
             keys(0),
             edits(0),
             lastEdit(COMMAND_COUNT)
       {
       }
-      void tick(double delta)
+      bool expired() const
       {
-        this->seconds = this->seconds < 0 ? 0 : this->seconds + delta;
+        return checklistTicks() - this->started >= 180UL * 60;
       }
-      double seconds;
+      unsigned long started;
+      bool replaceAttempted;
       unsigned keys, edits;
       Command lastEdit;
     } interval_;
     unsigned passes_, failures_;
-    unsigned long revision_[2];
-    const char *previous_[2];
+    Snapshot previous_[2];
   };
 
   DocumentWindow::DocumentWindow(const Props &p)
@@ -246,7 +309,30 @@ namespace docapp
   }
   void DocumentWindow::command(Command cmd)
   {
-    this->props.app->command(cmd, *this);
+    Config &app = *this->props.app;
+    if (cmd == REPLACE)
+    {
+      if (this->props.id == X && app.admitReplacement())
+      {
+        const bool selectionReady = !app.openMode() || this->sample().fullySelected();
+        app.replacementResult(selectionReady && this->replace("NEW"));
+      }
+    }
+    else if (cmd == TOGGLE)
+    {
+      if (this->props.id == X && app.running())
+      {
+        this->readOnly.set(!this->readOnly.get());
+        this->focus.post(DOCUMENT);
+      }
+    }
+    else if (cmd == MODAL)
+    {
+      if (this->props.id == X && app.checking(DIALOG_CANCEL) && this->answer.get().kind == ConfirmResult::CONFIRM_NONE)
+        this->dialog.set(true);
+    }
+    else
+      app.command(cmd);
   }
 
   void DocumentWindow::composeNode(NodeComposition &c)
@@ -296,22 +382,22 @@ namespace docapp
            && this->text.replace(replacement) == POST_ACCEPTED;
   }
 
-  Snapshot::Snapshot(DocumentWindow *window)
+  Snapshot::Snapshot(const TextDocument *document)
       : valid(false),
         revision(0),
         anchor(-1),
         caret(-1)
   {
-    if (!window || !window->text.fact())
+    if (!document || !document->fact())
       return;
-    const TextDocumentFact fact = window->text.fact()->get();
+    const TextDocumentFact fact = document->fact()->get();
     this->revision = fact.textRevision();
     unsigned long position;
-    if (window->text.queryUtf8Offset(fact.selectionAnchor(), position))
+    if (document->queryUtf8Offset(fact.selectionAnchor(), position))
       this->anchor = static_cast<long>(position);
-    if (window->text.queryUtf8Offset(fact.caret(), position))
+    if (document->queryUtf8Offset(fact.caret(), position))
       this->caret = static_cast<long>(position);
-    TextReader reader(window->text);
+    TextReader reader(*document);
     char bytes[64];
     unsigned long count;
     TextReadResult result;
@@ -336,11 +422,8 @@ namespace docapp
     std::fprintf(file, " sel=%ld,%ld rev=%lu", this->anchor, this->caret, this->revision);
   }
 
-  void Config::onIdle(double seconds)
+  void Config::onIdle(double)
   {
-    if (this->complete())
-      return;
-    this->interval_.tick(seconds);
     DocumentWindow *x = this->windows[X], *y = this->windows[Y];
     // Idle precedes presentation. Give the rail one full completion before choosing a mode.
     if (this->phase_ == FIRST_TURN)
@@ -350,10 +433,14 @@ namespace docapp
     }
     if (this->phase_ == START)
     {
-      TextViewAttachment::Value a = x ? x->attachment.get().value() : TextViewAttachment::VIEW_DETACHED;
+      TextViewAttachment::Value a = x ? x->attachmentValue() : TextViewAttachment::VIEW_DETACHED;
       this->steps_ = a == TextViewAttachment::VIEW_ATTACHED              ? open
                      : a == TextViewAttachment::VIEW_REFUSED_UNSUPPORTED ? closed
                                                                          : 0;
+      if (!y
+          || (y->attachmentValue() != TextViewAttachment::VIEW_ATTACHED
+              && y->attachmentValue() != TextViewAttachment::VIEW_REFUSED_UNSUPPORTED))
+        this->steps_ = 0;
       std::fprintf(this->file_,
                    "INFO mode=%s\r",
                    this->steps_ == open     ? "open"
@@ -361,22 +448,22 @@ namespace docapp
                                             : "invalid");
       if (this->interval_.keys)
         std::fprintf(this->file_, "INFO startup-keys=%u\r", this->interval_.keys);
-      const bool attached = this->steps_ && y && y->attachment.get().value() == a;
+      const bool attached = this->steps_ && y && y->attachmentValue() == a;
       std::fprintf(this->file_,
                    "INFO attachment X=%d Y=%d\r",
                    static_cast<int>(a),
-                   y ? static_cast<int>(y->attachment.get().value()) : -1);
+                   y ? static_cast<int>(y->attachmentValue()) : -1);
       this->record("attachments", attached);
       if (!attached)
       {
-        this->finish();
+        this->requestExit(AWAIT_RECORDED_EXIT);
         return;
       }
-      const bool seeded = x->replace("X") && y->replace("Y");
+      const bool seeded = x->seed() && y->seed();
       this->record("post-seeds", seeded);
       if (!seeded)
       {
-        this->finish();
+        this->requestExit(AWAIT_RECORDED_EXIT);
         return;
       }
       this->phase_ = SEEDING;
@@ -384,23 +471,21 @@ namespace docapp
     }
     if (this->phase_ == SEEDING)
     {
-      Snapshot sx(x), sy(y);
+      const Snapshot sx = x ? x->sample() : Snapshot(), sy = y ? y->sample() : Snapshot();
       const bool ok =
-          x && y && x->granted() && y->granted() && sx.valid && sy.valid && sx.body == "X" && sy.body == "Y";
+          x && y && x->granted(1) && y->granted(1) && sx.valid && sy.valid && sx.body == "X" && sy.body == "Y";
       this->record("initial-bodies", ok);
       if (!ok)
       {
-        this->finish();
+        this->requestExit(AWAIT_RECORDED_EXIT);
         return;
       }
-      this->previous_[X] = "X";
-      this->previous_[Y] = "Y";
-      this->revision_[X] = sx.revision;
-      this->revision_[Y] = sy.revision;
+      this->previous_[X] = sx;
+      this->previous_[Y] = sy;
       this->phase_ = RUNNING;
       this->prompt();
     }
-    else if (this->interval_.seconds >= 180.0)
+    else if (this->running() && this->interval_.expired())
       this->evaluate(true);
   }
 
@@ -410,22 +495,30 @@ namespace docapp
     const String line = String::FromInt(++this->number_) + " " + step.input + (step.check == FINISH ? "" : "; Cmd-J");
     this->status.set(line);
     std::fprintf(this->file_, "PROMPT %u %s%s\r", this->number_, step.input, step.check == FINISH ? "" : "; Cmd-J");
-    std::fflush(this->file_);
     this->interval_ = Interval();
+    if (step.check == COPY_CONTROL && !primePublicScrap())
+      this->record("prime-public-scrap", false);
+    if (step.check == PLACEHOLDER)
+      std::fputs("INFO manual placeholder inspect Editor unavailable\r", this->file_);
+    if (step.check == HIGHLIGHT)
+      std::fputs("INFO manual highlight inspect X for stale highlight\r", this->file_);
+    if (step.check == RESUME)
+      std::fputs("INFO manual resume requires a Finder round trip\r", this->file_);
+    std::fflush(this->file_);
   }
 
-  void Config::command(Command cmd, DocumentWindow &sender)
+  void Config::command(Command cmd)
   {
-    if (this->complete())
+    if (this->phase_ == AWAIT_QUIT_PASS || this->phase_ == AWAIT_RECORDED_EXIT)
       return;
     if (cmd == QUIT)
     {
       if (this->phase_ == RUNNING && this->steps_[this->index_].check == FINISH)
-        this->evaluate(false);
+        this->evaluate(this->interval_.expired());
       else
       {
         this->record("early-quit", false);
-        this->finish();
+        this->requestExit(AWAIT_RECORDED_EXIT);
       }
       return;
     }
@@ -434,25 +527,16 @@ namespace docapp
     switch (cmd)
     {
     case DONE:
-      if (this->steps_[this->index_].check != FINISH)
-        this->evaluate(false);
+    {
+      const bool late = this->interval_.expired();
+      if (late || !this->checking(FINISH))
+        this->evaluate(late);
       return;
+    }
     case REPLACE:
-      if (sender.props.id == X && this->steps_[this->index_].check == REPLACED)
-        this->record("post-replace", sender.replace("NEW"));
-      return;
     case TOGGLE:
-      if (sender.props.id == X)
-      {
-        sender.readOnly.set(!sender.readOnly.get());
-        sender.focus.post(DOCUMENT);
-      }
-      return;
     case MODAL:
-      if (sender.props.id == X && this->steps_[this->index_].check == DIALOG_CANCEL
-          && sender.answer.get().kind == ConfirmResult::CONFIRM_NONE)
-        sender.dialog.set(true);
-      return;
+      return; // Handled at the originating DocumentWindow.
     case UNDO:
     case CUT:
     case COPY:
@@ -472,33 +556,31 @@ namespace docapp
   {
     const Step &step = this->steps_[this->index_];
     DocumentWindow *x = this->windows[X], *y = this->windows[Y];
-    Snapshot sx(x), sy(y);
+    const Snapshot sx = x ? x->sample() : Snapshot(), sy = y ? y->sample() : Snapshot();
     const char *expected = step.x ? step.x : this->ime_ ? "NEWkfg\xe6\x97\xa5\xe6\x9c\xach" : "NEWkfgh";
     bool ok = x && sx.valid && sx.body == expected && (step.y ? y && sy.valid && sy.body == step.y : y == 0);
     const bool openMode = this->steps_ == open;
     const TextViewAttachment::Value attachment =
         openMode ? TextViewAttachment::VIEW_ATTACHED : TextViewAttachment::VIEW_REFUSED_UNSUPPORTED;
-    ok = ok && x->attachment.get().value() == attachment && (!y || y->attachment.get().value() == attachment);
-    ok = ok && (sx.body == this->previous_[X] ? sx.revision == this->revision_[X] : sx.revision > this->revision_[X])
-         && (!y
-             || (this->previous_[Y] && sy.body == this->previous_[Y] ? sy.revision == this->revision_[Y]
-                                                                     : sy.revision > this->revision_[Y]));
-    const bool documentFocus = x && x->focus.state()->get().is(DOCUMENT);
-    const bool fieldFocus = x && x->focus.state()->get().is(FIELD);
+    ok = ok && x->attachmentValue() == attachment && (!y || y->attachmentValue() == attachment);
+    ok = ok && sx.follows(this->previous_[X]) && (!y || sy.follows(this->previous_[Y]));
+    const DocumentWindow *observed = step.check == Y_FOCUS ? y : x;
+    const bool documentFocus = observed && observed->focused(DOCUMENT);
+    const bool fieldFocus = observed && observed->focused(FIELD);
     if (step.field)
-      ok = ok && x->field.get().equals(String::Literal(step.field));
+      ok = ok && x->fieldEquals(step.field);
     if (openMode)
       ok = ok && !this->interval_.keys && !this->interval_.edits;
     switch (step.check)
     {
     case REPLACED:
-      ok = ok && x->granted() && x->text.replaceReply()->get().requested().logicalLength() == 3;
+      ok = ok && this->interval_.replaceAttempted && x->granted(3);
       break;
     case FIELD_TAB:
-      ok = ok && fieldFocus;
+      ok = ok && fieldFocus && !this->interval_.keys && !this->interval_.edits;
       break;
     case Y_FOCUS:
-      ok = ok && y && y->focus.state()->get().is(DOCUMENT);
+      ok = ok && documentFocus;
       break;
     case FIELD_Q:
       ok = ok && fieldFocus;
@@ -508,30 +590,48 @@ namespace docapp
       break;
     case READ_ONLY:
     case RO_JAPANESE:
-      ok = ok && documentFocus && x->readOnly.get();
+      ok = ok && documentFocus && x->locked();
+      break;
+    case RO_PASTE:
+      ok = ok && documentFocus && x->locked() && sx.selection(sx.body.size(), sx.body.size());
+      break;
+    case WRITABLE_CUT:
+      ok = ok && documentFocus && !x->locked() && this->previous_[X].valid
+           && scrapEquals(this->previous_[X].body.c_str());
+      break;
+    case WRITABLE_PASTE:
+    case RESUME:
+      ok = ok && documentFocus && !x->locked();
       break;
     case COPY_CONTROL:
-      ok = ok && documentFocus && x->readOnly.get() && scrapEquals("X")
-           && ((sx.anchor == 0 && sx.caret == 1) || (sx.caret == 0 && sx.anchor == 1));
+      ok = ok && documentFocus && x->locked() && scrapEquals("X") && sx.selection(0, 1);
       break;
     case COPY_SELECTION:
-      ok = ok && documentFocus && x->readOnly.get() && scrapEquals(expected)
-           && ((sx.anchor == 0 && sx.caret == static_cast<long>(sx.body.size()))
-               || (sx.caret == 0 && sx.anchor == static_cast<long>(sx.body.size())));
+      ok = ok && documentFocus && x->locked() && scrapEquals(expected) && sx.fullySelected();
       break;
     case DIALOG_CANCEL:
-      ok = ok && documentFocus && x->answer.get().kind == ConfirmResult::CONFIRM_CANCEL;
+      ok = ok && documentFocus && x->canceled();
       break;
     case DOCUMENT_FOCUS:
     case JAPANESE:
     case SURVIVOR:
-      ok = ok && documentFocus && !x->readOnly.get();
+      ok = ok && documentFocus && !x->locked();
       break;
-    case BODIES:
+    case HIGHLIGHT:
+      ok = ok && sx.selection(3, 3);
+      break;
+    case PARKED_TYPING:
+      ok = ok && !documentFocus;
+      break;
+    case PLACEHOLDER:
     case FINISH:
       break;
     }
-    this->record(step.label, ok && !timeout, timeout);
+    const char *label = step.check == HIGHLIGHT ? "replacement-selection" : step.label;
+    if (timeout)
+      this->record(step.check == PLACEHOLDER ? "placeholder-ack" : label, false, true);
+    else if (step.check != PLACEHOLDER && (step.check != FINISH || !ok))
+      this->record(label, ok);
     std::fputs("INFO", this->file_);
     sx.print(this->file_, 'X');
     if (y)
@@ -539,19 +639,20 @@ namespace docapp
     else
       std::fputs(" Y=<closed>", this->file_);
     std::fprintf(this->file_,
-                 " focus=%s keys=%u edits=%u\r",
+                 " focus-%c=%s keys=%u edits=%u\r",
+                 step.check == Y_FOCUS ? 'Y' : 'X',
                  documentFocus ? "doc"
                  : fieldFocus  ? "field"
                                : "none",
                  this->interval_.keys,
                  this->interval_.edits);
-    this->previous_[X] = expected;
-    this->previous_[Y] = step.y;
-    this->revision_[X] = sx.revision;
-    this->revision_[Y] = sy.revision;
+    if (sx.valid)
+      this->previous_[X] = sx;
+    if (sy.valid)
+      this->previous_[Y] = sy;
     if (step.check == FINISH)
     {
-      this->finish();
+      this->requestExit(!timeout && ok ? AWAIT_QUIT_PASS : AWAIT_RECORDED_EXIT);
       return;
     }
     ++this->index_;
@@ -564,11 +665,16 @@ namespace docapp
     this->prompt();
   }
 
-  void Config::finish()
+  bool Config::returned()
   {
-    if (this->complete())
-      return;
-    this->phase_ = COMPLETE;
+    if (this->phase_ == AWAIT_QUIT_PASS)
+      this->record("quit", true);
+    else if (this->phase_ != AWAIT_RECORDED_EXIT)
+    {
+      this->record("exited-before-quit", false);
+      return false;
+    }
+    // The runner must validate the expected mode and counts as well as this footer.
     std::fprintf(this->file_,
                  "DOCAPP DONE pass=%u fail=%u mode=%s\r",
                  this->passes_,
@@ -576,8 +682,7 @@ namespace docapp
                  this->steps_ == open     ? "open"
                  : this->steps_ == closed ? "closed"
                                           : "invalid");
-    std::fflush(this->file_);
-    this->app->requestQuitAtCompletion();
+    return this->failures_ == 0;
   }
 } // namespace docapp
 
@@ -594,6 +699,7 @@ int main()
   const bool ime = marker != 0;
   if (marker)
     std::fclose(marker);
+  bool passed;
   {
     docapp::Config config(ctx.get(), file, ime);
     loka::core::ScopedPtr<App> app(ctx->createApp(&config, 0, 0));
@@ -604,10 +710,7 @@ int main()
     }
     config.app = app.get();
     app->run();
-    if (!config.complete())
-    {
-      config.unexpectedExit();
-    }
+    passed = config.returned();
   }
-  return std::fclose(file) == 0 ? 0 : 1;
+  return std::fclose(file) == 0 && passed ? 0 : 1;
 }
