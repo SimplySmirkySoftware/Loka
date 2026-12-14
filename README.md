@@ -167,10 +167,12 @@ ctest --preset testing-release
 ```
 
 On macOS and Windows the same suite runs as the `LokaTestsMacOS` /
-`LokaTestsWin32` targets:
+`LokaTestsWin32` targets. The `macos-debug` tree registers the picture pins,
+so build the host tools first.
 
 ```sh
-# macOS
+cmake -S tools -B build/host-tools
+cmake --build build/host-tools
 cmake --preset macos-debug
 cmake --build --preset macos-tests
 ctest --preset macos-tests

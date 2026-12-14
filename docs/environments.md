@@ -53,6 +53,14 @@ This is the environment where binaries are actually built.
 - On older macOS systems such as Snow Leopard, CMake and Ninja can be installed through MacPorts.
 - On Windows, run release commands from an appropriate Visual Studio Developer Command Prompt so that MSVC environment variables match the intended target architecture. VS Code may inherit the same environment, but is not required.
 - On Windows on ARM, use the ARM64 Native Tools Command Prompt for native ARM64 builds, or ARM64_x86 / ARM64_x64 Cross Tools prompts for x86-family builds.
+- The `macos-debug` and `macos-standalone-debug` presets register the picture
+  pins, so build the host tools before selecting either preset in CMake Tools.
+
+  ```sh
+  cmake -S tools -B build/host-tools
+  cmake --build build/host-tools
+  ```
+
 - The `win32-debug` and `win32-standalone-debug` presets register the picture
   pins, so build the host tools in the native developer prompt before selecting
   either preset in CMake Tools.
@@ -177,6 +185,8 @@ This is the environment where binaries are actually built.
   application. The equivalent Terminal commands from the repository root are:
 
   ```sh
+  cmake -S tools -B build/host-tools
+  cmake --build build/host-tools
   cmake --preset macos-debug
   cmake --build build/macos/Debug --target LokaHelloWorldScenarioLoopMacOS LokaMineSweeperScenarioLoopMacOS
   open build/macos/Debug/apple/macos/LokaHelloWorldScenarioLoopMacOS.app

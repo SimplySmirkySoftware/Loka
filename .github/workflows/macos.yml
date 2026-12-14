@@ -34,6 +34,10 @@ jobs:
           git diff --name-only --no-renames "origin/$BASE...HEAD" -- > "$RUNNER_TEMP/ci-paths.txt"
           python3 tools/ci/ci_paths.py --job macos --summary "$GITHUB_STEP_SUMMARY" \
             < "$RUNNER_TEMP/ci-paths.txt" | tee -a "$GITHUB_OUTPUT"
+      - run: cmake -S tools -B build/host-tools
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+      - run: cmake --build build/host-tools
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
       - run: cmake --preset macos-debug -DLOKA_BUILD_SMIRKYCARD=ON
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
       # As on Win32, the production build excludes the test executable and

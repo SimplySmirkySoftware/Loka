@@ -1,4 +1,3 @@
-# The macOS and Toolbox pins will join this directory in their own PRs.
 if(WIN32)
   add_executable(LokaPicturePackWin32 EXCLUDE_FROM_ALL
     ${PROJECT_SOURCE_DIR}/tests/win32/PicturePackPin.cpp)
@@ -19,4 +18,18 @@ if(WIN32)
     VERBATIM)
   add_test(NAME LokaPicturePackWin32 COMMAND LokaPicturePackWin32)
   set_tests_properties(LokaPicturePackWin32 PROPERTIES TIMEOUT 60)
+elseif(APPLE)
+  set(decoy "${CMAKE_CURRENT_SOURCE_DIR}/modern/decoy/probe-b.png")
+  set_source_files_properties("${decoy}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  add_executable(LokaPicturePackMacOS EXCLUDE_FROM_ALL MACOSX_BUNDLE
+    ${PROJECT_SOURCE_DIR}/tests/macos/PicturePackPin.mm
+    ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
+    ${LOKA_MACOS_CORE_SOURCES} ${COMMON_SOURCES}
+    "${decoy}")
+  loka_configure_scenario_test_bundle(LokaPicturePackMacOS
+    "com.cubenoy22.loka.picture-pack" "tests")
+  loka_add_pictures(LokaPicturePackMacOS FILES Pictures/probe-a.png probe-b.png PACK PROBE.LRP)
+  add_dependencies(LokaTestsMacOS LokaPicturePackMacOS)
+  add_test(NAME LokaPicturePackMacOS COMMAND LokaPicturePackMacOS)
+  set_tests_properties(LokaPicturePackMacOS PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 endif()
