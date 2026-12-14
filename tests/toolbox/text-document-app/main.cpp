@@ -646,9 +646,10 @@ namespace docapp
                                : "none",
                  this->interval_.keys,
                  this->interval_.edits);
-    if (sx.valid)
+    // A manual pause is not judged, so it must not move the baseline the next judged row compares against.
+    if (sx.valid && step.check != PLACEHOLDER)
       this->previous_[X] = sx;
-    if (sy.valid)
+    if (sy.valid && step.check != PLACEHOLDER)
       this->previous_[Y] = sy;
     if (step.check == FINISH)
     {
@@ -712,5 +713,6 @@ int main()
     app->run();
     passed = config.returned();
   }
-  return std::fclose(file) == 0 && passed ? 0 : 1;
+  const bool written = !std::ferror(file);
+  return std::fclose(file) == 0 && written && passed ? 0 : 1;
 }
