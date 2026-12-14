@@ -7,6 +7,9 @@ project(Lrpc LANGUAGES CXX)
 # bootstrap it -- which is what keeps scripts/macos/build-10_4.sh, running
 # under a C++98-only gcc-4.0, able to take part by consuming artifacts only.
 #
+# Build both host tools with cmake -S tools -B build/host-tools followed by
+# cmake --build build/host-tools, or build lrpc alone as below.
+#
 # Nothing here is added to the target builds: no platform CMakeLists includes
 # this directory. Point a native configure at it:
 #
@@ -36,6 +39,6 @@ if(COMMAND loka_enable_warnings)
   loka_enable_warnings(lrpc)
 endif()
 
-set_target_properties(lrpc PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
-)
+if(NOT DEFINED CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+  set_target_properties(lrpc PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+endif()

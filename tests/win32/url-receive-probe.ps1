@@ -92,6 +92,8 @@ function Invoke-Build([string]$dir) {
     'for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VSPATH=%%i',
     'if "%PROCESSOR_ARCHITECTURE%"=="ARM64" (set VCARCH=arm64) else (set VCARCH=x64)',
     'call "%VSPATH%\VC\Auxiliary\Build\vcvarsall.bat" %VCARCH% > NUL || exit /b 11',
+    'cmake -S tools -B build/host-tools || exit /b 12',
+    'cmake --build build/host-tools --config Release || exit /b 12',
     "cmake --preset win32-debug -B `"$dir`" || exit /b 12",
     "cmake --build `"$dir`" --target LokaURLReceiveProbeWin32 || exit /b 13",
     'cl 2>&1 | findstr /i "version"',
