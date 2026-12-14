@@ -33,5 +33,13 @@ inline void testToolboxTextStoreChangeMark()
   LOKA_VERIFY(mark.take());
   mark.observe(7);
   LOKA_VERIFY(!mark.pending());
+  mark.observe(8);
+  LOKA_VERIFY(mark.take());
+  mark.observe(9);
+  LOKA_VERIFY(mark.take());
+  mark.unreadable();
+  mark.observe(9);
+  LOKA_VERIFY(mark.pending() && mark.take());
+  LOKA_VERIFY(!mark.pending());
 }
 #endif

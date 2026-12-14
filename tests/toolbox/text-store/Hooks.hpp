@@ -22,11 +22,7 @@ namespace loka
 #define STORE_VOID(name, call)                                                                                         \
   (loka::toolbox::testing::trace("before " #name), (call), loka::toolbox::testing::trace("after " #name))
 
-// The row samples its change count inline, including once in its constructor.
-#include "unicode/MacTextEditorSubset.h"
-#define TXNGetChangeCount(obj) STORE_RESULT(TXNGetChangeCount, TXNGetChangeCount(obj))
 #include "text/ToolboxTextStore.hpp"
-#undef TXNGetChangeCount
 class ToolboxScenePlatformController;
 class ToolboxWindow;
 class ToolboxDocumentViewContext;
@@ -63,7 +59,8 @@ namespace loka
         ATTACH,
         CAPACITY,
         CHUNK,
-        TWO_UNIT_WINDOW
+        TWO_UNIT_WINDOW,
+        WITNESS_ERROR
       };
       extern Failure failure;
       extern unsigned createdObjects;
@@ -109,6 +106,11 @@ namespace loka
         static TXNObject object(loka::app::scene::TextStoreRow &row)
         {
           return static_cast<ToolboxTextStore &>(row).object_;
+        }
+        static bool witnessCount(loka::app::scene::TextStoreRow &row, ItemCount &count)
+        {
+          ToolboxTextStore &store = static_cast<ToolboxTextStore &>(row);
+          return store.witness_.count(store.object_, count);
         }
         static void entry(loka::app::scene::TextStoreRow &row, unsigned long count)
         {
