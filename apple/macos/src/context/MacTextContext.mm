@@ -164,7 +164,7 @@ namespace
   public:
     TextDraft()
         : pool_([[NSAutoreleasePool alloc] init]),
-          field_([[NSTextField alloc] initWithFrame:NSZeroRect]),
+          field_(pool_ ? [[NSTextField alloc] initWithFrame:NSZeroRect] : nil),
           value_(nil)
     {
       [this->field_ setEditable:NO];
@@ -211,9 +211,53 @@ namespace
     TextDraft &operator=(const TextDraft &);
   };
 
+  /** Borrows either a leaf's props or a query's values for one draft build.
+      Keep live reads at their original points, after native setup succeeds. */
+  class TextInputs
+  {
+  public:
+    explicit TextInputs(const loka::app::TextProps &props)
+        : block(props.blockStyle_),
+          style_(props.textStyle_),
+          props_(&props),
+          text_(0)
+    {
+    }
+    TextInputs(const loka::core::String &text,
+               const loka::app::TextStyle &style,
+               const loka::app::BlockStyle &blockStyle)
+        : block(blockStyle),
+          style_(style),
+          props_(0),
+          text_(&text)
+    {
+    }
+    loka::app::TextStyle resolvedStyle() const
+    {
+      return this->props_ ? this->props_->resolvedTextStyle() : this->style_;
+    }
+    bool declared() const
+    {
+      return this->props_ ? this->props_->hasDeclaredLayoutStyle()
+                          : loka::app::TextProps::hasDeclaredLayoutStyle(this->style_, this->block);
+    }
+    bool collect(std::string &utf8) const
+    {
+      if (this->props_)
+        return !this->props_->text_ || loka::platform::CollectUtf8(this->props_->text_->get(), utf8);
+      return loka::platform::CollectUtf8(*this->text_, utf8);
+    }
+    const loka::app::BlockStyle &block;
+
+  private:
+    const loka::app::TextStyle &style_;
+    const loka::app::TextProps *const props_;
+    const loka::core::String *const text_;
+  };
+
   /** Reads only this Text's current inputs. Natural width uses the same draft
       with its historical three-field policy, leaving singleLine/alignment fresh. */
-  MacTextVersion BuildTextVersion(const loka::app::TextProps &props,
+  MacTextVersion BuildTextVersion(const TextInputs &inputs,
                                   const MacScenePlatformController *controller,
                                   const loka::macos::MacLength *constraint,
                                   const MacTextVersion::Measure &oldMeasure,
@@ -223,9 +267,9 @@ namespace
     NSTextFieldCell *cell = draft.cell();
     if (!cell || !controller)
       return MacTextVersion();
-    const loka::app::TextStyle style = props.resolvedTextStyle();
-    const loka::app::BlockStyle block = props.blockStyle_;
-    const bool declared = props.hasDeclaredLayoutStyle();
+    const loka::app::TextStyle style = inputs.resolvedStyle();
+    const loka::app::BlockStyle block = inputs.block;
+    const bool declared = inputs.declared();
     const TextGeometry geometry = ResolveTextGeometry(style, controller);
     MacTextVersion::Cell c;
     c.wraps = [cell wraps];
@@ -274,7 +318,7 @@ namespace
       return MacTextVersion();
     ApplyCell(cell, c);
     std::string utf8;
-    if (props.text_ && !loka::platform::CollectUtf8(props.text_->get(), utf8))
+    if (!inputs.collect(utf8))
       return MacTextVersion();
     if (naturalSize && (utf8.empty() || utf8.find_first_of("\n\r") != std::string::npos))
       return MacTextVersion();
@@ -304,7 +348,10 @@ namespace
         *naturalSize = size;
       else
       {
-        const int padded = controller->projection().measurementToLu(size.height) + 2;
+        int measured = 0;
+        if (!controller->projection().queryMeasurementToLu(size.height, measured) || measured > INT_MAX - 2)
+          return MacTextVersion();
+        const int padded = measured + 2;
         if (padded > height)
           height = padded;
       }
@@ -353,6 +400,26 @@ namespace
   MacTextNodeHandler gMacTextNodeHandler;
 } // namespace
 
+bool MacScenePlatformController::queryTextHeight(const loka::core::String &text,
+                                                 const loka::app::TextStyle &style,
+                                                 const loka::app::BlockStyle &block,
+                                                 int width,
+                                                 int &out) const
+{
+  if (width < 0 || width > SHRT_MAX)
+    return false;
+  const loka::macos::MacLength constraint = this->projection().projectLength(0, width);
+  const MacTextVersion version =
+      BuildTextVersion(TextInputs(text, style, block), this, &constraint, MacTextVersion::Measure(), 0);
+  if (!version.value())
+    return false;
+  const int height = version.measure().extent();
+  if (height < 1 || height > SHRT_MAX)
+    return false;
+  out = height;
+  return true;
+}
+
 bool MacTextContext::queryNaturalWidth(const loka::app::TextNode *text,
                                        const MacScenePlatformController *controller,
                                        short &width)
@@ -360,7 +427,8 @@ bool MacTextContext::queryNaturalWidth(const loka::app::TextNode *text,
   if (!controller || !text || !text->props.text_)
     return false;
   NSSize size = NSZeroSize;
-  const MacTextVersion version = BuildTextVersion(text->props, controller, 0, MacTextVersion::Measure(), &size);
+  const MacTextVersion version =
+      BuildTextVersion(TextInputs(text->props), controller, 0, MacTextVersion::Measure(), &size);
   if (!version.value())
     return false;
   // Match the button answer: bound points before narrowing, including NaN refusal.
@@ -431,7 +499,7 @@ MacTextVersion MacTextContext::buildVersion(const loka::macos::MacLength *constr
 {
   if (!this->node_ || !this->label_)
     return MacTextVersion();
-  return BuildTextVersion(this->node_->props, this->controller(), constraint, this->version_.measure(), 0);
+  return BuildTextVersion(TextInputs(this->node_->props), this->controller(), constraint, this->version_.measure(), 0);
 }
 
 void MacTextContext::present(bool newVersion)

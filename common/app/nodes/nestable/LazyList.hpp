@@ -78,7 +78,7 @@ namespace loka
       /** Height is a synchronous, pure function of the compared Props and offer. */
       template <class T> struct ItemHeight
       {
-        static void require()
+        static void enforce()
         {
           int (T::*member)(const LazyItemOffer &) const = &T::lazyHeight;
           (void)member;
@@ -104,7 +104,7 @@ namespace loka
             viewport(0),
             margin(1)
       {
-        lazy_view_detail::ItemHeight<T>::require();
+        lazy_view_detail::ItemHeight<T>::enforce();
       }
       bool operator<(const scene::PropsBase &rhs) const
       {

@@ -52,6 +52,9 @@ namespace loka
       MacLength projectLength(int startLu, int endLu) const;
       int capacityToLu(CGFloat pt) const;
       int clientCapacityToLu(CGFloat pt) const;
+      /** One native measurement per wrapped draft. Refuses negative, NaN and
+          unrepresentable logical extents, preserving out. O(1), no rows walked. */
+      bool queryMeasurementToLu(CGFloat pt, int &out) const;
       int measurementToLu(CGFloat pt) const;
       /** Pure client capacity after horizontal chrome, converted only once. */
       int clientHeightBelowHorizontalScroller(const core::Frame &seatLu) const;
@@ -68,6 +71,7 @@ namespace loka
 
     private:
       double backingScale() const;
+      double roundedMeasurement(CGFloat pt) const;
       double spaceScale() const;
       void *const rootView_;
       const app::RailMetrics metrics_;
