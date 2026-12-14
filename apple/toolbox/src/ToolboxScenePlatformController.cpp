@@ -1,10 +1,8 @@
 #ifdef LOKA_TOOLBOX_UNICODE
 #include "text/ToolboxTextStore.hpp"
-#include <Gestalt.h>
 #include "context/ToolboxDocumentViewContext.hpp"
 #endif
 #include "ToolboxPaintDrawerType.hpp"
-#include "ToolboxPaintSuppressScope.hpp"
 #include "app/nodes/controls/Ribbon.hpp"
 #include "platform/ToolboxPascalText.hpp"
 #include "context/ToolboxTextEditorContext.hpp"
@@ -1041,45 +1039,6 @@ void ToolboxScenePlatformController::TextStateChangedThunk(void *userData)
 
 #ifdef LOKA_TOOLBOX_UNICODE
 using namespace loka::app;
-bool ToolboxScenePlatformController::admitsDocumentFrame(const Rect &rect) const
-{
-  Rect port, clip;
-  return this->window_ && this->window_->queryPortRect(port) && !EmptyRect(&rect) && SectRect(&rect, &port, &clip)
-         && EqualRect(&clip, &rect) && this->intersectWithProjectionClip(rect, clip) && EqualRect(&clip, &rect);
-}
-bool ToolboxScenePlatformController::prepareDocumentView(scene::TextStoreRow &row,
-                                                         scene::NodeContext &context,
-                                                         const TextViewPresentation &presentation)
-{
-  ToolboxDocumentViewContext &view = static_cast<ToolboxDocumentViewContext &>(context);
-  const Rect rect = view.chromeRect();
-  TXNFeatureBits features;
-  long version = 0;
-  if (&row.controller() != this || !this->textParking_.window() || !this->paintSuppressClipRgn_
-      || Gestalt(gestaltSystemVersion, &version) != noErr || version != 0x0921
-      || TXNVersionInformation(&features) != 0x01308000UL || features != 1 || !this->admitsDocumentFrame(rect))
-    return false;
-  std::size_t index;
-  const bool existing = this->editControls_.find(&view, index);
-  if (!existing && !this->editControls_.prepareAppend())
-    return false;
-  ToolboxPortScope windowPort(this->window_->window());
-  ToolboxPaintSuppressScope suppress(this->paintSuppressClipRgn_);
-  if (!static_cast<ToolboxTextStore &>(row).prepare(this->window_->window(), this->textParking_, rect, presentation))
-  {
-    if (!existing)
-      this->editControls_.cancel();
-    return false;
-  }
-  if (!existing)
-  {
-    EditTextControlBinding binding(&view, &view, 0);
-    binding.placement = ToolboxNativePlacement(rect, rect);
-    binding.usedThisFrame = true;
-    this->editControls_.commitAppend(binding);
-  }
-  return true;
-}
 bool ToolboxScenePlatformController::placeDocumentView(ToolboxDocumentViewContext &view)
 {
   const Rect rect = view.chromeRect();
