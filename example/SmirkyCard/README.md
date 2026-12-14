@@ -63,9 +63,12 @@ The example requires CMake 3.18 or later. It is off by default, so ordinary Loka
 builds do not fetch or link QuickJS. Enabling it downloads the pinned QuickJS-ng
 v0.16.2 source archive and verifies its SHA-256; only the engine is built.
 
-From a configured Windows developer command prompt:
+The `win32-debug` tree registers the picture pins, so build the host tools first
+from a native Windows developer command prompt.
 
 ```sh
+cmake -S tools -B build/host-tools
+cmake --build build/host-tools --config Release
 cmake --preset win32-debug -DLOKA_BUILD_SMIRKYCARD=ON
 cmake --build --preset win32-debug --target LokaSmirkyCardWin32
 ```

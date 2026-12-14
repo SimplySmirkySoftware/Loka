@@ -170,10 +170,21 @@ On macOS and Windows the same suite runs as the `LokaTestsMacOS` /
 `LokaTestsWin32` targets:
 
 ```sh
-# macOS                              # Windows (from a VS Developer Prompt)
-cmake --preset macos-debug           cmake --preset win32-debug
-cmake --build --preset macos-tests   cmake --build --preset win32-tests
-ctest --preset macos-tests           ctest --preset win32-tests
+# macOS
+cmake --preset macos-debug
+cmake --build --preset macos-tests
+ctest --preset macos-tests
+```
+
+The `win32-debug` tree registers the picture pins, so build the host tools first
+from a native Visual Studio Developer Prompt.
+
+```bat
+cmake -S tools -B build/host-tools
+cmake --build build/host-tools --config Release
+cmake --preset win32-debug
+cmake --build --preset win32-tests
+ctest --preset win32-tests
 ```
 
 The same presets drive VS Code's CMake Tools integration: pick the matching

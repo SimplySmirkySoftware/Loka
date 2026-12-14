@@ -17,7 +17,8 @@ function(_loka_picture_check_tool variable expected)
   endif()
   if(NOT result STREQUAL expected)
     message(FATAL_ERROR "${variable} '${${variable}}' cannot run on this host. Build the host tools:\n"
-      "cmake -S tools -B build/host-tools && cmake --build build/host-tools")
+      "cmake -S tools -B build/host-tools\n"
+      "cmake --build build/host-tools")
   endif()
 endfunction()
 

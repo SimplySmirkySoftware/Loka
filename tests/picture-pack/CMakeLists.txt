@@ -1,17 +1,22 @@
-cmake_minimum_required(VERSION 3.15)
-project(PicturePackFixture LANGUAGES CXX)
-include("${LOKA_SOURCE_DIR}/cmake/LokaPictures.cmake")
-
-add_executable(probe probe.cpp)
-set_target_properties(probe PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)
-target_include_directories(probe PRIVATE "${LOKA_SOURCE_DIR}/common")
-set(PICTURE_ARGS FILES probe-b.png Pictures/probe-a.png PACK PROBE.LRP CACHE STRING "Fixture declaration")
-loka_add_pictures(probe ${PICTURE_ARGS})
-if(SECOND_TARGET)
-  if(NOT SECOND_TARGET STREQUAL "probe")
-    add_executable("${SECOND_TARGET}" probe.cpp)
+# The macOS and Toolbox pins will join this directory in their own PRs.
+if(WIN32)
+  add_executable(LokaPicturePackWin32 EXCLUDE_FROM_ALL
+    ${PROJECT_SOURCE_DIR}/tests/win32/PicturePackPin.cpp)
+  target_link_libraries(LokaPicturePackWin32 PRIVATE LokaWin32Core)
+  target_include_directories(LokaPicturePackWin32 PRIVATE ${PROJECT_SOURCE_DIR}/win32/src)
+  set_target_properties(LokaPicturePackWin32 PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/picture-pack-テスト")
+  loka_enable_warnings(LokaPicturePackWin32)
+  loka_enable_win32_visual_styles(LokaPicturePackWin32)
+  if(MSVC)
+    target_compile_options(LokaPicturePackWin32 PRIVATE /utf-8)
   endif()
-  loka_add_pictures("${SECOND_TARGET}" ${PICTURE_ARGS})
+  loka_add_pictures(LokaPicturePackWin32 FILES Pictures/probe-a.png probe-b.png PACK PROBE.LRP)
+  add_custom_command(TARGET LokaPicturePackWin32 POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/modern/decoy/probe-b.png"
+      "$<TARGET_FILE_DIR:LokaPicturePackWin32>"
+    VERBATIM)
+  add_test(NAME LokaPicturePackWin32 COMMAND LokaPicturePackWin32)
+  set_tests_properties(LokaPicturePackWin32 PROPERTIES TIMEOUT 60)
 endif()
-get_target_property(placed probe LOKA_PICTURE_PACK)
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/placed.txt" CONTENT "${placed}")
