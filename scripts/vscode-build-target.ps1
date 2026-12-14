@@ -46,10 +46,6 @@ if ($Key -eq "Tests") { $buildPreset = "win32-tests" }
 if ($configurePreset -eq "win32-standalone-debug") {
     $buildPreset = "win32-standalone-loop"
 }
-& cmake -S tools -B build/host-tools
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& cmake --build build/host-tools --config Release
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & cmake --preset $configurePreset @configureArguments
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

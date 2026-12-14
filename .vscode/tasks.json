@@ -341,10 +341,11 @@
     {
       "label": "Configure: Win32 Native",
       "type": "shell",
-      "command": "cmake -S tools -B build/host-tools && cmake --build build/host-tools --config Release && cmake --preset win32-debug",
-      "options": {
-        "shell": { "executable": "cmd.exe", "args": ["/d", "/c"] }
-      },
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "win32-debug"
+      ],
       "hide": true,
       "group": "build",
       "problemMatcher": "$msCompile"
@@ -500,10 +501,12 @@
     {
       "label": "Configure: Win32 SmirkyCard",
       "type": "shell",
-      "command": "cmake -S tools -B build/host-tools && cmake --build build/host-tools --config Release && cmake --preset win32-debug -DLOKA_BUILD_SMIRKYCARD=ON",
-      "options": {
-        "shell": { "executable": "cmd.exe", "args": ["/d", "/c"] }
-      },
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "win32-debug",
+        "-DLOKA_BUILD_SMIRKYCARD=ON"
+      ],
       "hide": true,
       "group": "build",
       "problemMatcher": "$msCompile"
