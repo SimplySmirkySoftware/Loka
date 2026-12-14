@@ -9,7 +9,7 @@
 #include "app/nodes/nestable/RowColumn.hpp"
 #include "core/io/File.hpp"
 #include "testing/app/NativeResourceRetirementTestAccess.hpp"
-#include "../picture-pack/modern/Pictures.hpp"
+#include "Pictures.hpp"
 #include "../support/MacDrawnImage.hpp"
 #include "../support/MacWindowSession.hpp"
 

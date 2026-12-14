@@ -33,6 +33,8 @@ MUTATIONS = [
      "configure accepted 'pictures/A.png'"),
     ("skip tool check", "if(NOT result STREQUAL expected)", "if(FALSE)",
      "configure accepted 'LOKA_LRPC'"),
+    ("drop clean registration", "  if(destination)\n", "  if(FALSE)\n",
+     "clean left the placed pack"),
     ("drop producer dependency", 'add_dependencies("${target}" "${target}-pictures")', "",
      "Pictures.hpp: No such file"),
 ]

@@ -73,9 +73,11 @@ cmake --preset win32-debug -DLOKA_BUILD_SMIRKYCARD=ON
 cmake --build --preset win32-debug --target LokaSmirkyCardWin32
 ```
 
-On macOS:
+The `macos-debug` tree also registers the picture pins.
 
 ```sh
+cmake -S tools -B build/host-tools
+cmake --build build/host-tools
 cmake --preset macos-debug -DLOKA_BUILD_SMIRKYCARD=ON
 cmake --build --preset macos-debug --target LokaSmirkyCardMacOS
 ```

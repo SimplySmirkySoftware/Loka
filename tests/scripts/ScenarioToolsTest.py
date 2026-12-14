@@ -681,6 +681,16 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
             task_document = json.load(handle)
         return configure_presets, build_presets, task_document
 
+    def test_macos_picture_pin_presets(self):
+        configure, build, _ = self.load_documents()
+        key = "LOKA_PICTURE_PINS"
+        self.assertEqual(configure["macos-debug"]["cacheVariables"][key], "ON")
+        self.assertNotIn(key, resolve_preset_cache(configure, "macos-release"))
+        self.assertNotIn(key, configure["macos-standalone-debug"]["cacheVariables"])
+        self.assertEqual(resolve_preset_cache(configure, "macos-standalone-debug")[key], "ON")
+        self.assertEqual(build["macos-tests"]["configurePreset"], "macos-debug")
+        self.assertIn("LokaTestsMacOS", build["macos-tests"]["targets"])
+
     def test_win32_picture_pin_presets(self):
         configure, build, _ = self.load_documents()
         enabled = {name for name in configure if name.startswith("win32-")

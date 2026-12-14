@@ -132,6 +132,8 @@ def exercise_builds(loka, work, generator, tools):
     build(classic)
     assert classic_pack.read_bytes() != original, "PNG edit did not rebuild the Classic pack"
     assert placed.read_bytes() == classic_pack.read_bytes(), "placed pack stale after PNG edit"
+    run("cmake", "--build", classic, "--target", "clean")
+    assert not placed.exists(), "clean left the placed pack"
     return source
 
 
