@@ -356,25 +356,28 @@ void testMacTextHeightPlacedWidth()
   const CGFloat placedWidth = f.controller.projection().projectLength(1, 102).pt;
   LOKA_VERIFY(originWidth == 126 && placedWidth == 127);
   // Find a native wrap boundary with wide and narrow glyphs in the rig's font.
+  // 10.9's Lucida Grande needs 'a' (e.g. "W" + 17 "a"); 26.x finds one with 'i'.
   const BlockStyle block = BlockStyle().wrap(TEXT_WRAP_CHAR);
-  for (int wide = 0; wide <= 12; ++wide)
-    for (int narrow = 1; narrow <= 48; ++narrow)
-    {
-      const std::string text = std::string(wide, 'W') + std::string(narrow, 'i');
-      LOKA_VERIFY((Text(String::Utf8(text.c_str(), text.size())) + block).applyPropsToNode(&f.node));
-      f.layout();
-      NSTextFieldCell *cell = [f.label() cell];
-      const NSSize atOrigin = [cell cellSizeForBounds:NSMakeRect(0, 0, originWidth, CGFLOAT_MAX)];
-      const NSSize atPlacement = [cell cellSizeForBounds:NSMakeRect(0, 0, placedWidth, CGFLOAT_MAX)];
-      const int minimum = layout::FallbackControlMetrics::kTextHeight;
-      const int expected = std::max(minimum, f.controller.projection().measurementToLu(atOrigin.height) + 2);
-      const int placed = std::max(minimum, f.controller.projection().measurementToLu(atPlacement.height) + 2);
-      if (expected == placed)
-        continue;
-      LOKA_VERIFY(expected == f.state.height);
-      LOKA_VERIFY(Query(f.controller, f.node.props, 101) == expected);
-      return;
-    }
+  const char narrowGlyphs[] = {'i', 'a'};
+  for (size_t g = 0; g < sizeof(narrowGlyphs); ++g)
+    for (int wide = 0; wide <= 12; ++wide)
+      for (int narrow = 1; narrow <= 48; ++narrow)
+      {
+        const std::string text = std::string(wide, 'W') + std::string(narrow, narrowGlyphs[g]);
+        LOKA_VERIFY((Text(String::Utf8(text.c_str(), text.size())) + block).applyPropsToNode(&f.node));
+        f.layout();
+        NSTextFieldCell *cell = [f.label() cell];
+        const NSSize atOrigin = [cell cellSizeForBounds:NSMakeRect(0, 0, originWidth, CGFLOAT_MAX)];
+        const NSSize atPlacement = [cell cellSizeForBounds:NSMakeRect(0, 0, placedWidth, CGFLOAT_MAX)];
+        const int minimum = layout::FallbackControlMetrics::kTextHeight;
+        const int expected = std::max(minimum, f.controller.projection().measurementToLu(atOrigin.height) + 2);
+        const int placed = std::max(minimum, f.controller.projection().measurementToLu(atPlacement.height) + 2);
+        if (expected == placed)
+          continue;
+        LOKA_VERIFY(expected == f.state.height);
+        LOKA_VERIFY(Query(f.controller, f.node.props, 101) == expected);
+        return;
+      }
   LOKA_VERIFY(false && "no wrapped label distinguished 126 from 127 points");
 }
 
