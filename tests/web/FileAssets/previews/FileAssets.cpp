@@ -2,6 +2,7 @@
 #include "WebPlatformContext.hpp"
 #include "WebSession.hpp"
 #include "app/TextDocumentFile.hpp"
+#include "app/doc/Image.hpp"
 #include "app/nodes/ImageView.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
 #include "app/nodes/controls/Button.hpp"
@@ -34,7 +35,10 @@ namespace
       composition.declare(
           VStack() << ImageView().attr(intrinsic).file("pixel.png") << ImageView().attr(intrinsic).file("Dir/pixel.png")
                    << ImageView().attr(intrinsic).file("missing.png") << ImageView().attr(intrinsic).file("preview.png")
-                   << Button("Load nested picture", &this->load_) << Button("Load missing picture", &this->miss_));
+                   << Button("Load nested picture", &this->load_) << Button("Load missing picture", &this->miss_)
+                   // No pack is registered here, so a document image reads the embedded files.
+                   << doc::Image("pixel.png", "natural") << doc::Image("Dir/pixel.png", "sized", doc::ImageSize(10, 8))
+                   << doc::Image("missing.png", "missing"));
     }
 
   private:
