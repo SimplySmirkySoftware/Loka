@@ -2686,10 +2686,10 @@ For a Classic application the build converts each PNG to a 1-bit PICT at the
 PNG's own size, and stops if it cannot: use non-interlaced PNG files of at most
 4096 pixels on a side. Elsewhere the PNG bytes are packed unchanged.
 
-The Web build generates the same header and embeds the pack under `/app` with
-the chosen pack name, so the same config serves every target. A Web component preview
-has its own config with no registered pack. It reads files under `assets` directly and
-can show a picture missing from the application's list.
+The Web build makes the same header and carries the pack inside the
+application, so the same config serves every target. A Web component preview
+has its own config with no registered pack. It reads the files under `assets`
+directly and can show a picture missing from the application's list.
 
 A Classic application draws PICT files, not PNG. The host tool
 `LokaPictGen map.png map.pict --size 480 320` turns a PNG into a 1-bit PICT

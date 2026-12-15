@@ -1,4 +1,3 @@
-import {startCatalogRow} from './component-preview-cells.mjs';
 import assert from 'node:assert/strict';
 
 async function picture(client, index) {
@@ -42,22 +41,22 @@ export async function runFileAssetCells(client, navigate) {
   }
 }
 
-export async function runPackedPictureCells(client, navigate, rows) {
-  if (!rows.length) {
+export async function runPackedPictureCells(client, navigate, present) {
+  if (!present) {
     console.log('[skip] packed pictures require LOKA_WEB_PICTURE_FIXTURE');
     return;
   }
-  assert.deepEqual(rows.map(row => Boolean(row.source)), [false, true],
-    'packed application and preview in testing catalog');
-  for (const row of rows) {
-    await startCatalogRow(client, navigate, row);
-    assert.equal(await client.evaluate('document.images.length'), 2, row.id);
+  for (const mode of ['app', 'preview']) {
+    await navigate('packed-pictures.html?cell=' + mode);
+    assert.equal(await client.evaluate('window.loadError ?? null'), null, mode);
+    assert.equal(await client.evaluate('web.start()'), 0, mode);
+    assert.equal(await client.evaluate('document.images.length'), 2, mode);
     const listed = await picture(client, 0);
     assert.match(listed.src, /^blob:/);
     assert.deepEqual(listed.natural, [3, 2]);
     assert.deepEqual(listed.size, [3, 2]);
     const loose = await picture(client, 1);
-    if (row.source) {
+    if (mode === 'preview') {
       assert.match(loose.src, /^blob:/);
       assert.deepEqual(loose.natural, [5, 4]);
       assert.deepEqual(loose.size, [5, 4]);
@@ -66,6 +65,6 @@ export async function runPackedPictureCells(client, navigate, rows) {
     }
     await client.evaluate('web.dispose(); web.completed.then(() => true)');
     assert.deepEqual(client.errors, []);
-    console.log(row.id + ': document picture lookup passed');
+    console.log(mode + ' packed document picture lookup passed');
   }
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {spawn, spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
+import {statSync} from 'node:fs';
 import {readFile, mkdtemp, rm} from 'node:fs/promises';
 import {resolve, join, extname, basename} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -25,6 +26,10 @@ const mineBuild=resolve('build/wasm/web/example/MineSweeper');
 const tutorialBuild=resolve('build/wasm/web/example/Tutorial');
 const helloBuild=resolve('build/wasm/web/example/HelloWorld');
 const catalogRoot=resolve('build/wasm/web');
+const packedDir=join(build,'../tests/web/PackedPictures');
+const hasPackedApp=statSync(join(packedDir,'LokaPackedPictures.js'),{throwIfNoEntry:false})?.isFile() ?? false;
+const hasPackedPreview=statSync(join(packedDir,'LokaPackedPreview_Pictures.js'),{throwIfNoEntry:false})?.isFile() ?? false;
+assert.equal(hasPackedApp,hasPackedPreview,'Incomplete packed picture fixture: build both LokaPackedPictures and LokaPackedPreview_Pictures');
 const chromium=process.env.CHROMIUM || ['chromium','chromium-browser','google-chrome']
   .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
 if(!chromium) {
@@ -82,17 +87,7 @@ class CDP {
 assert.equal(spawnSync('python3',[join(driverDir,'make-font.py'),join(build,'text-probe.ttf')],{stdio:'inherit'}).status,0);
 assert.equal(spawnSync('python3',[join(driverDir,'make-font.py'),join(build,'stack-probe.ttf'),'--ascii-labels'],{stdio:'inherit'}).status,0);
 const catalog=JSON.parse(await readFile(join(catalogRoot,'loka-web-apps.json'),'utf8'));
-const testingRoot=resolve(build, '..');
-const testingCatalog=JSON.parse(await readFile(join(testingRoot,'loka-web-apps.json'),'utf8'));
-const packedRows=testingCatalog.apps.filter(row=>row.sourceDir==='example/PackedPictures');
 const previews=catalog.apps.filter(row=>row.source);
-const catalogFiles=new Map();
-for(const [root, rows] of [[catalogRoot, previews], [testingRoot, packedRows]]) {
-  for(const row of rows) {
-    for(const path of [row.js, row.js.slice(0,-3)+'.wasm'])
-      catalogFiles.set(basename(path),join(root,path));
-  }
-}
 const profile=await mkdtemp(join(tmpdir(),'loka-web-chrome-'));
 let helloWasmFetches=0;
 const server=createServer(async(req,res)=>{
@@ -100,8 +95,9 @@ const server=createServer(async(req,res)=>{
     const file=basename(new URL(req.url,'http://localhost').pathname) || 'index.html';
     let data;
     const mode = new URL(req.url, 'http://localhost').searchParams.get('cell');
-    if(catalogFiles.has(file)) {
-      data=await readFile(catalogFiles.get(file));
+    const artifact=previews.find(row=>file===basename(row.js) || file===basename(row.js,'.js')+'.wasm');
+    if(artifact) {
+      data=await readFile(join(catalogRoot,artifact.js.slice(0,-3)+extname(file)));
     } else if(file === 'csp-allow.html' || file === 'csp-deny.html' || file.startsWith('csp-image-')) {
       const wasm=file !== 'csp-deny.html' ? " 'wasm-unsafe-eval'" : '';
       res.setHeader('Content-Security-Policy',`script-src 'nonce-X'${wasm}; connect-src 'self'; default-src 'none'${file === 'csp-image-allow.html' ? '; img-src blob:' : ''}`);
@@ -109,13 +105,18 @@ const server=createServer(async(req,res)=>{
         <script nonce="X">LokaHelloWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{
           window.fixture=m;window.web=m.web;window.ready=true;
         }).catch(error=>{window.loadError=String(error)});</script>`;
-    } else if(file === 'file-assets.html') {
-      const name = mode === 'preview' ? 'LokaFilePreview_FileAssets' : 'LokaFileAssets';
+    } else if(file === 'file-assets.html' || file === 'packed-pictures.html') {
+      const preview = mode === 'preview';
+      const name = file === 'packed-pictures.html'
+        ? (preview ? 'LokaPackedPreview_Pictures' : 'LokaPackedPictures')
+        : (preview ? 'LokaFilePreview_FileAssets' : 'LokaFileAssets');
       data = `<!doctype html><body><script src="${name}.js"></script><script>
         ${name}().then(m=>{window.fixture=m;window.web=m.web;window.ready=true})
           .catch(error=>window.loadError=String(error));</script>`;
     } else if(/^(LokaFileAssets|LokaFilePreview_FileAssets)\.(js|wasm)$/.test(file)) {
       data = await readFile(join(build,'../tests/web/FileAssets',file));
+    } else if(/^(LokaPackedPictures|LokaPackedPreview_Pictures)\.(js|wasm)$/.test(file)) {
+      data = await readFile(join(packedDir,file));
     } else if(file === 'mine.html') {
       data=`<!doctype html><body><script src="LokaMineWeb.js"></script><script>
         LokaMineWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{window.fixture=m;window.web=m.web;window.ready=true});
@@ -266,7 +267,7 @@ try {
   await runRectSurfaceCells(client, navigate);
   await runImageCells(client, navigate);
   await runFileAssetCells(client, navigate);
-  await runPackedPictureCells(client, navigate, packedRows);
+  await runPackedPictureCells(client, navigate, hasPackedApp);
   await runAttributedCells(client, navigate);
   await runDocumentCells(client, navigate);
   await runCardCells(client, navigate);
