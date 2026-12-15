@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import {spawn, spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
-import {statSync} from 'node:fs';
 import {readFile, mkdtemp, rm} from 'node:fs/promises';
 import {resolve, join, extname, basename} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -14,6 +13,7 @@ import {runCardCells} from './card-cells.mjs';
 import {runDocumentCells} from './document-cells.mjs';
 import {runAttributedCells} from './attributed-cells.mjs';
 import {runFileAssetCells, runPackedPictureCells} from './file-asset-cells.mjs';
+import {packedPictureFixtureEnabled} from './packed-picture-fixture.mjs';
 import {runImageCells} from './image-cells.mjs';
 import {runRectSurfaceCells} from './rect-surface-cells.mjs';
 import {runPopupCells} from './popup-cells.mjs';
@@ -27,16 +27,14 @@ const tutorialBuild=resolve('build/wasm/web/example/Tutorial');
 const helloBuild=resolve('build/wasm/web/example/HelloWorld');
 const catalogRoot=resolve('build/wasm/web');
 const packedDir=join(build,'../tests/web/PackedPictures');
-const hasPackedApp=statSync(join(packedDir,'LokaPackedPictures.js'),{throwIfNoEntry:false})?.isFile() ?? false;
-const hasPackedPreview=statSync(join(packedDir,'LokaPackedPreview_Pictures.js'),{throwIfNoEntry:false})?.isFile() ?? false;
-assert.equal(hasPackedApp,hasPackedPreview,'Incomplete packed picture fixture: build both LokaPackedPictures and LokaPackedPreview_Pictures');
+const packedPicturesEnabled=await packedPictureFixtureEnabled(join(build,'..'));
 const chromium=process.env.CHROMIUM || ['chromium','chromium-browser','google-chrome']
   .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
 if(!chromium) {
   // CI sets LOKA_REQUIRE_CHROMIUM=1 so a missing browser fails instead of skipping.
   // A CHROMIUM value that cannot be spawned already fails at launch.
-  if(process.env.LOKA_REQUIRE_CHROMIUM==='1') {
-    console.error('browser driver: no chromium and LOKA_REQUIRE_CHROMIUM=1');
+  if(process.env.LOKA_REQUIRE_CHROMIUM==='1' || process.env.LOKA_REQUIRE_PICTURE_FIXTURE==='1') {
+    console.error('browser driver: Chromium is required but unavailable');
     process.exit(1);
   }
   console.log('[skip] browser driver: no chromium');
@@ -267,7 +265,7 @@ try {
   await runRectSurfaceCells(client, navigate);
   await runImageCells(client, navigate);
   await runFileAssetCells(client, navigate);
-  await runPackedPictureCells(client, navigate, hasPackedApp);
+  await runPackedPictureCells(client, navigate, packedPicturesEnabled);
   await runAttributedCells(client, navigate);
   await runDocumentCells(client, navigate);
   await runCardCells(client, navigate);

@@ -1,3 +1,7 @@
+if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+  include("${CMAKE_CURRENT_LIST_DIR}/LokaWebEmbed.cmake")
+endif()
+
 get_filename_component(_loka_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(_loka_host_suffix "")
 if(CMAKE_HOST_WIN32)

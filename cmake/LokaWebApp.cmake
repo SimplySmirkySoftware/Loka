@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/LokaWebEmbed.cmake")
 
 # Functions can be called in the parent project after Loka's directory closes.
 get_filename_component(_rail_dir "${CMAKE_CURRENT_LIST_DIR}/../web" ABSOLUTE)
@@ -228,33 +229,6 @@ function(_loka_web_executable TARGET EXPORT_NAME)
     ${_rail_dir}/js/api.js)
 endfunction()
 
-# Loose assets and the generated pack in LokaPictures.cmake share one namespace
-# in each module. Directories may merge. Each file claims two assembler labels.
-function(_loka_web_embed_mapping TARGET SOURCE REL KIND OUT)
-  get_property(_previous TARGET "${TARGET}" PROPERTY "_LOKA_WEB_KIND_${REL}")
-  if(_previous AND NOT (_previous STREQUAL "directory" AND KIND STREQUAL "directory"))
-    message(FATAL_ERROR "Web assets: conflicting destination /app/${REL} from ${SOURCE}; rename the asset or choose another PACK name")
-  endif()
-  set_property(TARGET "${TARGET}" PROPERTY "_LOKA_WEB_KIND_${REL}" "${KIND}")
-  if(KIND STREQUAL "directory")
-    set(${OUT} "" PARENT_SCOPE)
-    return()
-  endif()
-
-  string(REGEX REPLACE "[^A-Za-z0-9]" "_" _symbol "${REL}")
-  foreach(_label IN ITEMS "${_symbol}" "${_symbol}_name")
-    get_property(_previous TARGET "${TARGET}" PROPERTY "_LOKA_WEB_LABEL_${_label}")
-    if(_previous)
-      message(FATAL_ERROR "Web assets: rename ${SOURCE} or ${_previous}; their assembler symbols conflict")
-    endif()
-    set_property(TARGET "${TARGET}" PROPERTY "_LOKA_WEB_LABEL_${_label}" "${SOURCE}")
-  endforeach()
-  string(REPLACE "@" "@@" _source "${SOURCE}")
-  string(REPLACE "@" "@@" _dest "${REL}")
-  set(${OUT} "--embed-file=${_source}@/app/${_dest}" PARENT_SCOPE)
-  set_property(TARGET "${TARGET}" APPEND PROPERTY LINK_DEPENDS "${SOURCE}")
-endfunction()
-
 # One inventory per module. The response file changes only with membership;
 # LINK_DEPENDS also observes edits to the bytes of individual files.
 function(_loka_web_embed_assets TARGET)
@@ -298,7 +272,7 @@ function(_loka_web_embed_assets TARGET)
         endif()
       endif()
       _loka_web_embed_mapping("${TARGET}" "${_entry}" "${_rel}" "${_kind}" _mapping)
-      if(_mapping)
+      if(NOT "${_mapping}" STREQUAL "")
         string(APPEND _mappings "\"${_mapping}\"\n")
       endif()
     endforeach()

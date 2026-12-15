@@ -156,6 +156,12 @@ def exercise_web(loka, work, generator, tools):
     wasm = tree / "probe.wasm"
     assert oracle in wasm.read_bytes(), "Web module omitted the picture pack"
 
+    # The plain executable above includes only LokaPictures. Now add the loose
+    # inventory to exercise the same shared namespace as a Web application.
+    args.append("-DEMBED_LOOSE_ASSETS=ON")
+    run(*args)
+    build(tree)
+
     # An edited PNG can also relink through the loose asset or compiled header.
     # Touch only the generated pack first to discriminate the pack's link edge.
     js = tree / "probe.js"
@@ -252,7 +258,8 @@ def main():
             exercise_refusals(loka, work, generator, tools, source)
             print(f"[pass] {generator}")
         if shutil.which("emcmake"):
-            exercise_web(loka, root, generators[0], tools)
+            for generator in generators:
+                exercise_web(loka, root / generator, generator, tools)
         else:
             print("[skip] Web picture pack requires emcmake")
         checkout = root / "checkout [1] with spaces"

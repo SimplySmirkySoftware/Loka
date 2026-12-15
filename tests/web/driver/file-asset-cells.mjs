@@ -41,8 +41,8 @@ export async function runFileAssetCells(client, navigate) {
   }
 }
 
-export async function runPackedPictureCells(client, navigate, present) {
-  if (!present) {
+export async function runPackedPictureCells(client, navigate, enabled) {
+  if (!enabled) {
     console.log('[skip] packed pictures require LOKA_WEB_PICTURE_FIXTURE');
     return;
   }

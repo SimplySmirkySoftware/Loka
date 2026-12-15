@@ -24,7 +24,7 @@ class WebAppCatalogTest(unittest.TestCase):
         self.root = Path(self.temp.name) / 'source'
         self.binary = Path(self.temp.name) / 'binary'
         (self.root / 'cmake').mkdir(parents=True)
-        for name in ('LokaWebApp.cmake', 'LokaWebSkinNames.cmake'):
+        for name in ('LokaWebApp.cmake', 'LokaWebEmbed.cmake', 'LokaWebSkinNames.cmake'):
             shutil.copyfile(ROOT / 'cmake' / name, self.root / 'cmake' / name)
         (self.root / 'web/entry').mkdir(parents=True)
         (self.root / 'web/entry/WebEntry.cpp').write_text('int main() { return 0; }\n')

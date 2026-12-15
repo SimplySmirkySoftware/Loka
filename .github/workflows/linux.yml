@@ -237,4 +237,5 @@ jobs:
         env:
           CHROMIUM: ${{ runner.temp }}/chromium/chrome-linux64/chrome
           LOKA_REQUIRE_CHROMIUM: '1'
+          LOKA_REQUIRE_PICTURE_FIXTURE: '1'
         run: node tests/web/driver/run.mjs build/wasm/testing/web

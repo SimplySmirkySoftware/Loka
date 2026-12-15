@@ -14,7 +14,8 @@ namespace
   {
   public:
     explicit PackedPicturesConfig(PlatformContext *platform)
-        : AppConfigurable(platform), pictures_(Pictures::Catalog, "PICTURES.LRP")
+        : AppConfigurable(platform),
+          pictures_(Pictures::Catalog, "PICTURES.LRP")
     {
     }
     virtual void compose(AppComposition &composition)
