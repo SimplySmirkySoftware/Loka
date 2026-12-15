@@ -223,8 +223,12 @@ class CiPathsTest(unittest.TestCase):
                     self.assertIn(GUARD, step)
             if name == "macos":
                 self.assertIn("failure() && (" + GUARD + ")", steps[-1])
+            if name == "toolbox":
+                self.assertIn("cmake -S tools -B build/host-tools -DCMAKE_EXE_LINKER_FLAGS=-static", steps[3])
+                self.assertIn("cmake --build build/host-tools", steps[3])
+                self.assertIn("docker run --rm", steps[4])
             if job == "toolbox-ppc":
-                self.assertEqual(len(steps), 5)
+                self.assertEqual(len(steps), 6)
                 self.assertIn("Check Toolbox Unicode flavor contracts", steps[-1])
                 self.assertNotIn("headroom", job_body)
                 self.assertIn("    permissions:\n      contents: read\n", job_body)

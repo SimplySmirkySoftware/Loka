@@ -50,6 +50,15 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: docker pull "$RETRO68_IMAGE"
 
+      # The Retro68 image is not assumed to have a native compiler. Link the
+      # runner-built tools statically so configure can probe them and the build
+      # can run them inside the container.
+      - name: Build host picture tools
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        run: |
+          cmake -S tools -B build/host-tools -DCMAKE_EXE_LINKER_FLAGS=-static
+          cmake --build build/host-tools
+
       - name: Build Toolbox 68K
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: |
@@ -63,7 +72,7 @@ jobs:
             "$RETRO68_IMAGE" \
             /bin/bash -ceu '
               cmake --preset retro68-68k-release -G "Unix Makefiles" \
-                -DLOKA_TOOLBOX_MULTIVERSAL_INTERFACES=ON
+                -DLOKA_PICTURE_PINS=ON -DLOKA_TOOLBOX_MULTIVERSAL_INTERFACES=ON
               cmake --build --preset retro68-68k-release
               # The PaintDamage standalone is outside ALL and runs only on the
               # MAME rig; build it here so a source change that breaks it fails
@@ -217,6 +226,15 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: docker pull "$RETRO68_IMAGE"
 
+      # The Retro68 image is not assumed to have a native compiler. Link the
+      # runner-built tools statically so configure can probe them and the build
+      # can run them inside the container.
+      - name: Build host picture tools
+        if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
+        run: |
+          cmake -S tools -B build/host-tools -DCMAKE_EXE_LINKER_FLAGS=-static
+          cmake --build build/host-tools
+
       - name: Build Toolbox PPC
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: |
@@ -230,7 +248,7 @@ jobs:
             "$RETRO68_IMAGE" \
             /bin/bash -ceu '
               cmake --preset retro68-ppc-release -G "Unix Makefiles" \
-                -DLOKA_TOOLBOX_MULTIVERSAL_INTERFACES=ON
+                -DLOKA_PICTURE_PINS=ON -DLOKA_TOOLBOX_MULTIVERSAL_INTERFACES=ON
               cmake --build --preset retro68-ppc-release
               cmake --build --preset retro68-ppc-release --target LokaPicturePackPPC_APPL
 
