@@ -1243,7 +1243,7 @@ another Canvas traversal. An eligible immediate delta from a READY predecessor
 reads one source row for UPDATE or INSERT and zero for REMOVE. A rebuild reads
 up to N rows and reuses any delta sample.
 
-Null, Web, Toolbox and Win32 support this query. Null's multiline line frames use
+Null, Web, Toolbox, Win32 and macOS support this query. Null's multiline line frames use
 `std::vector::reserve`, whose allocation failure cannot be reported as a
 refusal. Web measures with the same build its Text leaves use; a refused
 canvas service or snapshot allocation declines, but text that cannot lend its
@@ -1256,8 +1256,14 @@ fractional window scale (including the default window at 100%), a label's pixel
 width depends on where it is placed, so the answer is an estimate near a line
 break. Win32 declines when the line table's checked storage refuses allocation.
 Win32 cannot report internal allocation failures in the UTF-8 collection string
-(`std::string`), the UTF-32 decode buffer, or the joined lines (`std::wstring`). Other
-rails currently decline the query.
+(`std::string`), the UTF-32 decode buffer, or the joined lines (`std::wstring`).
+On macOS the answer is exact. The query uses the label's own off-screen
+measurement at the offered width. Each query creates and discards a temporary
+text field, so measuring many rows costs time. In a Debug build with half short
+labels and half wrapped sentences, one query took about 80 to 100 µs on macOS 26
+(2019 Intel MacBook Pro) and about 20 µs on macOS 10.9, so a cold list of 1,000
+measured rows spends roughly 20 to 100 ms measuring. The UTF-8 collection string (`std::string`) and the Cocoa string
+conversion buffer (`std::vector<char>`) cannot report internal allocation failure.
 
 The seat recipe covers one complete component. Size its positive maximum for the
 largest window you intend to display. For viewport height H ≥ 1, minimum row

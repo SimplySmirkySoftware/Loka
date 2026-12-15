@@ -430,6 +430,16 @@ LOKA_TEST(testMacScrollRequestPendingLayoutOuterBorrow)
 
 LOKA_TEST(testMacTextItalicTraits)
 
+LOKA_TEST(testMacTextHeightAgreement)
+LOKA_TEST(testMacTextHeightRefusals)
+LOKA_TEST(testMacTextHeightLeafRefusal)
+LOKA_TEST(testMacTextHeightNilPool)
+LOKA_TEST(testMacTextHeightPlacedWidth)
+LOKA_TEST(testMacTextHeightNoSideEffects)
+LOKA_TEST(testMacTextHeightPaintOnly)
+LOKA_TEST(testMacTextHeightLazyList)
+LOKA_TEST(testMacTextHeightTiming)
+
 LOKA_TEST(testMacTextVersionMigration)
 LOKA_TEST(testMacTextVersionD1)
 LOKA_TEST(testMacTextVersionD2)

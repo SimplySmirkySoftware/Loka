@@ -98,9 +98,23 @@ namespace loka
       return height > 0 ? this->clientCapacityToLu(height) : 0;
     }
 
+    double MacProjection::roundedMeasurement(CGFloat pt) const
+    {
+      return std::ceil(pt / this->spaceScale());
+    }
+
+    bool MacProjection::queryMeasurementToLu(CGFloat pt, int &out) const
+    {
+      const double rounded = this->roundedMeasurement(pt);
+      if (!(pt >= 0 && rounded <= INT_MAX))
+        return false;
+      out = static_cast<int>(rounded);
+      return true;
+    }
+
     int MacProjection::measurementToLu(CGFloat pt) const
     {
-      return static_cast<int>(std::ceil(pt / this->spaceScale()));
+      return static_cast<int>(this->roundedMeasurement(pt));
     }
 
     int MacProjection::intrinsicPixelsToLu(int pixels) const

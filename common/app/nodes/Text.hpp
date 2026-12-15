@@ -111,13 +111,18 @@ namespace loka
         return this->text_ == &this->ownedText;
       }
 
+      /** Layout declarations on a pair of constant style values. */
+      static bool hasDeclaredLayoutStyle(const TextStyle &style, const BlockStyle &block)
+      {
+        return style.declaresFont() || block.hasWrap_ || block.hasTruncation_ || block.hasAlign_;
+      }
+
       /** True when a field changing font or block geometry was declared, or a
           style State is bound. Color is applied by each rail from color_, where
           UNSET means the component's native default. */
       bool hasDeclaredLayoutStyle() const
       {
-        return this->textStyleState_ != 0 || this->textStyle_.declaresFont() || this->blockStyle_.hasWrap_
-               || this->blockStyle_.hasTruncation_ || this->blockStyle_.hasAlign_;
+        return this->textStyleState_ != 0 || hasDeclaredLayoutStyle(this->textStyle_, this->blockStyle_);
       }
       TextStyle resolvedTextStyle() const
       {

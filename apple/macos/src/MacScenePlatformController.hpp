@@ -67,6 +67,13 @@ class MacScenePlatformController : public loka::app::scene::IPlatformController,
 {
 public:
   virtual bool queryNaturalWidth(loka::app::scene::Node *child, short &width) const;
+  /** Exact leaf advance. Each row query builds and releases one off-screen field
+      and its attributed value, measuring the cell once when wrapping needs it. */
+  virtual bool queryTextHeight(const loka::core::String &text,
+                               const loka::app::TextStyle &style,
+                               const loka::app::BlockStyle &block,
+                               int width,
+                               int &out) const;
   virtual bool queryNaturalHeight(loka::app::scene::Node *child, short &height) const;
   /** Push-button cell measurement in Row allocation units; zero declines. */
   short measurePushButtonNaturalWidth(const loka::core::String &label) const;

@@ -93,7 +93,7 @@ function(loka_add_toolbox_test_application target core_target)
   add_dependencies(${target} LokaToolboxBuildProvenance)
   loka_enable_warnings(${target})
   target_include_directories(${target} PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/tests/toolbox/src
     ${CMAKE_SOURCE_DIR}/tests/scenarios
     ${CMAKE_SOURCE_DIR}/common
     ${CMAKE_SOURCE_DIR}/apple/toolbox/src
@@ -226,11 +226,9 @@ function(loka_add_paragraph_probe)
   set_property(TARGET ${target}_APPL PROPERTY EXCLUDE_FROM_ALL TRUE)
 endfunction()
 loka_add_paragraph_probe()
-set(picture_probe "LokaPicturePack${LOKA_CLASSIC_TARGET_SUFFIX}")
-loka_add_toolbox_test_application(${picture_probe} LokaAppleToolboxCore
-  src/PicturePackStandaloneMain.cpp PaintDamageSize.r)
-target_include_directories(${picture_probe} PRIVATE ${CMAKE_SOURCE_DIR}/tests/standalone)
-set_property(TARGET ${picture_probe} ${picture_probe}_APPL PROPERTY EXCLUDE_FROM_ALL TRUE)
+if(LOKA_PICTURE_PINS)
+  add_subdirectory(${CMAKE_SOURCE_DIR}/tests/picture-pack ${CMAKE_CURRENT_BINARY_DIR}/picture-pack)
+endif()
 
 # Deliberate timing-only twin of the attributed-string probe registration above.
 configure_file(
