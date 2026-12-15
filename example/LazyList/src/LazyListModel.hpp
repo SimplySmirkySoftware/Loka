@@ -114,6 +114,14 @@ namespace lazylist
 #ifdef LAZYLIST_VARIABLE_ROWS
       if (number % 6 == 0)
         return loka::core::String::Literal("Day ") + loka::core::String::FromInt(number / 6 + 1);
+      if (number % 6 == 3)
+        return loka::core::String::Literal("You: I found a trail that follows the river all the way to the old bridge. "
+                                           "Could we take that route and stop at the little station for lunch? "
+                                           "I would like to sketch the boats before we head home.");
+      if (number % 6 == 4)
+        return loka::core::String::Literal("Bot: Yes, the station is open until sunset. Bring a jacket for the walk "
+                                           "back along the river, and leave time to watch the boats from the bridge. "
+                                           "The last train leaves just after the evening ferry.");
       return loka::core::String::Literal(number % 2 ? "You: Ready to start?" : "Bot: Ready when you are.");
 #else
       return loka::core::String::Literal("Card ") + loka::core::String::FromInt(number);
