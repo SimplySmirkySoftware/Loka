@@ -56,6 +56,7 @@ namespace
   std::vector<TextensionFake::Creation> creationRecords;
   std::vector<TextensionFake::Control> controlRecords;
   OSStatus counterStatus = noErr;
+  TXNFeatureBits engineFeatures = 0;
   TXNVersionValue engineVersionValue = 0x01100000UL;
   std::string failure;
   OSStatus failureStatus;
@@ -367,13 +368,15 @@ namespace TextensionFake
   {
     counterStatus = status;
   }
-  void engineVersion(TXNVersionValue version)
+  void engineVersion(TXNVersionValue version, TXNFeatureBits features)
   {
+    engineFeatures = features;
     engineVersionValue = version;
   }
   void reset()
   {
     LOKA_VERIFY(objects == 0);
+    engineFeatures = 0;
     engineVersionValue = 0x01100000UL;
     counterStatus = noErr;
     eventRecords.clear();
@@ -457,7 +460,7 @@ void TXNTerminateTextension()
 }
 TXNVersionValue TXNVersionInformation(TXNFeatureBits *bits)
 {
-  *bits = engineVersionValue == 0x01308000UL ? 1 : 0;
+  *bits = engineFeatures;
   record("version");
   return engineVersionValue;
 }

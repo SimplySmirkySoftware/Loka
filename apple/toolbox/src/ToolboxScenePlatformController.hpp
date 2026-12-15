@@ -164,6 +164,9 @@ public:
                                                            loka::app::scene::TextStoreRow *&,
                                                            loka::app::scene::TextStoreReading &);
   virtual void settleTextComposition(loka::app::scene::TextStoreRow &);
+  virtual bool attachTextView(loka::app::scene::TextStoreRow &,
+                              loka::app::scene::NodeContext &,
+                              const loka::app::TextViewPresentation &);
   virtual void detachTextView(loka::app::scene::TextStoreRow &);
   virtual void applyTextViewPresentation(loka::app::scene::TextStoreRow &, const loka::app::TextViewPresentation &);
 
@@ -173,7 +176,7 @@ private:
   /** Replacement calls this once after preparing the place. Only the two linked rows participate. */
   void
   commitDocumentReplacement(class ToolboxTextStore &, class ToolboxTextStore &, ToolboxDocumentViewContext &, bool);
-  /** Initial admission is reachable through the vehicle. Replacement borrows a linked place. */
+  /** Initial attachment and linked replacement both qualify and prepare the view here. */
   bool prepareDocumentView(loka::app::scene::TextStoreRow &,
                            loka::app::scene::NodeContext &,
                            const loka::app::TextViewPresentation &);

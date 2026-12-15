@@ -518,7 +518,7 @@ P4-2a), so wrap changes are incompatible on every rail and the Win32 view, page 
 refuses `wrap=false` (native view implementation in 4w-2b).
 Other presentation and focus-binding changes remain compatible and update the
 retained context. The kernel and Null pins
-are in `tests/TextDocumentViewTests.cpp`. Toolbox keeps the default refusing public attach door. Its private vehicle exercises the production preparation, transfer and teardown paths.
+are in `tests/TextDocumentViewTests.cpp`.
 The macOS, Win32 and Toolbox Unicode store rows are described below.
 
 
@@ -642,15 +642,33 @@ port. The same choice keeps a windowless object from painting into the caller's
 window. The controller sets bottom-line input, attaches the independent object
 to the parking window as an actual window and places the caret. By Loka
 convention, both Toolbox and Win32 refuse U+0000 at birth with
-NOT_REPRESENTABLE. Textension 1.0 and the TextEdit rail report UNSUPPORTED. The
-public view door still refuses attachment. The private document view requires
-Mac OS 9.2.1, Textension 1.3 with feature bits 1, and a resolved text-input
-action counter. A failed lookup leaves parked-store birth available. Earlier
-engines admit only empty, parked stores. A document replacement installs a
-fresh row. Widening the view gate requires a witness for each typed edit on
-the newly admitted engine. Retiring a row cuts its kernel links. The controller
-deletes retired objects at its native drain with the parking window current,
-and disposes the window after the last object on either exit.
+NOT_REPRESENTABLE. Textension 1.0 and the TextEdit rail report UNSUPPORTED.
+The TextEdit document view remains unavailable and has no input seat.
+Birth with Option held was fixed in #1977.
+
+The Toolbox Unicode view attaches on the qualified configuration, runtime-verified
+on Mac OS 9.2.1 J under QEMU (system `0x0921`, Textension 1.3 build
+`0x01308000`, feature bits `1`). Initial attachment and linked replacement use
+the same exact comparison. Any machine reporting those three values passes the
+version check. A different Textension build or feature set fails it even on a
+tested model. Attachment also requires a resolved per-edit action counter and
+an admissible frame. If the system query or preparation fails on initial attachment,
+the app receives `VIEW_REFUSED_UNSUPPORTED` at completion and the rail paints
+“Editor unavailable”.
+Admission retries at the next attach opportunity. A failed counter lookup leaves
+parked-store birth available. Earlier engines admit only empty, parked stores.
+
+The kernel permits reattachment only on the controller that owns the document.
+If a read-only switch fails, the controller drops the edit row and requests a
+repaint. The document stays attached. Until paint successfully reapplies privileges
+and restores the row, selection, Copy, Select All and typing are unavailable.
+The restored row accepts typing only when writable. A successful document
+replacement installs a fresh row. If its view preparation fails, the replacement
+is refused and the old view stays usable. Widening the view gate requires a
+witness for each typed edit on the newly admitted engine. Retiring a row cuts
+its kernel links. The controller deletes retired objects at its native drain
+with the parking window current, and disposes the window after the last object
+on either exit.
 
 Each controller resolves the text-input action counter once from the loaded
 Textension fragment. A row latches count transitions and treats a query error

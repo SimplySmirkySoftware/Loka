@@ -2,6 +2,7 @@
 #include "testing/scene/SceneTestFlow.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
 #include "ToolboxTextensionFake.hpp"
+#include "ToolboxPortScope.hpp"
 #include "text/ToolboxTextStore.hpp"
 #include "app/text/TextStoreSource.hpp"
 #include "text/ToolboxDocumentEdit.hpp"
@@ -11,6 +12,7 @@
 #include "app/scene/projection/RetainedNodeHandler.hpp"
 #include <cstdio>
 #include <unistd.h>
+#include <Gestalt.h>
 #include <Sound.h>
 #include "ToolboxInputDoor.hpp"
 #include "ToolboxBuiltInSupport.hpp"
@@ -1783,10 +1785,6 @@ namespace
   class StoreController : public ToolboxScenePlatformController
   {
   public:
-    virtual bool attachTextView(TextStoreRow &row, NodeContext &context, const TextViewPresentation &presentation)
-    {
-      return this->prepareDocumentView(row, context, presentation);
-    }
     explicit StoreController(ToolboxWindow &native)
         : ToolboxScenePlatformController(&native)
     {
@@ -1850,7 +1848,7 @@ namespace
   void testToolboxStoreAbsentWitnessReplacement()
   {
     TextensionFake::reset();
-    TextensionFake::engineVersion(0x01208000UL);
+    TextensionFake::engineVersion(0x01208000UL, 0);
     UnicodeWindow native;
     StoreController controller(native);
     loka::testing::StandaloneMountTestPlatformContext platform;
@@ -1873,11 +1871,15 @@ namespace
     LOKA_VERIFY(count("get-library") == 1 && count("find-symbol") == 1);
     LOKA_VERIFY(count("changes") > 0 && count("action-count") == 0);
   }
-  void testToolboxStoreFailedLookupRefusesView()
+  void publicDocumentView(
+      long system, OSErr status, TXNVersionValue version, TXNFeatureBits features, bool witness, bool attached)
   {
     TextensionFake::reset();
-    TextensionFake::engineVersion(0x01308000UL);
-    TextensionFake::failNext("find-symbol", paramErr);
+    toolbox_host::systemVersion = system;
+    toolbox_host::systemVersionError = status;
+    TextensionFake::engineVersion(version, features);
+    if (!witness)
+      TextensionFake::failNext("find-symbol", paramErr);
     UnicodeWindow native;
     StoreController controller(native);
     loka::testing::StandaloneMountTestPlatformContext platform;
@@ -1896,6 +1898,15 @@ namespace
     LOKA_VERIFY(node.adoptContext(view));
     view->readLifecycleFactOnAttach();
     app.reconcileAtCompletion();
+    if (attached)
+    {
+      LOKA_VERIFY(root.result.get().value() == TextViewAttachment::VIEW_ATTACHED);
+      LOKA_VERIFY(view->hasNativeHandle() && controller.editControls_.size() == 1);
+      LOKA_VERIFY(count("attach-window") == 1);
+      // The fixture owns the node on the stack. Release its controller row while the view is live.
+      controller.clearControls();
+      return;
+    }
     LOKA_VERIFY(root.result.get().value() == TextViewAttachment::VIEW_REFUSED_UNSUPPORTED);
     LOKA_VERIFY(count("find-symbol") == 1);
     LOKA_VERIFY(TextensionFake::creations().size() == 1);
@@ -1903,6 +1914,34 @@ namespace
     LOKA_VERIFY(count("attach-window") == 0);
     LOKA_VERIFY(!view->hasNativeHandle() && controller.editControls_.size() == 0);
     LOKA_VERIFY(view->key('a') == EDITOR_UNAVAILABLE && count("key") == 0);
+    ToolboxPortScope port(native.window());
+    const std::size_t before = toolbox_host::draws.size();
+    view->render(&controller);
+    LOKA_VERIFY(toolbox_host::draws.size() == before + 1 && toolbox_host::draws.back().bytes == "Editor unavailable");
+  }
+  void testToolboxDocumentViewQualified()
+  {
+    publicDocumentView(0x0921, noErr, 0x01308000UL, 1, true, true);
+  }
+  void testToolboxDocumentViewOtherSystem()
+  {
+    publicDocumentView(0x0922, noErr, 0x01308000UL, 1, true, false);
+  }
+  void testToolboxDocumentViewOtherBuild()
+  {
+    publicDocumentView(0x0921, noErr, 0x01308001UL, 1, true, false);
+  }
+  void testToolboxDocumentViewOtherFeatures()
+  {
+    publicDocumentView(0x0921, noErr, 0x01308000UL, 3, true, false);
+  }
+  void testToolboxDocumentViewGestaltFailure()
+  {
+    publicDocumentView(0x0921, paramErr, 0x01308000UL, 1, true, false);
+  }
+  void testToolboxStoreFailedLookupRefusesView()
+  {
+    publicDocumentView(0x0921, noErr, 0x01308000UL, 1, false, false);
   }
   void testToolboxStoreSameCountRecovery()
   {
@@ -2014,6 +2053,11 @@ int main(int argc, char **argv)
   RUN(documentCommands);
   RUN(testToolboxStoreTypingRun);
   RUN(testToolboxStoreWitnessError);
+  RUN(testToolboxDocumentViewQualified);
+  RUN(testToolboxDocumentViewOtherSystem);
+  RUN(testToolboxDocumentViewOtherBuild);
+  RUN(testToolboxDocumentViewOtherFeatures);
+  RUN(testToolboxDocumentViewGestaltFailure);
   RUN(testToolboxStoreFailedLookupRefusesView);
   RUN(testToolboxStoreSameCountRecovery);
   RUN(testToolboxStoreMovedCountRecovery);
@@ -2052,11 +2096,6 @@ int main(int argc, char **argv)
 void ExitToShell()
 {
   LOKA_VERIFY(false);
-}
-OSErr Gestalt(OSType, long *response)
-{
-  *response = 0x0921;
-  return noErr;
 }
 namespace loka
 {

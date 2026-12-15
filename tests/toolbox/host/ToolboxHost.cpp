@@ -1072,16 +1072,8 @@ void ToolboxScenePlatformController::flushControls()
 
 #include "ToolboxWindowIdle.cpp"
 
-#ifdef LOKA_HOST_CONTROL_ORDER
-namespace
-{
-  enum
-  {
-    pushButProc = 0
-  };
-} // namespace
+#if defined(LOKA_HOST_CONTROL_ORDER) || defined(LOKA_HOST_UNICODE_EDITOR)
 #include <Gestalt.h>
-#ifndef LOKA_HOST_UNICODE_EDITOR
 namespace toolbox_host
 {
   long systemVersion = 0x0800;
@@ -1101,6 +1093,14 @@ OSErr Gestalt(OSType selector, long *response)
   return toolbox_host::appearanceError;
 }
 #endif
+#ifdef LOKA_HOST_CONTROL_ORDER
+namespace
+{
+  enum
+  {
+    pushButProc = 0
+  };
+} // namespace
 #include "ToolboxButtonMoveCapability.cpp"
 #include "ToolboxButtonControl.cpp"
 #include "ToolboxEnabledControls.cpp"

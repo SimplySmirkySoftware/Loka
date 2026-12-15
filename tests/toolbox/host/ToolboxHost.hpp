@@ -434,6 +434,9 @@ public:
 #ifdef LOKA_HOST_UNICODE_EDITOR
   ToolboxTextParking textParking_;
   bool admitsDocumentFrame(const Rect &) const;
+  virtual bool attachTextView(loka::app::scene::TextStoreRow &,
+                              loka::app::scene::NodeContext &,
+                              const loka::app::TextViewPresentation &);
   bool prepareDocumentView(loka::app::scene::TextStoreRow &,
                            loka::app::scene::NodeContext &,
                            const loka::app::TextViewPresentation &);
