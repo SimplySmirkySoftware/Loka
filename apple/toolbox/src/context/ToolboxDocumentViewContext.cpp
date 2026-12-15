@@ -19,9 +19,7 @@ namespace
   public:
     static TextDocumentEditorNode *cast(scene::Node *node)
     {
-      return node && node->nodeTypeKey() == scene::NodeTypeToken<TextDocumentEditorNode>()
-                 ? static_cast<TextDocumentEditorNode *>(node)
-                 : 0;
+      return node && IsToolboxDocumentViewType(node->nodeTypeKey()) ? static_cast<TextDocumentEditorNode *>(node) : 0;
     }
     static ToolboxDocumentViewContext *
     create(TextDocumentEditorNode *node, scene::IPlatformController *controller, const scene::LayoutState &state)

@@ -88,7 +88,10 @@ bool RegisterToolboxBuiltInSupport(ToolboxScenePlatformController &controller)
 
 bool ToolboxScenePlatformController::registerNodeHandler(loka::app::scene::IPlatformNodeHandler *handler)
 {
-  if (!handler || IsToolboxPaintDrawerType(handler->nodeTypeKey()) || IsToolboxClipBoxType(handler->nodeTypeKey()))
+  if (!handler)
+    return false;
+  const void *key = handler->nodeTypeKey();
+  if (IsToolboxPaintDrawerType(key) || IsToolboxClipBoxType(key) || IsToolboxDocumentViewType(key))
     return false;
   return this->nodeHandlerRegistry_.registerHandler(handler);
 }

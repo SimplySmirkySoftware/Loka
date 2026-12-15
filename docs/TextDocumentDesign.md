@@ -661,7 +661,9 @@ parked-store birth available. Earlier engines admit only empty, parked stores.
 The kernel permits reattachment only on the controller that owns the document.
 If a read-only switch fails, the controller drops the edit row and requests a
 repaint. The document stays attached. Until paint successfully reapplies privileges
-and restores the row, selection, Copy, Select All and typing are unavailable.
+and restores the row, the user cannot select with the mouse or keyboard, copy,
+select all or type through the view. An app-posted caret request at the current
+revision still reaches the linked store.
 The restored row accepts typing only when writable. A successful document
 replacement installs a fresh row. If its view preparation fails, the replacement
 is refused and the old view stays usable. Widening the view gate requires a

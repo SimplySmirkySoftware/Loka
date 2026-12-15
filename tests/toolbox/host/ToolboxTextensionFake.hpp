@@ -11,6 +11,7 @@ namespace TextensionFake
     TXNObject object;
     long argument;
     Rect frame;
+    WindowRef destination;
   };
   const std::vector<Call> &events();
   void clearCalls();

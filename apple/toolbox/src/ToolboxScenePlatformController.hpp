@@ -164,6 +164,8 @@ public:
                                                            loka::app::scene::TextStoreRow *&,
                                                            loka::app::scene::TextStoreReading &);
   virtual void settleTextComposition(loka::app::scene::TextStoreRow &);
+  /** Once per kernel-admitted attach attempt, compare the constant qualification rows, search this controller's
+      edit rows and, if appending needs more storage, copy only this controller's rows. */
   virtual bool attachTextView(loka::app::scene::TextStoreRow &,
                               loka::app::scene::NodeContext &,
                               const loka::app::TextViewPresentation &);

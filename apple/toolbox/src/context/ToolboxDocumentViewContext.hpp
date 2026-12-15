@@ -66,5 +66,10 @@ private:
   WindowPtr const window_;
 #endif
 };
+/** The built-in handler supplies the concrete context borrowed by document attachment. */
+inline bool IsToolboxDocumentViewType(const void *key)
+{
+  return key == loka::app::scene::NodeTypeToken<loka::app::TextDocumentEditorNode>();
+}
 bool RegisterToolboxDocumentViewNodeHandler(loka::app::scene::PlatformNodeHandlerRegistry &);
 #endif

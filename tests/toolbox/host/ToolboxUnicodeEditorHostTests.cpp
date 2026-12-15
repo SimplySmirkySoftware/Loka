@@ -1893,16 +1893,28 @@ namespace
     state.x = state.y = 8;
     state.width = 120;
     state.height = 32;
+    controller.rootNode_ = &root;
+    LOKA_VERIFY(RegisterToolboxBuiltInSupport(controller));
+    RefusedNodeHandler external(node.nodeTypeKey());
+    LOKA_VERIFY(!controller.registerNodeHandler(&external));
+    IPlatformNodeHandler *handler = controller.nodeHandlerRegistry_.find(&node);
+    LOKA_VERIFY(handler && handler != &external);
     ToolboxDocumentViewContext *view =
-        new ToolboxDocumentViewContext(controller, window.scene()->textDocuments(), node, state);
-    LOKA_VERIFY(node.adoptContext(view));
-    view->readLifecycleFactOnAttach();
+        static_cast<ToolboxDocumentViewContext *>(handler->ensureContext(&node, &controller, state));
+    LOKA_VERIFY(view);
     app.reconcileAtCompletion();
     if (attached)
     {
       LOKA_VERIFY(root.result.get().value() == TextViewAttachment::VIEW_ATTACHED);
       LOKA_VERIFY(view->hasNativeHandle() && controller.editControls_.size() == 1);
       LOKA_VERIFY(count("attach-window") == 1);
+      LOKA_VERIFY(native.window() != controller.textParking_.window());
+      WindowRef destination = 0;
+      const std::vector<TextensionFake::Call> &events = TextensionFake::events();
+      for (std::size_t i = 0; i < events.size(); ++i)
+        if (events[i].name == "attach-window")
+          destination = events[i].destination;
+      LOKA_VERIFY(destination == native.window());
       // The fixture owns the node on the stack. Release its controller row while the view is live.
       controller.clearControls();
       return;

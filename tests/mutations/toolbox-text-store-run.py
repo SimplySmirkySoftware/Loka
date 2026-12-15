@@ -25,6 +25,10 @@ BUILD = "version == qualified[i].version"
 FEATURES = "features == qualified[i].features"
 COMPARISON = " && ".join((SYSTEM, BUILD, FEATURES))
 MUTATIONS = {
+    "replace-document-handler": (Path("apple/toolbox/src/ToolboxBuiltInSupport.cpp"),
+        " || IsToolboxDocumentViewType(key)", ""),
+    "attach-view-to-parking": (TEXT / "ToolboxTextStoreView.cpp",
+        "attachToWindow(this->object_, window) == noErr", "attachToWindow(this->object_, parking.window()) == noErr"),
     "admit-view-without-witness": (VIEW, "!this->textParking_.editWitness().countsEveryEdit()", "false"),
     "close-public-view": (VIEW, "return this->prepareDocumentView(row, context, presentation);",
         "(void)row; (void)context; (void)presentation; return false;"),
@@ -126,6 +130,8 @@ SYSTEM_PIN = ("testToolboxDocumentViewOtherSystem", REFUSAL)
 BUILD_PIN = ("testToolboxDocumentViewOtherBuild", REFUSAL)
 FEATURES_PIN = ("testToolboxDocumentViewOtherFeatures", REFUSAL)
 HOST = {
+    "replace-document-handler": [("testToolboxDocumentViewQualified", "!controller.registerNodeHandler(&external)")],
+    "attach-view-to-parking": [("testToolboxDocumentViewQualified", "destination == native.window()")],
     "close-public-view": [("testToolboxDocumentViewQualified",
         "root.result.get().value() == TextViewAttachment::VIEW_ATTACHED")],
     "ignore-view-triple": [SYSTEM_PIN, BUILD_PIN, FEATURES_PIN],
