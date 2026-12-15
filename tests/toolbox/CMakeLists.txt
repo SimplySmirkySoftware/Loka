@@ -5,6 +5,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "RetroPPC")
   add_subdirectory(unicode-import)
   add_subdirectory(unicode-lifecycle)
   add_subdirectory(text-store)
+  add_subdirectory(text-document-app)
   add_subdirectory(unicode-abi)
 endif()
 
