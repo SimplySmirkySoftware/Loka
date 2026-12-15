@@ -50,7 +50,7 @@ namespace loka_generated
             | doc::Row | "Ridge" | "3 km")
           << doc::Rule()
           << (doc::Quote()
-            << doc::Image("map.svg", "Trail & ridge", doc::ImageSize(480, 320))
+            << doc::Image("map.png", "Trail & ridge", doc::ImageSize(480, 320))
             << doc::Paragraph("Record the trail conditions.")));
       // clang-format on
     }

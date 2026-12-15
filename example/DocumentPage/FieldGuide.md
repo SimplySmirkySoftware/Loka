@@ -18,6 +18,6 @@ Download the [map](<https://example.org/map>)
 
 ***
 
-> <img src="map.svg" alt="Trail &amp; ridge" width="480" height="320">
+> <img src="map.png" alt="Trail &amp; ridge" width="480" height="320">
 >
 > Record the trail conditions.
