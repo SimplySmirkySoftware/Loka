@@ -2,6 +2,10 @@
 #define LOKA_LAZYLIST_MAIN_NODE_HPP
 
 #include "LazyListModel.hpp"
+#ifdef LAZYLIST_VARIABLE_ROWS
+#include "ChatLine.hpp"
+#include "app/nodes/nestable/LazyMatch.hpp"
+#endif
 #include "app/nodes/boundary/StdComposition.hpp"
 #include "app/nodes/nestable/Box.hpp"
 #include "app/nodes/nestable/LazyView.hpp"
@@ -64,13 +68,6 @@ namespace lazylist
     {
       using namespace loka::app;
 #ifdef LAZYLIST_VARIABLE_ROWS
-      typedef reservation::SeatNodes<reservation::Nodes<
-          ChatLineNode<CardProps::USER>,
-          1,
-          reservation::Nodes<ChatLineNode<CardProps::BOT>,
-                             1,
-                             reservation::Nodes<ChatLineNode<CardProps::DAY>, 1, reservation::Nodes<TextNode, 3> > > > >
-          ChatSeats;
       this->declareList(c,
                         LazyMatch(this->props.model->cards, ChatSeats(), 13)
                             .arm<ChatLine<CardProps::USER> >(CardProps::USER)
