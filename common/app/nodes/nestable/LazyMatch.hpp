@@ -46,7 +46,7 @@ namespace loka
         (void)identity;
         (void)component;
         (void)sizeof(U(*static_cast<const Row *>(0)));
-        ItemHeight<U>::require();
+        ItemHeight<U>::enforce();
       }
 
       struct NoArms
@@ -56,7 +56,7 @@ namespace loka
           count = 0,
           terminal = false
         };
-        template <class Row> static void require()
+        template <class Row> static void enforce()
         {
           requireKind(&Row::lazyKind);
         }
@@ -85,9 +85,9 @@ namespace loka
             : previous(p)
         {
         }
-        template <class Row> static void require()
+        template <class Row> static void enforce()
         {
-          Previous::template require<Row>();
+          Previous::template enforce<Row>();
           requireProjection<Row, U>();
         }
         template <class Op> static int dispatch(unsigned ordinal, const Op &operation)
@@ -108,11 +108,11 @@ namespace loka
               kind(value)
         {
         }
-        template <class Row> static void require()
+        template <class Row> static void enforce()
         {
           K (Row::*member)() const = &Row::lazyKind;
           requireKind(member);
-          ArmLink<Previous, U>::template require<Row>();
+          ArmLink<Previous, U>::template enforce<Row>();
         }
         bool classify(const K &value, unsigned &ordinal) const
         {
@@ -217,7 +217,7 @@ namespace loka
       {
         typedef char nonempty_mapping[Arms::count > 0 && Arms::count <= 8 ? 1 : -1];
         (void)sizeof(nonempty_mapping);
-        Arms::template require<Row>();
+        Arms::template enforce<Row>();
       }
       bool operator<(const scene::PropsBase &rhs) const
       {
@@ -481,7 +481,7 @@ namespace loka
           : rows_(rows),
             maximum_(maximum)
       {
-        Empty::template require<Row>();
+        Empty::template enforce<Row>();
       }
       template <class U, class K>
       LazyMatchBuilder<Row, Seats, lazy_view_detail::Case<Empty, K, U>, true> arm(const K &k) const

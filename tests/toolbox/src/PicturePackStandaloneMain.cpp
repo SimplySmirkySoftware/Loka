@@ -2,7 +2,7 @@
 #include "StandaloneFlowRunner.hpp"
 #include "ToolboxPortScope.hpp"
 #include "ToolboxWindow.hpp"
-#include "../picture-pack/Pictures.hpp"
+#include "Pictures.hpp"
 #include "app/RectSurface.hpp"
 #include "app/core/AppConfigurable.hpp"
 #include "app/doc/Image.hpp"

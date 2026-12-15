@@ -1,4 +1,12 @@
-if(WIN32)
+if(CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$")
+  set(picture_probe "LokaPicturePack${LOKA_CLASSIC_TARGET_SUFFIX}")
+  loka_add_toolbox_test_application(${picture_probe} LokaAppleToolboxCore
+    ${CMAKE_SOURCE_DIR}/tests/toolbox/src/PicturePackStandaloneMain.cpp
+    ${CMAKE_SOURCE_DIR}/tests/toolbox/PaintDamageSize.r)
+  target_include_directories(${picture_probe} PRIVATE ${CMAKE_SOURCE_DIR}/tests/standalone)
+  set_property(TARGET ${picture_probe} ${picture_probe}_APPL PROPERTY EXCLUDE_FROM_ALL TRUE)
+  loka_add_pictures(${picture_probe} FILES Pictures/probe-a.png probe-b.png PACK PROBE.LRP)
+elseif(WIN32)
   add_executable(LokaPicturePackWin32 EXCLUDE_FROM_ALL
     ${PROJECT_SOURCE_DIR}/tests/win32/PicturePackPin.cpp)
   target_link_libraries(LokaPicturePackWin32 PRIVATE LokaWin32Core)

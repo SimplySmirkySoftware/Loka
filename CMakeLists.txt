@@ -1537,7 +1537,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     add_test(NAME scriptPicturePackBuild
       COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/scripts/PicturePackBuildTest.py
         ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/picture-pack-build)
-    add_test(NAME scriptToolboxPicturePackDrift
+    add_test(NAME scriptModernPicturePackDrift
       COMMAND bash ${PROJECT_SOURCE_DIR}/tests/picture-pack/check-drift.sh
         $<TARGET_FILE:LokaLrpcTestTool>)
     add_test(NAME scriptLrpcResourceHeader
