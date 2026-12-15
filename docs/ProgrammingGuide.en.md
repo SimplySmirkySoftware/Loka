@@ -2608,10 +2608,10 @@ an app that registers `doc::Pictures(pack)` resolves the source in that pack's
 catalog for every window. A refused pack, a missing name, or a failed decode
 leaves an initial picture empty. An app with no registered pack reads the
 source like `ImageView().file(...)`: one file name, or one folder and a file
-name, relative to the application's shipped files. Either source keeps the
-previous picture if a replacement fails. The Web target registers no pack, so
-it reads the source from the files under `assets`. When the authored width and height
-are both in the range 1 through 32767, the view keeps that size even if empty.
+name, relative to the application's shipped files. On Web, those files come
+from `assets`. Either source keeps the previous picture if a replacement fails.
+When the authored width and height are both in the range 1 through 32767, the
+view keeps that size even if empty.
 Otherwise it uses the decoded picture's own size. Supply alternative text for the
 exports, or pass `""` for a decorative image. An image cannot be a list item.
 Pass `doc::ImageSize(480, 320)` as the third argument to supply a positive
@@ -2626,7 +2626,7 @@ target exists, all in one call:
 loka_add_pictures(MyApp FILES map.png Pictures/trail.png)
 ```
 
-A native build then writes the pack, named `PICTURES.LRP`, and a header
+The build then writes the pack, named `PICTURES.LRP`, and a header
 `Pictures.hpp` that the target can include. Keep the pack in the app's config,
 which outlives the app and its windows, and register it once:
 
@@ -2662,8 +2662,9 @@ name: ASCII letters, digits, underscore, and hyphen followed by `.LRP`, at most
 `CMakeLists.txt` need different pack names, and so do packs that end up in the
 same directory.
 
-A native build needs Loka's host tools. Build them once, from the root of the
-Loka checkout, before configuring:
+An application that lists pictures needs Loka's host tools on Web as well as
+on native targets. Build them once, from the root of the Loka checkout, before
+configuring:
 
 ```sh
 cmake -S tools -B build/host-tools
@@ -2683,10 +2684,12 @@ rebuilds the pack, and it is placed again even when the executable is already
 up to date, so an application that signs its bundle signs it after this step.
 For a Classic application the build converts each PNG to a 1-bit PICT at the
 PNG's own size, and stops if it cannot: use non-interlaced PNG files of at most
-4096 pixels on a side. Elsewhere the PNG bytes are packed unchanged. On the Web
-target the call checks the list and makes neither a pack nor a header; the
-files under `assets` are embedded as they are, so keep the pack's include and
-registration out of the Web build.
+4096 pixels on a side. Elsewhere the PNG bytes are packed unchanged.
+
+The Web build generates the same header and embeds the pack under `/app` with
+the chosen pack name, so the same config serves every target. A Web component preview
+has its own config with no registered pack. It reads files under `assets` directly and
+can show a picture missing from the application's list.
 
 A Classic application draws PICT files, not PNG. The host tool
 `LokaPictGen map.png map.pict --size 480 320` turns a PNG into a 1-bit PICT

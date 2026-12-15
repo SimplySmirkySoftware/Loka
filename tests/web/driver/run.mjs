@@ -12,7 +12,7 @@ import {runSkinCells} from './skin-cells.mjs';
 import {runCardCells} from './card-cells.mjs';
 import {runDocumentCells} from './document-cells.mjs';
 import {runAttributedCells} from './attributed-cells.mjs';
-import {runFileAssetCells} from './file-asset-cells.mjs';
+import {runFileAssetCells, runPackedPictureCells} from './file-asset-cells.mjs';
 import {runImageCells} from './image-cells.mjs';
 import {runRectSurfaceCells} from './rect-surface-cells.mjs';
 import {runPopupCells} from './popup-cells.mjs';
@@ -82,7 +82,17 @@ class CDP {
 assert.equal(spawnSync('python3',[join(driverDir,'make-font.py'),join(build,'text-probe.ttf')],{stdio:'inherit'}).status,0);
 assert.equal(spawnSync('python3',[join(driverDir,'make-font.py'),join(build,'stack-probe.ttf'),'--ascii-labels'],{stdio:'inherit'}).status,0);
 const catalog=JSON.parse(await readFile(join(catalogRoot,'loka-web-apps.json'),'utf8'));
+const testingRoot=resolve(build, '..');
+const testingCatalog=JSON.parse(await readFile(join(testingRoot,'loka-web-apps.json'),'utf8'));
+const packedRows=testingCatalog.apps.filter(row=>row.sourceDir==='example/PackedPictures');
 const previews=catalog.apps.filter(row=>row.source);
+const catalogFiles=new Map();
+for(const [root, rows] of [[catalogRoot, previews], [testingRoot, packedRows]]) {
+  for(const row of rows) {
+    for(const path of [row.js, row.js.slice(0,-3)+'.wasm'])
+      catalogFiles.set(basename(path),join(root,path));
+  }
+}
 const profile=await mkdtemp(join(tmpdir(),'loka-web-chrome-'));
 let helloWasmFetches=0;
 const server=createServer(async(req,res)=>{
@@ -90,9 +100,8 @@ const server=createServer(async(req,res)=>{
     const file=basename(new URL(req.url,'http://localhost').pathname) || 'index.html';
     let data;
     const mode = new URL(req.url, 'http://localhost').searchParams.get('cell');
-    const artifact=previews.find(row=>file===basename(row.js) || file===basename(row.js,'.js')+'.wasm');
-    if(artifact) {
-      data=await readFile(join(catalogRoot,artifact.js.slice(0,-3)+extname(file)));
+    if(catalogFiles.has(file)) {
+      data=await readFile(catalogFiles.get(file));
     } else if(file === 'csp-allow.html' || file === 'csp-deny.html' || file.startsWith('csp-image-')) {
       const wasm=file !== 'csp-deny.html' ? " 'wasm-unsafe-eval'" : '';
       res.setHeader('Content-Security-Policy',`script-src 'nonce-X'${wasm}; connect-src 'self'; default-src 'none'${file === 'csp-image-allow.html' ? '; img-src blob:' : ''}`);
@@ -257,6 +266,7 @@ try {
   await runRectSurfaceCells(client, navigate);
   await runImageCells(client, navigate);
   await runFileAssetCells(client, navigate);
+  await runPackedPictureCells(client, navigate, packedRows);
   await runAttributedCells(client, navigate);
   await runDocumentCells(client, navigate);
   await runCardCells(client, navigate);

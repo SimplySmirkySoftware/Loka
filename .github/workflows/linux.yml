@@ -203,8 +203,10 @@ jobs:
         env:
           CMAKE_BUILD_PARALLEL_LEVEL: '4'
         run: |
+          cmake -S tools -B build/host-tools
+          cmake --build build/host-tools
           source ~/emsdk/emsdk_env.sh
-          emcmake cmake --preset testing-web
+          emcmake cmake --preset testing-web -DLOKA_WEB_PICTURE_FIXTURE=ON
           cmake --build build/wasm/testing
           emcmake cmake --preset web
           cmake --build build/wasm/web
@@ -216,6 +218,7 @@ jobs:
         run: |
           source ~/emsdk/emsdk_env.sh
           LOKA_REQUIRE_EMSDK=1 bash tests/scripts/WebFileAssetsTest.sh
+          python3 tests/scripts/PicturePackBuildTest.py . build/Testing/picture-pack-build
       - name: Run outside Web app test
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: |

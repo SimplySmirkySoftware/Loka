@@ -1,0 +1,3 @@
+loka_add_web_app(LokaPackedPictures LokaPackedPictures WebMain.cpp previews/Pictures.cpp)
+loka_add_pictures(LokaPackedPictures FILES listed.png)
+loka_add_web_previews(LokaPackedPreview)
