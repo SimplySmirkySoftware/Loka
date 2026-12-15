@@ -37,17 +37,18 @@ namespace fieldguide
       if (!this->showNotes_.isValid())
         return; // state storage refused; the render reports the recorded refusal
       const doc::ItemProps checklist[] = {doc::ItemProps("Pack a notebook."), doc::ItemProps("Bring water.")};
-      c.declare(
-          Column() << doc::Heading(1, "Field guide")
-                   << doc::Paragraph(Styled("Download the ", TextStyle()) + doc::Link("map", "https://example.org/map"))
-                   << (doc::List() << (Column() << For(32, checklist, ComponentItemFactory<doc::ItemProps>())))
-                   << (doc::NumberedList()
-                       << (doc::Item("Find the trail.") << doc::CodeBlock("survey --offline"))
-                       << (doc::Item("Follow the signs.") << (doc::List() << doc::Item("Look for blue posts."))))
-                   << (doc::Table() | doc::Row | "Trail" | "Distance" | doc::Row | "Ridge" | "3 km") << doc::Rule()
-                   << (Show(*this->showNotes_.state())
-                       << (doc::Quote() << doc::Image("map.png", "Trail & ridge", doc::ImageSize(480, 320))
-                                        << doc::Paragraph("Record the trail conditions."))));
+      c.declare(Column() << doc::Heading(1, "Field guide")
+                         << doc::Paragraph(Styled("Download the ", loka::app::TextStyle())
+                                           + doc::Link("map", "https://example.org/map"))
+                         << (doc::List() << (Column() << For(32, checklist, ComponentItemFactory<doc::ItemProps>())))
+                         << (doc::NumberedList()
+                             << (doc::Item("Find the trail.") << doc::CodeBlock("survey --offline"))
+                             << (doc::Item("Follow the signs.") << (doc::List() << doc::Item("Look for blue posts."))))
+                         << (doc::Table() | doc::Row | "Trail" | "Distance" | doc::Row | "Ridge" | "3 km")
+                         << doc::Rule()
+                         << (Show(*this->showNotes_.state())
+                             << (doc::Quote() << doc::Image("map.png", "Trail & ridge", doc::ImageSize(480, 320))
+                                              << doc::Paragraph("Record the trail conditions."))));
     }
   };
 } // namespace fieldguide

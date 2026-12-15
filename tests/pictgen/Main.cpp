@@ -147,7 +147,7 @@ int main(int argc, char **argv)
     CHECK(argc == 4);
     CHECK(run(argv[3]) == 0);
     const Bytes picture = load("out.pict");
-    CHECK(picture.size() <= 512 + 20436);
+    CHECK(picture.size() <= 20436); // whole file: 512 + 82 + 320 * 62 + 2
     walk(picture, 480, 320);
     return 0;
   }
