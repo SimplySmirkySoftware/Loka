@@ -16,14 +16,15 @@ export async function runFileAssetCells(client, navigate) {
     assert.equal(await client.evaluate('window.loadError ?? null'), null);
     assert.equal(await client.evaluate('fixture._fixture_packaged_text()'), 0, 'read-only packaged text');
     assert.equal(await client.evaluate('web.start()'), 0);
-    assert.equal(await client.evaluate('document.images.length'), 4);
-    const sizes = [[3, 2], [5, 4], null, mode === 'preview' ? [7, 6] : null];
+    assert.equal(await client.evaluate('document.images.length'), 7);
+    // Rows 4 to 6 are document images: natural size, authored size, missing file.
+    const sizes = [[3, 2], [5, 4], null, mode === 'preview' ? [7, 6] : null, [3, 2], [5, 4, 10, 8], null];
     for (const [index, expected] of sizes.entries()) {
       const {src, natural, size} = await picture(client, index);
       if (expected) assert.match(src, /^blob:/);
       else assert.equal(src, null);
-      assert.deepEqual(natural, expected || [0, 0]);
-      assert.deepEqual(size, expected || [0, 0]);
+      assert.deepEqual(natural, expected ? expected.slice(0, 2) : [0, 0]);
+      assert.deepEqual(size, expected ? expected.slice(-2) : [0, 0]);
     }
 
     await client.evaluate('window.retained = document.images[0]');
