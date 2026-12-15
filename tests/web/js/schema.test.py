@@ -83,8 +83,9 @@ for names in [['web', 'other"</script>;[]${name} 日本', '', 'classic'],
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         g.write(root, skin_output, g.OUTPUTS[skin_output](altered))
-        producer = Path('cmake/LokaWebApp.cmake')
-        (root / producer).write_bytes((ROOT / producer).read_bytes())
+        # The producer includes its embed helper from the same directory.
+        for producer in (Path('cmake/LokaWebApp.cmake'), Path('cmake/LokaWebEmbed.cmake')):
+            (root / producer).write_bytes((ROOT / producer).read_bytes())
         (root / 'catalog.cmake').write_text('cmake_minimum_required(VERSION 3.15)\n'
                                             'include(cmake/LokaWebApp.cmake)\nloka_finalize_web_apps()\n')
         subprocess.run(['cmake', '-P', 'catalog.cmake'], cwd=root, check=True)
