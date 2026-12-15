@@ -25,6 +25,7 @@
 #include <Scrap.h>
 #endif
 #include <Dialogs.h>
+#include <Gestalt.h>
 #include <cstring>
 #include <cstdio>
 #include <cstdarg>
@@ -1817,6 +1818,15 @@ int main()
   char label[80];
   std::sprintf(label, "Textension version 0x%08lx", version);
   record(label, TextensionAdmitsTextStore(version, true));
+  // The three facts the document view door compares; a hardware run reads its own row from this line.
+  long system = 0;
+  const OSErr gestalt = Gestalt(gestaltSystemVersion, &system);
+  std::fprintf(transcript,
+               "INFO view qualification system=0x%04lx gestalt=%d textension=0x%08lx features=0x%08lx\r",
+               static_cast<unsigned long>(system),
+               static_cast<int>(gestalt),
+               version,
+               static_cast<unsigned long>(flags));
   if (window.window())
   {
     SetPort(window.window());
