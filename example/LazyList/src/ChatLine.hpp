@@ -70,7 +70,7 @@ namespace lazylist
   };
 
   namespace reservation = loka::app::reservation;
-  typedef reservation::Nodes<loka::app::BoxNode, 3, reservation::Nodes<loka::app::TextNode, 3> > ChatBodyNodes;
+  typedef reservation::Nodes<loka::app::BoxNode, 1, reservation::Nodes<loka::app::TextNode, 1> > ChatBodyNodes;
   typedef reservation::SeatNodes<
       reservation::Nodes<ChatLineNode<CardProps::USER>,
                          1,

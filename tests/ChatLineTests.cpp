@@ -15,6 +15,38 @@ namespace
   using namespace loka::core;
   using loka::dsl::testing::SceneTestAccess;
 
+  struct HeightQuery
+  {
+    String text;
+    TextStyle style;
+    BlockStyle block;
+    int width;
+  };
+
+  class ChatProjection : public NullScenePlatformController
+  {
+  public:
+    ChatProjection()
+        : capture(0)
+    {
+    }
+
+    virtual bool
+    queryTextHeight(const String &text, const TextStyle &style, const BlockStyle &block, int width, int &out) const
+    {
+      if (!this->capture)
+        return NullScenePlatformController::queryTextHeight(text, style, block, width, out);
+      this->capture->text = text;
+      this->capture->style = style;
+      this->capture->block = block;
+      this->capture->width = width;
+      out = 1;
+      return true;
+    }
+
+    HeightQuery *capture;
+  };
+
   template <class Line> struct MessageBody
   {
     const String &text;
@@ -34,7 +66,7 @@ namespace
     ObservableList<CardProps> rows;
     LOKA_VERIFY(rows.attach(&tracker, 1) == ATTACH_OK && rows.insert(0, card) == EDIT_OK);
     MutableState<Frame> view(Frame(0, 0, kCellWidth, kViewportHeight));
-    NullScenePlatformController platform;
+    ChatProjection platform;
     Scene scene(LazyMatch(rows, ChatSeats(), 13)
                     .arm<ChatLine<CardProps::USER> >(CardProps::USER)
                     .arm<ChatLine<CardProps::BOT> >(CardProps::BOT)
@@ -64,6 +96,7 @@ namespace
     LOKA_VERIFY(row->propsTypeId() == Line::staticTypeId());
     Node *box = row->asNestable()->childrenHead();
     LOKA_VERIFY(box && box->asBoxNode() && box->asBoxNode()->childrenCount() == 1);
+    LOKA_VERIFY(box->asBoxNode()->props.padding == layout::LayoutGap::of(kPad));
     TextNode *leaf = box->asBoxNode()->childrenHead()->asTextNode();
     LOKA_VERIFY(leaf && leaf->getContext());
     // Null's default and explicit 12-point style have identical metrics.
@@ -72,6 +105,17 @@ namespace
     LOKA_VERIFY(layout.height() == body);
     if (height > kMinRowHeight)
       LOKA_VERIFY(layout.height() == height - 2 * kPad);
+
+    HeightQuery query = {};
+    platform.capture = &query;
+    int measured = -1;
+    LOKA_VERIFY(lazy_view_detail::ItemHeight<Line>::read(Line(card), kCellWidth, &scene, measured));
+    platform.capture = 0;
+    LOKA_VERIFY(leaf->props.text_ && query.text.equals(leaf->props.text_->get()));
+    LOKA_VERIFY(query.style == leaf->props.resolvedTextStyle());
+    LOKA_VERIFY(query.block == leaf->props.blockStyle_);
+    LOKA_VERIFY(query.width == kCellWidth - 2 * kPad);
+    LOKA_VERIFY(measured == kMinRowHeight);
 
     SceneTestAccess::unmount(scene);
     scene.flushInvalidation();
