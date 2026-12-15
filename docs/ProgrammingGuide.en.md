@@ -1243,7 +1243,7 @@ another Canvas traversal. An eligible immediate delta from a READY predecessor
 reads one source row for UPDATE or INSERT and zero for REMOVE. A rebuild reads
 up to N rows and reuses any delta sample.
 
-Null, Web, Toolbox and Win32 support this query. Null's multiline line frames use
+Null, Web, Toolbox, Win32 and macOS support this query. Null's multiline line frames use
 `std::vector::reserve`, whose allocation failure cannot be reported as a
 refusal. Web measures with the same build its Text leaves use; a refused
 canvas service or snapshot allocation declines, but text that cannot lend its
@@ -1256,8 +1256,14 @@ fractional window scale (including the default window at 100%), a label's pixel
 width depends on where it is placed, so the answer is an estimate near a line
 break. Win32 declines when the line table's checked storage refuses allocation.
 Win32 cannot report internal allocation failures in the UTF-8 collection string
-(`std::string`), the UTF-32 decode buffer, or the joined lines (`std::wstring`). Other
-rails currently decline the query.
+(`std::string`), the UTF-32 decode buffer, or the joined lines (`std::wstring`).
+On macOS the answer is exact. The query uses the label's own off-screen
+measurement at the offered width. Each query creates and discards a temporary
+text field, so measuring many rows costs time. In a Debug build with half short
+labels and half wrapped sentences, one query took about 80 to 100 µs on macOS 26
+(2019 Intel MacBook Pro) and about 20 µs on macOS 10.9, so a cold list of 1,000
+measured rows spends roughly 20 to 100 ms measuring. The UTF-8 collection string (`std::string`) and the Cocoa string
+conversion buffer (`std::vector<char>`) cannot report internal allocation failure.
 
 The seat recipe covers one complete component. Size its positive maximum for the
 largest window you intend to display. For viewport height H ≥ 1, minimum row
@@ -2611,6 +2617,76 @@ exports, or pass `""` for a decorative image. An image cannot be a list item.
 Pass `doc::ImageSize(480, 320)` as the third argument to supply a positive
 width and height in CSS pixels. HTML adds both attributes to the image, and
 Markdown emits the same raw HTML image tag as its own block.
+
+To make the pack, keep the PNG files under the application's `assets`
+directory. In the `CMakeLists.txt` beside that directory, list them once the
+target exists, all in one call:
+
+```cmake
+loka_add_pictures(MyApp FILES map.png Pictures/trail.png)
+```
+
+A native build then writes the pack, named `PICTURES.LRP`, and a header
+`Pictures.hpp` that the target can include. Keep the pack in the app's config,
+which outlives the app and its windows, and register it once:
+
+```cpp
+#include "app/doc/Pictures.hpp"
+#include "Pictures.hpp"
+
+class MyConfig : public AppConfigurable
+{
+public:
+  explicit MyConfig(PlatformContext *context)
+      : AppConfigurable(context), pictures_(Pictures::Catalog, "PICTURES.LRP")
+  {
+  }
+  virtual void compose(AppComposition &composition)
+  {
+    composition << doc::Pictures(this->pictures_);
+  }
+
+private:
+  doc::PicturePack pictures_;
+};
+```
+
+A picture's name in `doc::Image` is its path below `assets`, such as
+`"Pictures/trail.png"`. The list takes 1 to 16 files, each directly in `assets`
+or one folder below it. Spell each name as it is on disk, with ASCII letters,
+digits, dot, underscore, and hyphen, ending in lowercase `.png`. Two names that
+differ only in letter case are refused, and so is a symbolic link. The order of
+the list does not matter. `PACK <name>` after the files gives the pack another
+name: ASCII letters, digits, underscore, and hyphen followed by `.LRP`, at most
+31 characters in all. Use the same name in the config. Targets declared in one
+`CMakeLists.txt` need different pack names, and so do packs that end up in the
+same directory.
+
+A native build needs Loka's host tools. Build them once, from the root of the
+Loka checkout, before configuring:
+
+```sh
+cmake -S tools -B build/host-tools
+cmake --build build/host-tools
+```
+
+With a multi-configuration generator such as Visual Studio, add
+`--config Release` to the second command. A configure that cannot run the tools
+stops and prints these commands. Ninja and Makefiles are the supported
+generators for the application.
+
+Each build of the target places the pack where the application reads it:
+beside the executable on Windows, in `Contents/Resources` of a macOS
+application bundle, and in the target's build directory for a Classic
+application, to be copied beside the application on the Mac. A changed PNG
+rebuilds the pack, and it is placed again even when the executable is already
+up to date, so an application that signs its bundle signs it after this step.
+For a Classic application the build converts each PNG to a 1-bit PICT at the
+PNG's own size, and stops if it cannot: use non-interlaced PNG files of at most
+4096 pixels on a side. Elsewhere the PNG bytes are packed unchanged. On the Web
+target the call checks the list and makes neither a pack nor a header; the
+files under `assets` are embedded as they are, so keep the pack's include and
+registration out of the Web build.
 
 A Classic application draws PICT files, not PNG. The host tool
 `LokaPictGen map.png map.pict --size 480 320` turns a PNG into a 1-bit PICT

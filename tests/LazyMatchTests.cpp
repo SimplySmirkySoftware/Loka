@@ -1244,17 +1244,19 @@ namespace
   };
   struct ProbeRows : lv::MatchRows<Message, Mapping>
   {
+    // GCC 4.2 does not find the base's injected class name here; name the base.
+    typedef lv::MatchRows<Message, Mapping> Base;
     typedef CountedKey Key;
     static Key selection(const ProbeProps &p, const LazyViewKey &prefix, bool unchanged, const State<Key> &prior)
     {
       const MutableState<LazyMatchKey> previous(prior.getRef());
-      return Key(MatchRows::selection(p, prefix, unchanged, previous));
+      return Key(Base::selection(p, prefix, unchanged, previous));
     }
     template <class Canvas>
     static void append(Canvas &canvas, const ProbeProps &p, const Key &key, unsigned j, const Message &row)
     {
       CountedKey::root = &key;
-      MatchRows::append(canvas, p, key, j, row);
+      Base::append(canvas, p, key, j, row);
     }
   };
   void (*emptyAttached)() = 0;
