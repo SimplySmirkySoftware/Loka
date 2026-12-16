@@ -205,8 +205,8 @@ addToLibrary({
       return 0;
     }
   },
-  web_commit_scroll__deps:['$WebDOM'],
-  web_commit_scroll(token,x,y,w,h,horizontal,documentWidth,extent,originX,originY,end,appliedX,appliedY) {
+  web_commit_scroll__deps:['$WebDOM','web_reported_scroll_y'],
+  web_commit_scroll(token,x,y,w,h,horizontal,documentWidth,extent,originX,originY,end,replay,appliedX,appliedY) {
     const row=WebDOM.row(token);
     if(!row || row.kind!==3) return 2;
     const element=row.element;
@@ -220,7 +220,11 @@ addToLibrary({
     // Both dimensions are rounded CSS pixels. One extra pixel lets the setter
     // saturate even when the physical bottom is just beyond their difference.
     if(end) element.scrollTop=element.scrollHeight-element.clientHeight+1;
-    else if(WebDOM.scrollPixel(element.scrollTop)!==originY) element.scrollTop=originY;
+    else {
+      const rounded=WebDOM.scrollPixel(element.scrollTop);
+      const current=replay && Number.isFinite(rounded) ? _web_reported_scroll_y(rounded) : rounded;
+      if(current!==originY) element.scrollTop=originY;
+    }
     const ax=WebDOM.scrollPixel(element.scrollLeft), ay=WebDOM.scrollPixel(element.scrollTop);
     if(!Number.isFinite(ax) || !Number.isFinite(ay)) return 2;
     HEAP32[appliedX>>2]=ax; HEAP32[appliedY>>2]=ay;

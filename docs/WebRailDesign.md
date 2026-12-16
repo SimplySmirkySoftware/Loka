@@ -341,8 +341,10 @@ Y admits the native sample within the representable extent coordinates
 (0 through SHRT_MAX). The viewport publication subtracts the top content inset.
 
 An explicit Origin bounds its target Y by the completed C++ extent minus the
-viewport height, with a minimum of zero. Layout replays the observed extent
-origin. Both compare the uncapped rounded native position before assigning.
+viewport height, with a minimum of zero, and compares the rounded native
+position before assigning. Layout preserves the physical Y when the rounded
+sample reports the requested extent origin through `web_reported_scroll_y`,
+the same conversion used by `WebScrollMetrics::reportedOrigin`.
 End always sets one CSS pixel past the integer `scrollHeight - clientHeight`
 difference so the browser saturates at the physical edge, including a fractional
 edge beyond that difference. Layout installs the verified metrics before

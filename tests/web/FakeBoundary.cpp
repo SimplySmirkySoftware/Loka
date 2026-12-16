@@ -165,6 +165,7 @@ extern "C"
                         int originX,
                         int originY,
                         int end,
+                        int replay,
                         int *appliedX,
                         int *appliedY)
   {
@@ -188,7 +189,8 @@ extern "C"
     else
     {
       row.originY = std::min(row.originY, maximumY);
-      if (webtest::roundedScrollY(row.originY) != originY)
+      const int rounded = webtest::roundedScrollY(row.originY);
+      if ((replay ? web_reported_scroll_y(rounded) : rounded) != originY)
         row.originY = std::max(0.0, std::min(static_cast<double>(originY), maximumY));
     }
     if (webtest::scrollStatus == loka::web::PROTOCOL)

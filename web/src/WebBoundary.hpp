@@ -44,6 +44,8 @@ namespace loka
     };
   } // namespace web
 } // namespace loka
+/** Shared Y conversion for native reports and the DOM layout replay comparison. */
+extern "C" int web_reported_scroll_y(int roundedY);
 /** Module-local imports; buffers are borrowed only for the call. Cost: resource
     procedure once per transition, projection once per visited leaf, scheduler
     once per outer entry; each call addresses one adapter-owned row. */
@@ -72,6 +74,7 @@ extern "C"
                         int originX,
                         int originY,
                         int end,
+                        int replay,
                         int *appliedX,
                         int *appliedY);
   /** Cost: bootstrap and accepted resize once; one temporary probe, synchronous layout. */

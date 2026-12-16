@@ -142,6 +142,17 @@ namespace
     LOKA_VERIFY(row.originY == 100 && body.viewport.get().y == 93);
     LOKA_VERIFY(ctx.apply(ScrollDestination::verticalEnd(0)));
     LOKA_VERIFY(row.originY == 101 && body.viewport.get().y == 94);
+
+    seat.height = 0;
+    LOKA_VERIFY(ctx.commit(new WebScrollMetrics(seat, 100, 32767, 100, 0, axes)));
+    LOKA_VERIFY(ctx.apply(ScrollDestination::verticalEnd(0)));
+    LOKA_VERIFY(row.originY == 32768 && body.viewport.get().y == 32760);
+    WebInputDoor::scroll(ctx, 0, 32768);
+    LOKA_VERIFY(row.originY == 32768 && body.viewport.get().y == 32760);
+    LOKA_VERIFY(ctx.commit(new WebScrollMetrics(seat, 100, 32767, 100, 0, axes)));
+    LOKA_VERIFY(row.originY == 32768 && body.viewport.get().y == 32760);
+    LOKA_VERIFY(ctx.apply(ScrollDestination::origin(loka::core::Frame(0, 32767, 0, 0))));
+    LOKA_VERIFY(row.originY == 32767 && body.viewport.get().y == 32760);
     webtest::endAdjustment = 0;
   }
   void ScrollTest()

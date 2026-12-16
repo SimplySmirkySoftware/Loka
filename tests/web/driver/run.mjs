@@ -252,14 +252,15 @@ try {
   await client.evaluate('scrollCell.s.scrollTop=99999;scrollCell.s.dispatchEvent(new Event("scroll"))');
   assert.equal(await client.evaluate('Math.round(scrollCell.s.scrollTop)'),await client.evaluate('fixture._fixture_scroll_fact(1)+7'),'range boundary');
   const failed=await client.evaluate(`(() => {
-    const snapshot=()=>[scrollCell.s.scrollHeight,scrollCell.c.scrollTop,...[0,1,2,3].map(i=>fixture._fixture_scroll_fact(i))];
+    const snapshot=()=>[scrollCell.s.scrollHeight,scrollCell.s.scrollTop,...[0,1,2,3].map(i=>fixture._fixture_scroll_fact(i))];
     const before=snapshot();window.savedScrollService=fixture.textTest.service();
     // Measurement-only failure: a lost canvas context makes web_measure REFUSED while the style door still answers (a null service would be a protocol refusal, not a text refusal).
     fixture.textTest.replaceService(Object.create(savedScrollService,{ctx:{value:Object.create(savedScrollService.ctx,{isContextLost:{value:()=>true}})}}));
     fixture._fixture_scroll_command(4,12345,0);
     return {before,after:snapshot()};
   })()`);
-  assert.deepEqual(failed.after,failed.before,'failed traversal preserves range, content offset and fact');
+  assert.ok(failed.before[1]>0,'outer scroller has a nonzero offset before traversal refusal');
+  assert.deepEqual(failed.after,failed.before,'traversal refusal preserves range, outer offset and fact');
   await client.evaluate('fixture.textTest.replaceService(savedScrollService);new Promise(r=>setTimeout(r,800))');
   const fraction=await client.evaluate(`(() => {
     scrollCell.s.style.zoom='1.25';scrollCell.s.scrollTop=10.8;

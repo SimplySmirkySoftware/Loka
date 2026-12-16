@@ -6,9 +6,13 @@ int WebScrollMetrics::boundedX(int x) const
 {
   return std::max(0, std::min(x, this->documentWidth_ - this->viewportWidth_));
 }
+extern "C" int web_reported_scroll_y(int roundedY)
+{
+  return std::max(0, std::min(roundedY, static_cast<int>(SHRT_MAX)));
+}
 loka::core::Frame WebScrollMetrics::reportedOrigin(int x, int y) const
 {
-  return loka::core::Frame(this->boundedX(x), std::max(0, std::min(y, static_cast<int>(SHRT_MAX))), 0, 0);
+  return loka::core::Frame(this->boundedX(x), web_reported_scroll_y(y), 0, 0);
 }
 int WebScrollMetrics::commit(
     loka::web::Token token, const ScrollDestination &target, CommitKind kind, int &appliedX, int &appliedY) const
@@ -31,6 +35,7 @@ int WebScrollMetrics::commit(
                                        this->boundedX(target.x()),
                                        originY,
                                        target.isEnd(),
+                                       kind == ReplayLayout,
                                        &appliedX,
                                        &appliedY);
   assert(status != loka::web::PROTOCOL && "Web scroll protocol refusal");
