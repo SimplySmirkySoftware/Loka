@@ -2041,6 +2041,35 @@ void testMacScrollNativeDragNarrowReplay()
   checkNarrowBottomReplay(false);
 }
 
+void testMacScrollRequestEndNarrowResize()
+{
+  ScrollRequestFixture f(40, 701, 0, RailMetrics(Ratio(), Ratio(5, 4)));
+  f.visit(160);
+  f.observe();
+  f.postEnd();
+  f.visit(160);
+  f.result(SCROLL_OK);
+  LOKA_VERIFY(f.nativeEnd() == 716 && [f.observed.clip bounds].origin.y == 716);
+  LOKA_VERIFY(f.storage.viewport.get().y == 573);
+
+  f.observed.events.clear();
+  f.visit(162);
+  LOKA_VERIFY(f.nativeEnd() == 713);
+  LOKA_VERIFY(f.observed.count(ScrollObservation::PUBLICATION) == 1);
+  for (std::size_t i = 0; i != f.observed.events.size(); ++i)
+  {
+    const ScrollObservation &event = f.observed.events[i];
+    if (event.kind == ScrollObservation::PUBLICATION)
+    {
+      LOKA_VERIFY(event.posts == NO && event.origin.y == 713);
+      LOKA_VERIFY(event.fact.y == 570 && event.fact.height == 130);
+    }
+  }
+  LOKA_VERIFY([f.observed.clip postsBoundsChangedNotifications] == YES);
+  [[NSNotificationCenter defaultCenter] postNotificationName:NSViewBoundsDidChangeNotification object:f.observed.clip];
+  LOKA_VERIFY(f.observed.count(ScrollObservation::PUBLICATION) == 1);
+}
+
 void testMacScrollRequestEndZeroRange()
 {
   ScrollRequestFixture f(40, 30);

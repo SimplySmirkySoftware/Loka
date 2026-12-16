@@ -320,7 +320,7 @@ int MacScrollViewContext::commitScrollMetrics(int contentWidth,
   loka::macos::ScrollMacDocument(documentView, NSMakePoint(projection.scrollOffsetToNative(clampedX).pt, y));
   if (this->groundMove_ && !NSEqualPoints(previousOrigin, [[scrollView contentView] bounds].origin))
     this->groundMove_->receive(scrollView);
-  return keepNativeY ? requestedY : clamped;
+  return this->reportedClipOffset(false);
 }
 
 bool MacScrollViewContext::applyScrollRequest(const loka::app::ScrollDestination &destination)
@@ -350,10 +350,8 @@ void MacScrollViewContext::publishClipViewBoundsOrigin()
   {
     return;
   }
-  const NSRect bounds = [[scrollView contentView] bounds];
-  const loka::macos::MacProjection &projection = this->controller()->projection();
-  const int x = this->clampOffset(projection.scrollPositionToLu(bounds.origin.x), this->maximumOffset(true));
-  const int y = this->clampOffset(projection.scrollPositionToLu(bounds.origin.y), this->maximumOffset(false));
+  const int x = this->reportedClipOffset(true);
+  const int y = this->reportedClipOffset(false);
   // Repeated native bounds notifications, including any delayed layout echo,
   // are same-value no-ops inside publishOrigin, the echo-loop breaker.
   if (this->node_)
@@ -387,17 +385,19 @@ int MacScrollViewContext::clampOffset(int value, int maximum) const
   return value;
 }
 
-int MacScrollViewContext::maximumOffset(bool horizontal) const
+int MacScrollViewContext::reportedClipOffset(bool horizontal) const
 {
   NSScrollView *scrollView = (NSScrollView *)this->scrollView_;
-  NSView *documentView = scrollView ? [scrollView documentView] : nil;
-  if (!scrollView || !documentView)
-  {
+  NSView *documentView = [scrollView documentView];
+  NSClipView *clipView = [scrollView contentView];
+  if (!documentView || !clipView)
     return 0;
-  }
+
+  const NSPoint origin = [clipView bounds].origin;
+  const loka::macos::MacProjection &projection = this->controller()->projection();
   // Convert the native difference once. Rounding the two sizes separately can lose a logical unit.
-  return this->controller()->projection().scrollPositionToLu(
-      nativeMaximum(documentView, [scrollView contentView], horizontal));
+  const int maximum = projection.scrollPositionToLu(nativeMaximum(documentView, clipView, horizontal));
+  return this->clampOffset(projection.scrollPositionToLu(horizontal ? origin.x : origin.y), maximum);
 }
 
 void MacScrollViewContext::handleScrollerStyleChange()

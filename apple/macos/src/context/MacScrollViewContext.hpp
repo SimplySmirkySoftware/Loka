@@ -44,7 +44,8 @@ public:
   int visibleWidth() const;
   void relayout(int x, int y, int width, int height);
 
-  /** Commits both native axes after successful traversal, returning clamped Y.
+  /** Commits both native axes after successful traversal, returning the settled clip Y
+      in extent units (the logical clamp when the document is missing).
       The caller publishes the completed origin after this commit. */
   int commitScrollMetrics(int contentWidth,
                           int contentHeight,
@@ -69,7 +70,7 @@ private:
   void handleScrollerStyleChange();
   void applyAttachedPresentation();
   void applyDetachedPresentation();
-  int maximumOffset(bool horizontal) const;
+  int reportedClipOffset(bool horizontal) const;
 
   MacGroundMoveSubscription *groundMove_;
   loka::app::ScrollViewNode *node_;

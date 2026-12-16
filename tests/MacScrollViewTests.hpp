@@ -38,6 +38,7 @@ void testMacScrollRequestEndVerticalOnly();
 void testMacScrollRequestEndFractionalReadback();
 void testMacScrollRequestEndNarrowReplay();
 void testMacScrollNativeDragNarrowReplay();
+void testMacScrollRequestEndNarrowResize();
 void testMacScrollRequestEndZeroRange();
 void testMacScrollRequestBothAxesAndStoppedEcho();
 void testMacScrollRequestMissingDocumentAtApply();
