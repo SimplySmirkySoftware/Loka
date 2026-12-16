@@ -22,6 +22,8 @@ class NativeBuildPickerTest(unittest.TestCase):
         self.assertEqual(preset["configurePreset"], configure_name)
         if key == "SimpleText":
             self.assertEqual(build[-2:], ["--target", "LokaSimpleText" + ("MacOS" if platform == "macos" else "Win32")])
+        if key == "FieldGuide":
+            self.assertEqual(build[-2:], ["--target", "LokaFieldGuideMacOS"])
         if key == "Tests":
             self.assertEqual(configure_name, platform + "-debug")
             self.assertEqual(build_name, platform + "-tests")
@@ -33,7 +35,8 @@ class NativeBuildPickerTest(unittest.TestCase):
             stub = root / "cmake"
             stub.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$PICKER_LOG"\n')
             stub.chmod(0o755)
-            for key in ("Tests", "HelloWorld", "SimpleText", "All", "SmirkyCard", "HelloWorldStandaloneLoop"):
+            for key in ("Tests", "HelloWorld", "SimpleText", "All", "SmirkyCard", "HelloWorldStandaloneLoop",
+                        "FieldGuide"):
                 with self.subTest(key=key):
                     log = root / "calls"
                     log.write_text("")

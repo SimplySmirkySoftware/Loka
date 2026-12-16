@@ -22,7 +22,7 @@ namespace fieldguide
     /** Each mount declares one scroll view around the shared guide. */
     virtual void composeNode(NodeComposition &composition)
     {
-      composition.declare(ScrollView(this->viewport_) << Boundary<FieldGuide>());
+      composition.declare(ScrollView(this->viewport_) << scene::Boundary<FieldGuide>());
     }
   };
 } // namespace fieldguide

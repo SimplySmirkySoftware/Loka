@@ -27,8 +27,11 @@ namespace fieldguide
     virtual void compose(AppComposition &composition)
     {
       composition << doc::Pictures(this->pictures_);
-      composition << WindowDef(
-          WindowProps().frame(60, 60, 560, 360).scene(Boundary<FieldGuideWindow>()).title("Field guide").visible(true));
+      composition << WindowDef(WindowProps()
+                                   .frame(60, 60, 560, 360)
+                                   .scene(scene::Boundary<FieldGuideWindow>())
+                                   .title("Field guide")
+                                   .visible(true));
     }
   };
 } // namespace fieldguide
