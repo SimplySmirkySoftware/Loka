@@ -12,7 +12,8 @@ import {runSkinCells} from './skin-cells.mjs';
 import {runCardCells} from './card-cells.mjs';
 import {runDocumentCells} from './document-cells.mjs';
 import {runAttributedCells} from './attributed-cells.mjs';
-import {runFileAssetCells} from './file-asset-cells.mjs';
+import {runFileAssetCells, runPackedPictureCells} from './file-asset-cells.mjs';
+import {packedPictureFixtureEnabled} from './packed-picture-fixture.mjs';
 import {runImageCells} from './image-cells.mjs';
 import {runRectSurfaceCells} from './rect-surface-cells.mjs';
 import {runPopupCells} from './popup-cells.mjs';
@@ -25,13 +26,15 @@ const mineBuild=resolve('build/wasm/web/example/MineSweeper');
 const tutorialBuild=resolve('build/wasm/web/example/Tutorial');
 const helloBuild=resolve('build/wasm/web/example/HelloWorld');
 const catalogRoot=resolve('build/wasm/web');
+const packedDir=join(build,'../tests/web/PackedPictures');
+const packedPicturesEnabled=await packedPictureFixtureEnabled(join(build,'..'));
 const chromium=process.env.CHROMIUM || ['chromium','chromium-browser','google-chrome']
   .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
 if(!chromium) {
   // CI sets LOKA_REQUIRE_CHROMIUM=1 so a missing browser fails instead of skipping.
   // A CHROMIUM value that cannot be spawned already fails at launch.
-  if(process.env.LOKA_REQUIRE_CHROMIUM==='1') {
-    console.error('browser driver: no chromium and LOKA_REQUIRE_CHROMIUM=1');
+  if(process.env.LOKA_REQUIRE_CHROMIUM==='1' || process.env.LOKA_REQUIRE_PICTURE_FIXTURE==='1') {
+    console.error('browser driver: Chromium is required but unavailable');
     process.exit(1);
   }
   console.log('[skip] browser driver: no chromium');
@@ -100,13 +103,18 @@ const server=createServer(async(req,res)=>{
         <script nonce="X">LokaHelloWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{
           window.fixture=m;window.web=m.web;window.ready=true;
         }).catch(error=>{window.loadError=String(error)});</script>`;
-    } else if(file === 'file-assets.html') {
-      const name = mode === 'preview' ? 'LokaFilePreview_FileAssets' : 'LokaFileAssets';
+    } else if(file === 'file-assets.html' || file === 'packed-pictures.html') {
+      const preview = mode === 'preview';
+      const name = file === 'packed-pictures.html'
+        ? (preview ? 'LokaPackedPreview_Pictures' : 'LokaPackedPictures')
+        : (preview ? 'LokaFilePreview_FileAssets' : 'LokaFileAssets');
       data = `<!doctype html><body><script src="${name}.js"></script><script>
         ${name}().then(m=>{window.fixture=m;window.web=m.web;window.ready=true})
           .catch(error=>window.loadError=String(error));</script>`;
     } else if(/^(LokaFileAssets|LokaFilePreview_FileAssets)\.(js|wasm)$/.test(file)) {
       data = await readFile(join(build,'../tests/web/FileAssets',file));
+    } else if(/^(LokaPackedPictures|LokaPackedPreview_Pictures)\.(js|wasm)$/.test(file)) {
+      data = await readFile(join(packedDir,file));
     } else if(file === 'mine.html') {
       data=`<!doctype html><body><script src="LokaMineWeb.js"></script><script>
         LokaMineWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{window.fixture=m;window.web=m.web;window.ready=true});
@@ -257,6 +265,7 @@ try {
   await runRectSurfaceCells(client, navigate);
   await runImageCells(client, navigate);
   await runFileAssetCells(client, navigate);
+  await runPackedPictureCells(client, navigate, packedPicturesEnabled);
   await runAttributedCells(client, navigate);
   await runDocumentCells(client, navigate);
   await runCardCells(client, navigate);

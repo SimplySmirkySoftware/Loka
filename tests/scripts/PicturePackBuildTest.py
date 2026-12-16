@@ -137,6 +137,51 @@ def exercise_builds(loka, work, generator, tools):
     return source
 
 
+def exercise_web(loka, work, generator, tools):
+    fixture = loka / "tests/picture-pack"
+    source = work / "web source"
+    tree = work / "web @ build"
+    project_copy(fixture, source)
+    args = ["emcmake", "cmake", "-S", source, "-B", tree, "-G", generator,
+            f"-DLOKA_SOURCE_DIR={loka}", f"-DLOKA_PICTGEN={work / 'missing-pictgen'}"]
+    missing = work / "missing-lrpc"
+    run(*args, f"-DLOKA_LRPC={missing}", refusal=("LOKA_LRPC", str(missing)))
+    args.append(f"-DLOKA_LRPC={tools[0]}")
+    run(*args)
+    build(tree)
+    pack, header = outputs(tree)
+    oracle = (fixture / "modern" / PACK).read_bytes()
+    assert pack.read_bytes() == oracle, "Web pack differs from the modern oracle"
+    assert header.read_bytes() == (fixture / "modern/Pictures.hpp").read_bytes()
+    wasm = tree / "probe.wasm"
+    assert oracle in wasm.read_bytes(), "Web module omitted the picture pack"
+
+    # The plain executable above includes only LokaPictures. Now add the loose
+    # inventory to exercise the same shared namespace as a Web application.
+    args.append("-DEMBED_LOOSE_ASSETS=ON")
+    run(*args)
+    build(tree)
+
+    # An edited PNG can also relink through the loose asset or compiled header.
+    # Touch only the generated pack first to discriminate the pack's link edge.
+    js = tree / "probe.js"
+    before = js.stat().st_mtime_ns
+    pack.touch()
+    build(tree)
+    assert js.stat().st_mtime_ns != before, "pack alone did not relink the Web module"
+    shutil.copyfile(source / "assets" / NAMES[1], source / "assets" / NAMES[0])
+    build(tree)
+    changed = pack.read_bytes()
+    assert changed != oracle and changed in wasm.read_bytes(), "PNG edit left a stale Web module"
+
+    for name, diagnostic in [(PACK, "conflicting destination"), ("PROBE-LRP", "assembler symbols conflict")]:
+        collision = source / "assets" / name
+        collision.touch()
+        run(*args, refusal=(diagnostic, name))
+        collision.unlink()
+    print(f"[pass] {generator} Web embed, relink and collisions")
+
+
 def exercise_refusals(loka, work, generator, tools, source):
     tree = work / "refusals"
     assets = source / "assets"
@@ -212,6 +257,11 @@ def main():
             source = exercise_builds(loka, work, generator, tools)
             exercise_refusals(loka, work, generator, tools, source)
             print(f"[pass] {generator}")
+        if shutil.which("emcmake"):
+            for generator in generators:
+                exercise_web(loka, root / generator, generator, tools)
+        else:
+            print("[skip] Web picture pack requires emcmake")
         checkout = root / "checkout [1] with spaces"
         # Copy the module and its complete fixture, including the catalog's one include.
         for name in ("cmake/LokaPictures.cmake", "common/app/doc/PictureCatalog.hpp"):

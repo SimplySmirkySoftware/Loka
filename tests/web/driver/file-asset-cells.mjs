@@ -40,3 +40,31 @@ export async function runFileAssetCells(client, navigate) {
     console.log(mode + ' file assets, retained replacement and read-only text passed');
   }
 }
+
+export async function runPackedPictureCells(client, navigate, enabled) {
+  if (!enabled) {
+    console.log('[skip] packed pictures require LOKA_WEB_PICTURE_FIXTURE');
+    return;
+  }
+  for (const mode of ['app', 'preview']) {
+    await navigate('packed-pictures.html?cell=' + mode);
+    assert.equal(await client.evaluate('window.loadError ?? null'), null, mode);
+    assert.equal(await client.evaluate('web.start()'), 0, mode);
+    assert.equal(await client.evaluate('document.images.length'), 2, mode);
+    const listed = await picture(client, 0);
+    assert.match(listed.src, /^blob:/);
+    assert.deepEqual(listed.natural, [3, 2]);
+    assert.deepEqual(listed.size, [3, 2]);
+    const loose = await picture(client, 1);
+    if (mode === 'preview') {
+      assert.match(loose.src, /^blob:/);
+      assert.deepEqual(loose.natural, [5, 4]);
+      assert.deepEqual(loose.size, [5, 4]);
+    } else {
+      assert.deepEqual(loose, {src: null, natural: [0, 0], size: [0, 0]});
+    }
+    await client.evaluate('web.dispose(); web.completed.then(() => true)');
+    assert.deepEqual(client.errors, []);
+    console.log(mode + ' packed document picture lookup passed');
+  }
+}
