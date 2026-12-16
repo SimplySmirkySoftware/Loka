@@ -318,9 +318,15 @@ bool ToolboxScenePlatformController::applyScrollViewRequest(loka::app::ScrollVie
                                                             const ToolboxScrollViewLayoutResult &result,
                                                             const loka::app::ScrollDestination &destination)
 {
-  // 3a-2 Toolbox implements vertical End.
   if (destination.isEnd())
-    return false;
-  this->applyViewportScrollRequest(node, result.rows, destination.extentOrigin());
+  {
+    std::size_t index;
+    if (!result.rows.queryRow(loka::app::ScrollViewVisit::Y, index))
+      return false;
+    const short maximum = GetControlMaximum(this->scrollBarLedger_.scrollBarControls_[index].control);
+    this->applyViewportScrollRequest(node, result.rows, loka::core::Frame(destination.x(), maximum, 0, 0));
+  }
+  else
+    this->applyViewportScrollRequest(node, result.rows, destination.extentOrigin());
   return true;
 }

@@ -139,27 +139,64 @@ namespace
     f.visit();
     LOKA_VERIFY(f.writes == writes);
   }
-  void endUnavailable()
+  void verticalEnd(bool grow)
+  {
+    Fixture f;
+    f.node.props.contentInsets(ScrollViewContentInsets::of(12, 5));
+    f.post(25, 40);
+    f.visit();
+    f.result(SCROLL_OK);
+    const Frame before = f.storage.viewport.get();
+    LOKA_VERIFY(before.x == 25 && before.y == 40);
+    ControlRef vertical = f.controller.scrollControl(0).control;
+    const short previousMaximum = GetControlMaximum(vertical);
+    if (grow)
+      f.content->props = Box().width(400).height(700).props;
+    const unsigned setters = toolbox_host::controlCalls.values;
+    const unsigned writes = f.writes;
+    f.storage.request.set(loka::app::testing::scrollEnd());
+    f.visit();
+    f.result(SCROLL_OK);
+    const short maximum = GetControlMaximum(vertical);
+    LOKA_VERIFY(!grow || maximum > previousMaximum);
+    LOKA_VERIFY(GetControlValue(vertical) == maximum);
+    LOKA_VERIFY(GetControlValue(f.controller.scrollControl(1).control) == 25);
+    LOKA_VERIFY(f.storage.viewport.get() == Frame(25, maximum - 12, before.width, before.height));
+    LOKA_VERIFY(f.writes == writes + 1);
+    // Layout and request each set both shown controls.
+    LOKA_VERIFY(toolbox_host::controlCalls.values == setters + 4);
+  }
+  void endClipped(bool verticalShown)
   {
     Fixture f;
     f.post(25, 40);
     f.visit();
     f.result(SCROLL_OK);
     const Frame before = f.storage.viewport.get();
-    LOKA_VERIFY(before.x == 25 && before.y == 40);
-    LOKA_VERIFY(f.controller.scrollControls().size() == 2);
-    LOKA_VERIFY(GetControlValue(f.controller.scrollControl(0).control) == 40);
-    LOKA_VERIFY(GetControlValue(f.controller.scrollControl(1).control) == 25);
+    ControlRef vertical = f.controller.scrollControl(0).control;
+    const std::size_t horizontalCalls = f.controller.scrollControl(1).control->calls.size();
+    ProjectionParentScope scope = f.controller.projectionParentScopes_.current();
+    scope.clipRect = verticalShown ? Frame(vertical->rect.left, vertical->rect.top + 4, 2, 2) : Frame(0, 0, 20, 20);
+    ProjectionClipScopeGuard guard(f.controller.projectionParentScopes_, scope);
     const unsigned setters = toolbox_host::controlCalls.values;
-    // 3a-2 flips this refusal when Toolbox implements End.
+    const unsigned writes = f.writes;
     f.storage.request.set(loka::app::testing::scrollEnd());
     f.visit();
-    f.result(SCROLL_UNAVAILABLE);
-    LOKA_VERIFY(f.storage.viewport.get() == before);
-    LOKA_VERIFY(GetControlValue(f.controller.scrollControl(0).control) == 40);
-    LOKA_VERIFY(GetControlValue(f.controller.scrollControl(1).control) == 25);
-    // Layout refreshes the two controls. Request application issues no further setter.
-    LOKA_VERIFY(toolbox_host::controlCalls.values == setters + 2);
+    LOKA_VERIFY(f.controller.scrollControl(1).control->calls.size() == horizontalCalls);
+    if (verticalShown)
+    {
+      f.result(SCROLL_OK);
+      LOKA_VERIFY(vertical->visible && GetControlValue(vertical) == GetControlMaximum(vertical));
+      LOKA_VERIFY(f.storage.viewport.get() == Frame(25, GetControlMaximum(vertical), before.width, before.height));
+      LOKA_VERIFY(f.writes == writes + 1 && toolbox_host::controlCalls.values == setters + 2);
+    }
+    else
+    {
+      f.result(SCROLL_UNAVAILABLE);
+      LOKA_VERIFY(!vertical->visible && GetControlValue(vertical) == 40);
+      LOKA_VERIFY(f.storage.viewport.get() == before && f.writes == writes);
+      LOKA_VERIFY(toolbox_host::controlCalls.values == setters);
+    }
   }
   void emptyRows()
   {
@@ -220,16 +257,21 @@ namespace
     f.result(SCROLL_UNAVAILABLE);
     LOKA_VERIFY(f.writes == 0 && f.controller.scrollControls().empty());
   }
-  void zeroRange()
+  void zeroRange(bool end)
   {
     Fixture f;
     f.content->props = Box().width(20).height(10).props;
     f.visit();
     LOKA_VERIFY(f.controller.scrollControls().size() == 1 && f.controller.scrollControl(0).maximum == 0);
     const unsigned writes = f.writes;
-    f.post(0, 50);
+    LOKA_VERIFY(f.controller.scrollControl(0).control->visible && f.controller.scrollControl(0).control->hilite == 255);
+    if (end)
+      f.storage.request.set(loka::app::testing::scrollEnd());
+    else
+      f.post(0, 50);
     f.visit();
     f.result(SCROLL_OK);
+    LOKA_VERIFY(GetControlValue(f.controller.scrollControl(0).control) == 0);
     LOKA_VERIFY(f.storage.viewport.get().y == 0 && f.writes == writes);
   }
   void drag(bool cancelled)
@@ -1008,8 +1050,12 @@ int main(int argc, char **argv)
     shrinkRange(name);
   else if (!std::strcmp(name, "delivery"))
     delivery(false);
-  else if (!std::strcmp(name, "end-unavailable"))
-    endUnavailable();
+  else if (!std::strcmp(name, "end") || !std::strcmp(name, "end-grow"))
+    verticalEnd(!std::strcmp(name, "end-grow"));
+  else if (!std::strcmp(name, "end-clipped") || !std::strcmp(name, "end-y-only"))
+    endClipped(!std::strcmp(name, "end-y-only"));
+  else if (!std::strcmp(name, "end-zero-range"))
+    zeroRange(true);
   else if (!std::strcmp(name, "empty-rows"))
     emptyRows();
   else if (!std::strcmp(name, "own-rows"))
@@ -1018,7 +1064,7 @@ int main(int argc, char **argv)
     lateRefusal();
   else if (!std::strcmp(name, "zero-range"))
   {
-    zeroRange();
+    zeroRange(false);
     shrinkSettlement<false>();
     shrinkSettlement<true>();
   }
