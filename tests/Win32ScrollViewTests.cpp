@@ -1730,6 +1730,26 @@ void testWin32ScrollRefusedViewport()
   LOKA_VERIFY(!seat.viewport.isValid());
 }
 
+void testWin32ScrollRequestEndUnavailable()
+{
+  ScrollRequestFixture f;
+  f.visit();
+  f.post(25, 40);
+  f.visit();
+  f.result(SCROLL_OK);
+  const Frame before = f.storage.viewport.get();
+  LOKA_VERIFY(before.x == 25 && before.y == 40);
+  LOKA_VERIFY(scrollInfo(f.viewport(), SB_HORZ).nPos == 25);
+  LOKA_VERIFY(scrollInfo(f.viewport()).nPos == 40);
+  // 3a-3 flips this refusal when Win32 implements End.
+  f.storage.request.set(loka::app::testing::scrollEnd());
+  f.visit();
+  f.result(SCROLL_UNAVAILABLE);
+  LOKA_VERIFY(f.storage.viewport.get() == before);
+  LOKA_VERIFY(scrollInfo(f.viewport(), SB_HORZ).nPos == 25);
+  LOKA_VERIFY(scrollInfo(f.viewport()).nPos == 40);
+}
+
 void testWin32ScrollRequestBothAxesAndNoEcho()
 {
   ScrollRequestFixture f(600, 700, 0, 12);

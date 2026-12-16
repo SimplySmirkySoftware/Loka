@@ -139,6 +139,28 @@ namespace
     f.visit();
     LOKA_VERIFY(f.writes == writes);
   }
+  void endUnavailable()
+  {
+    Fixture f;
+    f.post(25, 40);
+    f.visit();
+    f.result(SCROLL_OK);
+    const Frame before = f.storage.viewport.get();
+    LOKA_VERIFY(before.x == 25 && before.y == 40);
+    LOKA_VERIFY(f.controller.scrollControls().size() == 2);
+    LOKA_VERIFY(GetControlValue(f.controller.scrollControl(0).control) == 40);
+    LOKA_VERIFY(GetControlValue(f.controller.scrollControl(1).control) == 25);
+    const unsigned setters = toolbox_host::controlCalls.values;
+    // 3a-2 flips this refusal when Toolbox implements End.
+    f.storage.request.set(loka::app::testing::scrollEnd());
+    f.visit();
+    f.result(SCROLL_UNAVAILABLE);
+    LOKA_VERIFY(f.storage.viewport.get() == before);
+    LOKA_VERIFY(GetControlValue(f.controller.scrollControl(0).control) == 40);
+    LOKA_VERIFY(GetControlValue(f.controller.scrollControl(1).control) == 25);
+    // Layout refreshes the two controls. Request application issues no further setter.
+    LOKA_VERIFY(toolbox_host::controlCalls.values == setters + 2);
+  }
   void emptyRows()
   {
     Fixture f;
@@ -986,6 +1008,8 @@ int main(int argc, char **argv)
     shrinkRange(name);
   else if (!std::strcmp(name, "delivery"))
     delivery(false);
+  else if (!std::strcmp(name, "end-unavailable"))
+    endUnavailable();
   else if (!std::strcmp(name, "empty-rows"))
     emptyRows();
   else if (!std::strcmp(name, "own-rows"))

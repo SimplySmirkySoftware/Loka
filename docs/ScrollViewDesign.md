@@ -270,8 +270,8 @@ decides.
 
 ## Scroll requests (#1591)
 
-The seat converts each consumed target once into an extent-coordinate destination
-shared by validation and application. An internal vertical End keeps the current
+The seat converts a target once when it reaches validation; application uses
+that same destination. An internal vertical End keeps the current
 horizontal origin. Null resolves it from the reached visit’s content height and
 insets. Native support and the public factory follow in later changes.
 

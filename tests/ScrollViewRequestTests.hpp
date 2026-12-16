@@ -174,6 +174,10 @@ namespace scroll_request_tests
         node->publishOrigin(9, 10);
       return VisitResult();
     }
+    VisitResult layoutWithAxes(ScrollViewNode *, const ScrollViewVisit &visit)
+    {
+      return VisitResult(visit);
+    }
     bool apply(ScrollViewNode &node, const VisitResult &, const ScrollDestination &destination)
     {
       ++this->applications_;
@@ -364,9 +368,10 @@ inline void testScrollEndVisitUnavailable()
   ScrollViewVisitSeat<VisitController, VisitResult> seat(platform, noVertical, &VisitController::apply);
   LOKA_VERIFY(seat.validate(f.node, scrollEnd()) == SCROLL_UNAVAILABLE);
   LOKA_VERIFY(seat.validate(f.node, ScrollTarget::Origin(0, 0)) == SCROLL_OK);
+  const ScrollViewVisit verticalOnly = ScrollViewVisit::succeededWithNativeAxes(false, true);
   f.storage.request.set(scrollEnd());
   VisitTrace::instance().clear();
-  SettleScrollViewVisit(platform, &VisitController::layout, &VisitController::apply, &f.node, bounds());
+  SettleScrollViewVisit(platform, &VisitController::layoutWithAxes, &VisitController::apply, &f.node, verticalOnly);
   LOKA_VERIFY(platform.applications() == 1);
   LOKA_VERIFY(f.storage.request.get().isNone());
   verifyVisitTrace(SCROLL_UNAVAILABLE, Frame(0, 0, 80, 30), Frame(0, 0, 80, 30));
