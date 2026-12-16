@@ -225,6 +225,24 @@
       "problemMatcher": "$gcc"
     },
     {
+      "label": "Build: macOS FieldGuide",
+      "hide": true,
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "macos-debug",
+        "--target",
+        "LokaFieldGuideMacOS"
+      ],
+      "dependsOn": [
+        "Configure: macOS Native"
+      ],
+      "group": "build",
+      "problemMatcher": "$gcc"
+    },
+    {
       "label": "Configure: macOS SmirkyCard",
       "type": "shell",
       "command": "cmake",
@@ -1420,7 +1438,7 @@
       "type": "pickString",
       "description": "Select the macOS target to build",
       "default": "All",
-      "options": ["All", "HelloWorld", "MineSweeper", "SimpleViewer", "CardShowcase", "SimpleText", "ScrapbookUI", "FloppyBird", "SmirkBench", "LazyList", "Tutorial", "SmirkyCard", "Tests"]
+      "options": ["All", "HelloWorld", "MineSweeper", "SimpleViewer", "CardShowcase", "SimpleText", "ScrapbookUI", "FloppyBird", "SmirkBench", "LazyList", "Tutorial", "FieldGuide", "SmirkyCard", "Tests"]
     },
     {
       "id": "lokaWin32Build",
