@@ -1748,8 +1748,10 @@ void testWin32ScrollRequestEnd()
   LOKA_VERIFY(scrollInfo(f.viewport(), SB_HORZ).nPos == 25);
   const SCROLLINFO before = scrollInfo(f.viewport());
   LOKA_VERIFY(before.nPage > 0 && before.nPos == 40 + top && maximumOffset(before) > before.nPos);
+  LOKA_VERIFY(before.nMax > maximumOffset(before));
   f.postEnd();
   f.visit();
+  LOKA_VERIFY(loka::win32::testing::lastScrollPositionArgument() == maximumOffset(before));
   f.result(SCROLL_OK);
   LOKA_VERIFY(scrollInfo(f.viewport()).nPos == maximumOffset(before));
   LOKA_VERIFY(scrollInfo(f.viewport(), SB_HORZ).nPos == 25);
@@ -1773,6 +1775,11 @@ void testWin32ScrollRequestEndAfterGrowth()
   const SCROLLINFO grown = scrollInfo(f.viewport());
   LOKA_VERIFY(maximumOffset(grown) == oldEnd + 200);
   LOKA_VERIFY(grown.nPos == maximumOffset(grown) && f.storage.viewport.get().y == grown.nPos);
+  f.content->props.setHeight(1100);
+  f.visit();
+  const SCROLLINFO grownAgain = scrollInfo(f.viewport());
+  LOKA_VERIFY(maximumOffset(grownAgain) == maximumOffset(grown) + 200);
+  LOKA_VERIFY(grownAgain.nPos == grown.nPos && f.storage.viewport.get().y == grown.nPos);
 }
 
 void testWin32ScrollRequestEndZeroPageKeepsX()
