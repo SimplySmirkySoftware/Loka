@@ -260,6 +260,17 @@ void MacScrollViewContext::relayout(int x, int y, int width, int height)
   // after layout still lets AppKit report its native origin.
 }
 
+namespace
+{
+  CGFloat nativeMaximum(NSView *documentView, NSClipView *clipView, bool horizontal)
+  {
+    const NSSize document = [documentView frame].size;
+    const NSSize clip = [clipView bounds].size;
+    const CGFloat extent = horizontal ? document.width - clip.width : document.height - clip.height;
+    return extent > 0 ? extent : 0;
+  }
+} // namespace
+
 int MacScrollViewContext::commitScrollMetrics(int contentWidth,
                                               int contentHeight,
                                               int viewportHeight,
@@ -299,23 +310,18 @@ int MacScrollViewContext::commitScrollMetrics(int contentWidth,
   const CGFloat clipWidth = [scrollView contentSize].width;
   loka::macos::SetMacDocumentSize(
       scrollView, width > clipWidth ? width : clipWidth, projection.projectLength(0, contentHeight));
-  loka::macos::ScrollMacDocument(
-      documentView, projection.scrollOffsetToNative(clampedX), projection.scrollOffsetToNative(clamped));
+  NSClipView *clipView = [scrollView contentView];
+  const CGFloat nativeY = [clipView bounds].origin.y;
+  // Within the live range the input clamp is inert. Preserve the exact point
+  // when input already reports the requested fact at this projection.
+  const bool keepNativeY = nativeY >= 0 && nativeY <= nativeMaximum(documentView, clipView, false)
+                           && projection.scrollPositionToLu(nativeY) == requestedY;
+  const CGFloat y = keepNativeY ? nativeY : projection.scrollOffsetToNative(clamped).pt;
+  loka::macos::ScrollMacDocument(documentView, NSMakePoint(projection.scrollOffsetToNative(clampedX).pt, y));
   if (this->groundMove_ && !NSEqualPoints(previousOrigin, [[scrollView contentView] bounds].origin))
     this->groundMove_->receive(scrollView);
-  return clamped;
+  return keepNativeY ? requestedY : clamped;
 }
-
-namespace
-{
-  CGFloat nativeMaximum(NSView *documentView, NSClipView *clipView, bool horizontal)
-  {
-    const NSSize document = [documentView frame].size;
-    const NSSize clip = [clipView bounds].size;
-    const CGFloat extent = horizontal ? document.width - clip.width : document.height - clip.height;
-    return extent > 0 ? extent : 0;
-  }
-} // namespace
 
 bool MacScrollViewContext::applyScrollRequest(const loka::app::ScrollDestination &destination)
 {
