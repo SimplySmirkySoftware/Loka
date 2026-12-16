@@ -71,6 +71,8 @@ extern "C"
                         int extent,
                         int originX,
                         int originY,
+                        int end,
+                        int *reachableEnd,
                         int *appliedX,
                         int *appliedY);
   /** Cost: bootstrap and accepted resize once; one temporary probe, synchronous layout. */

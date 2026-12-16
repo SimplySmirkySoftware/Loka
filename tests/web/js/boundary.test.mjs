@@ -92,27 +92,52 @@ assert.deepEqual(logs,['[web-text] refused: wire']);
 console.log('boundary JS: admission, projection refusal, completion release passed (mock DOM; not browser evidence)');
 // Deterministic DOM seam: native read-back differs from the requested origin.
 const scrollStyle={},contentStyle={};
-let sx=0,sy=0,box=true,writes=0;
-const scrollElement={style:scrollStyle,getClientRects:()=>box?[{}]:[],
+let sx=0,sy=0,box=true,writes=0,nativeEnd=19.8;
+const scrollElement={style:scrollStyle,scrollHeight:101,clientHeight:80,getClientRects:()=>box?[{}]:[],
   get scrollLeft(){return sx},set scrollLeft(value){++writes;sx=Math.min(value,9.8)},
-  get scrollTop(){return sy},set scrollTop(value){++writes;sy=Math.min(value,19.8)}};
+  get scrollTop(){return sy},set scrollTop(value){++writes;sy=Math.min(value,nativeEnd)}};
 context.WebDOM.resources.set(3,{kind:3,element:scrollElement,content:{style:contentStyle}});
-assert.equal(imports.web_commit_scroll(3,5,6,100,80,1,200,300,12,22,100,104),0);
+assert.equal(imports.web_commit_scroll(3,5,6,100,80,1,200,300,12,22,0,108,100,104),0);
 assert.equal(context.HEAP32[25],10);assert.equal(context.HEAP32[26],20);
 assert.equal(scrollStyle.left,'5px');assert.equal(contentStyle.height,'300px');
 const oldWrites=writes;
-assert.equal(imports.web_commit_scroll(3,5,6,100,80,1,200,300,10,20,100,104),0);
+assert.equal(imports.web_commit_scroll(3,5,6,100,80,1,200,300,10,20,0,108,100,104),0);
 assert.equal(writes,oldWrites,'rounded read-back converges without another native assignment');
+scrollElement.scrollHeight=100;
+sy=19.6;
+assert.equal(imports.web_commit_scroll(3,5,6,100,80,1,200,300,10,0,1,108,100,104),0);
+assert.equal(sy,19.8,'End sets the native value within the final rounded bin');
+scrollElement.scrollHeight=101;
+sy=0;
+assert.equal(imports.web_commit_scroll(3,5,6,100,80,1,200,300,10,0,1,108,100,104),0);
+assert.equal(sy,19.8);
+assert.equal(context.HEAP32[27],21);
+assert.equal(context.HEAP32[26],20,'End reports the rounded setter readback');
+// CSSOM dimensions are integers. At fractional zoom the native edge can
+// lie past their difference, even in the next rounded bin.
+scrollElement.scrollHeight=100;
+for(nativeEnd of [20.4,20.7]) {
+  sy=0;
+  scrollElement.scrollTop=scrollElement.scrollHeight;
+  const physicalEnd=sy;
+  sy=0;
+  assert.equal(imports.web_commit_scroll(3,5,6,100,80,1,200,300,10,0,1,108,100,104),0);
+  assert.equal(sy,physicalEnd,'End reaches the same physical position as native saturation');
+  const reported=Math.min(context.HEAP32[26],context.HEAP32[27]);
+  assert.equal(imports.web_commit_scroll(3,5,6,100,80,1,200,300,10,reported,0,108,100,104),0);
+  assert.equal(sy,physicalEnd,'ordinary replay preserves the physical bottom');
+}
 box=false;
 const styles=JSON.stringify([scrollStyle,contentStyle]);
-context.HEAP32[25]=123;context.HEAP32[26]=456;
-assert.equal(imports.web_commit_scroll(3,0,0,0,0,0,0,0,0,0,100,104),1);
+context.HEAP32[25]=123;context.HEAP32[26]=456;context.HEAP32[27]=789;
+assert.equal(imports.web_commit_scroll(3,0,0,0,0,0,0,0,0,0,0,108,100,104),1);
 assert.equal(JSON.stringify([scrollStyle,contentStyle]),styles);
-assert.equal(context.HEAP32[25],123);assert.equal(context.HEAP32[26],456);
-assert.equal(imports.web_commit_scroll(999,0,0,0,0,0,0,0,0,0,100,104),2);
+assert.deepEqual(Array.from(context.HEAP32.slice(25,28)),[123,456,789]);
+assert.equal(imports.web_commit_scroll(999,0,0,0,0,0,0,0,0,0,0,108,100,104),2);
 box=true;sy=NaN;
-assert.equal(imports.web_commit_scroll(3,0,0,0,0,0,0,0,0,NaN,100,104),2);
-assert.equal(context.HEAP32[25],123);assert.equal(context.HEAP32[26],456);
+assert.equal(imports.web_commit_scroll(3,0,0,0,0,0,0,0,0,NaN,0,108,100,104),2);
+assert.deepEqual(Array.from(context.HEAP32.slice(25,28)),[123,456,789]);
+assert.equal(scrollStyle.width,'0px','invalid readback follows geometry writes');
 // Exercise the actual creation listener, not a reimplementation of its sampling.
 const elements=[]; const events=[];
 context.document.createElement=()=>{

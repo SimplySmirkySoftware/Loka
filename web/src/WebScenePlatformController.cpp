@@ -636,11 +636,8 @@ bool WebScenePlatformController::applyScroll(ScrollViewNode &node,
                                              const ScrollResult &,
                                              const loka::app::ScrollDestination &destination)
 {
-  // 3a-5 Web implements vertical End.
-  if (destination.isEnd())
-    return false;
   WebScrollContext *ctx = static_cast<WebScrollContext *>(node.getContext());
-  return ctx && ctx->apply(destination.extentOrigin());
+  return ctx && ctx->apply(destination);
 }
 
 const loka::app::layout::RailSpacing &WebScenePlatformController::spacing() const

@@ -212,6 +212,25 @@ try {
   assert.equal(await client.evaluate('fixture._fixture_scroll_fact(1)'),63,'live scroll sampling');
   await client.evaluate('fixture._fixture_scroll_command(0,0,0)');
   assert.equal(await client.evaluate('scrollCell.s.scrollTop'),0,'scrollTo Top');
+  const end=await client.evaluate(`(() => {
+    const {s,c}=scrollCell;
+    c.style.top='1px';
+    s.scrollLeft=23;
+    s.dispatchEvent(new Event('scroll'));
+    fixture._fixture_scroll_command(5,0,Number(s.dataset.lokaToken));
+    const fact=fixture._fixture_scroll_fact(1)+7, y=s.scrollTop;
+    s.dispatchEvent(new Event('scroll'));
+    const result={x:s.scrollLeft,y,fact,input:fixture._fixture_scroll_fact(1)+7,
+      end:s.scrollHeight-s.clientHeight,metrics:parseInt(c.style.height)-fixture._fixture_scroll_fact(3)};
+    c.style.top='';
+    fixture._fixture_scroll_command(0,0,0);
+    return result;
+  })()`);
+  assert.equal(end.end,end.metrics+1);
+  assert.equal(end.y,end.end);
+  assert.equal(end.fact,end.input);
+  assert.equal(end.fact,Math.round(end.y));
+  assert.equal(end.x,23);
   for(const command of [2,3]) {
     const mismatch=await client.evaluate(`(() => {
       scrollCell.s.scrollTop=80;
@@ -249,7 +268,29 @@ try {
   assert.equal(Math.round(fraction.after),fraction.fact+7,'fractional read-back publication');
   assert.equal(fraction.afterInput,fraction.before,'scroll input does not snap fractional native origin');
   assert.equal(fraction.after,fraction.before,'stable rounded origin does not snap');
-  await client.evaluate('scrollCell.s.style.zoom="1"');
+  const zoomEnd=await client.evaluate(`(() => {
+    const {s,c}=scrollCell;
+    const root=Number(scrollCell.root.dataset.lokaToken);
+    c.style.top='0.8px';
+    fixture._fixture_scroll_command(6,0,root);
+    s.scrollTop=s.scrollHeight;
+    const native=s.scrollTop;
+    s.dispatchEvent(new Event('scroll'));
+    const input=fixture._fixture_scroll_fact(1);
+    s.scrollTop=0;
+    s.dispatchEvent(new Event('scroll'));
+    fixture._fixture_scroll_command(5,0,Number(s.dataset.lokaToken));
+    const end=s.scrollTop, fact=fixture._fixture_scroll_fact(1);
+    s.dispatchEvent(new Event('scroll'));
+    fixture._fixture_scroll_command(6,0,root);
+    const replay=s.scrollTop;
+    c.style.top='';
+    s.style.zoom='1';
+    return {native,input,end,fact,replay};
+  })()`);
+  assert.equal(zoomEnd.end,zoomEnd.native,'zoomed End reaches the native bottom');
+  assert.equal(zoomEnd.fact,zoomEnd.input,'zoomed End agrees with scroll input');
+  assert.equal(zoomEnd.replay,zoomEnd.native,'geometry replay retains the native bottom');
   await client.evaluate('web.dispose();web.completed.then(()=>true)');
   assert.equal(await client.evaluate('fixture.textTest.resources()'),0,'scroll release subtree rows');
   console.log('scroll browser: bootstrap, live input, request, reveal, ranges and release passed');

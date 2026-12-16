@@ -7,6 +7,7 @@ addToLibrary({
   $WebDOM: {
     text: null, skin: 0,
     resources: new Map(), tasks: new Map(), next: 1,
+    scrollPixel(offset) { return Math.round(offset); },
     row(token) { return WebDOM.resources.get(token >>> 0); },
     parent(token) { const row = WebDOM.row(token); return row && (row.kind === 3 ? row.content : row.element); },
     /** Cost: bootstrap once per root, reads only its computed content-box dimensions.
@@ -139,7 +140,7 @@ addToLibrary({
           row.content = document.createElement('div');
           row.content.style.cssText = physical + 'position:relative;overflow:clip;';
           element.appendChild(row.content);
-          row.listener = () => Module['_web_scroll'](token, Math.round(element.scrollLeft), Math.round(element.scrollTop));
+          row.listener = () => Module['_web_scroll'](token, WebDOM.scrollPixel(element.scrollLeft), WebDOM.scrollPixel(element.scrollTop));
           element.addEventListener(row.event = 'scroll', row.listener, {passive:true});
         }
         /** Cost: creation once per surface resource; this element only, no listeners or row walk. */
@@ -205,7 +206,7 @@ addToLibrary({
     }
   },
   web_commit_scroll__deps:['$WebDOM'],
-  web_commit_scroll(token,x,y,w,h,horizontal,documentWidth,extent,originX,originY,appliedX,appliedY) {
+  web_commit_scroll(token,x,y,w,h,horizontal,documentWidth,extent,originX,originY,end,reachableEnd,appliedX,appliedY) {
     const row=WebDOM.row(token);
     if(!row || row.kind!==3) return 2;
     const element=row.element;
@@ -215,10 +216,15 @@ addToLibrary({
     Object.assign(element.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
     element.style.overflowX=horizontal ? 'scroll' : 'hidden';
     Object.assign(row.content.style,{width:documentWidth+'px',height:extent+'px'});
-    if(Math.round(element.scrollLeft)!==originX) element.scrollLeft=originX;
-    if(Math.round(element.scrollTop)!==originY) element.scrollTop=originY;
-    const ax=Math.round(element.scrollLeft), ay=Math.round(element.scrollTop);
-    if(!Number.isFinite(ax) || !Number.isFinite(ay)) return 2;
+    if(WebDOM.scrollPixel(element.scrollLeft)!==originX) element.scrollLeft=originX;
+    const maximumY=element.scrollHeight-element.clientHeight;
+    // Both dimensions are rounded CSS pixels. One extra pixel lets the setter
+    // saturate even when the physical bottom is just beyond their difference.
+    if(end) element.scrollTop=maximumY+1;
+    else if(Math.min(WebDOM.scrollPixel(element.scrollTop),maximumY)!==originY) element.scrollTop=originY;
+    const ax=WebDOM.scrollPixel(element.scrollLeft), ay=WebDOM.scrollPixel(element.scrollTop);
+    if(!Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(maximumY) || maximumY<0) return 2;
+    HEAP32[reachableEnd>>2]=maximumY;
     HEAP32[appliedX>>2]=ax; HEAP32[appliedY>>2]=ay;
     return 0;
   },

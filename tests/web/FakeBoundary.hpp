@@ -87,7 +87,7 @@ namespace webtest
   extern int failMetrics, failAdvance, metricAscent, metricDescent;
   extern std::vector<std::vector<int> > metricDescriptors, advanceDescriptors;
   extern std::vector<std::string> measurementOrder, measuredText;
-  extern int scrollStatus, appliedX, appliedY, gutterVertical, gutterHorizontal;
+  extern int endAdjustment, scrollStatus, appliedX, appliedY, gutterVertical, gutterHorizontal;
   extern bool geometryMeasurable, textService;
   extern int skinSelection;
   extern unsigned skinPulls;

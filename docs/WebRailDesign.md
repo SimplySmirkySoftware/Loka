@@ -334,11 +334,15 @@ on first measurement.
 
 One synchronous import, `web_commit_scroll`, checks resource kind and layout box
 before writing rect, horizontal overflow, document size and origin in that order.
-APPLIED returns both rounded native offsets; C++ clamps read-back to its completed
-range before publishing. BOXLESS writes nothing, publishes nothing and schedules
-no retry. PROTOCOL asserts in debug and preserves the fact in release; writes
-may already have happened, so this is not a native rollback guarantee. Origin
-assignment is skipped when the current rounded offset already equals the target.
+APPLIED returns both rounded native offsets and the DOM's reachable vertical end
+(`scrollHeight - clientHeight` in integer CSS pixels). At fractional zoom the
+physical bottom can lie just beyond that difference. End adds one CSS pixel to
+saturate the native setter, then reads the resulting position. Layout, request and input clamp rounded offsets
+against the same completed range. Layout installs the verified metrics before
+publishing the viewport, so synchronous input uses the new bounds. BOXLESS writes
+nothing, publishes nothing and schedules no retry. PROTOCOL asserts in debug and preserves the fact in release; writes
+may already have happened, so this is not a native rollback guarantee. Ordinary origin
+assignment is skipped when the current rounded and bounded offset already equals the target.
 `WebScrollMetrics` preserves the last successfully committed rect, document,
 viewport and native axes for request replay; failed layout never replaces it.
 
