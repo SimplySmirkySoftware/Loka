@@ -17,7 +17,7 @@ class Arity1 : public NullScenePlatformController
   {
     return Result();
   }
-  bool apply(ScrollViewNode &, const Result &, const Frame &) const
+  bool apply(ScrollViewNode &, const Result &, const ScrollDestination &) const
   {
     return true;
   }
@@ -43,7 +43,7 @@ class Arity2 : public NullScenePlatformController
   {
     return Result();
   }
-  bool apply(ScrollViewNode &, const Result &, const Frame &)
+  bool apply(ScrollViewNode &, const Result &, const ScrollDestination &)
   {
     return true;
   }
@@ -69,7 +69,7 @@ class Arity3 : public NullScenePlatformController
   {
     return Result();
   }
-  bool apply(ScrollViewNode &, const Result &, const Frame &)
+  bool apply(ScrollViewNode &, const Result &, const ScrollDestination &)
   {
     return true;
   }

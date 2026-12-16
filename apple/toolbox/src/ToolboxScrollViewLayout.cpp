@@ -316,8 +316,11 @@ ToolboxScenePlatformController::layoutScrollView(loka::app::ScrollViewNode *scro
 
 bool ToolboxScenePlatformController::applyScrollViewRequest(loka::app::ScrollViewNode &node,
                                                             const ToolboxScrollViewLayoutResult &result,
-                                                            const loka::core::Frame &target)
+                                                            const loka::app::ScrollDestination &destination)
 {
-  this->applyViewportScrollRequest(node, result.rows, target);
+  // 3a-2 Toolbox implements vertical End.
+  if (destination.isEnd())
+    return false;
+  this->applyViewportScrollRequest(node, result.rows, destination.extentOrigin());
   return true;
 }

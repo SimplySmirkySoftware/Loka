@@ -270,6 +270,11 @@ decides.
 
 ## Scroll requests (#1591)
 
+The seat converts each consumed target once into an extent-coordinate destination
+shared by validation and application. An internal vertical End keeps the current
+horizontal origin. Null resolves it from the reached visit’s content height and
+insets. Native support and the public factory follow in later changes.
+
 `scrollTo(Request<ScrollTarget>&)` borrows an app-owned coalescable request.
 All four rails take a post at the first eligible projection visit after posting,
 after layout completes. `Top()` exposes the top gap; `Origin(x, y)` uses content
