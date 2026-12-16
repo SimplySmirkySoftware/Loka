@@ -307,6 +307,8 @@ extern "C"
         if (row && row->scroll())
           row->scroll()->apply(loka::app::ScrollDestination::verticalEnd(body.viewport.get().x));
       }
+      if (command == 7)
+        body.request.set(loka::app::ScrollTarget::Origin(body.viewport.get().x, value));
       if (command == 6)
       {
         WebResource *row = session->routes().find(root);

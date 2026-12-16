@@ -1,16 +1,25 @@
 #include "WebScrollContext.hpp"
 #include <algorithm>
+#include <climits>
 using namespace loka::app;
-loka::core::Frame WebScrollMetrics::clamp(int x, int y) const
+int WebScrollMetrics::boundedX(int x) const
 {
-  return loka::core::Frame(std::max(0, std::min(x, this->documentWidth_ - this->viewportWidth_)),
-                           std::max(0, std::min(y, this->reachableEnd_)),
-                           0,
-                           0);
+  return std::max(0, std::min(x, this->documentWidth_ - this->viewportWidth_));
 }
-int WebScrollMetrics::commit(loka::web::Token token, const ScrollDestination &target, int &appliedX, int &appliedY)
+loka::core::Frame WebScrollMetrics::reportedOrigin(int x, int y) const
 {
-  int reachableEnd = 0;
+  return loka::core::Frame(this->boundedX(x), std::max(0, std::min(y, static_cast<int>(SHRT_MAX))), 0, 0);
+}
+int WebScrollMetrics::commit(
+    loka::web::Token token, const ScrollDestination &target, CommitKind kind, int &appliedX, int &appliedY) const
+{
+  int originY = 0;
+  if (!target.isEnd())
+  {
+    originY = target.extentOrigin().y;
+    if (kind == ApplyRequest)
+      originY = std::max(0, std::min(originY, this->extent_ - this->viewportHeight_));
+  }
   const int status = web_commit_scroll(token,
                                        this->rect_.x,
                                        this->rect_.y,
@@ -19,17 +28,15 @@ int WebScrollMetrics::commit(loka::web::Token token, const ScrollDestination &ta
                                        this->axes_.canMove(ScrollViewVisit::X),
                                        this->documentWidth_,
                                        this->extent_,
-                                       this->clamp(target.x(), 0).x,
-                                       target.isEnd() ? 0 : target.extentOrigin().y,
+                                       this->boundedX(target.x()),
+                                       originY,
                                        target.isEnd(),
-                                       &reachableEnd,
                                        &appliedX,
                                        &appliedY);
   assert(status != loka::web::PROTOCOL && "Web scroll protocol refusal");
   if (status == loka::web::APPLIED)
   {
-    this->reachableEnd_ = reachableEnd;
-    const loka::core::Frame applied = this->clamp(appliedX, appliedY);
+    const loka::core::Frame applied = this->reportedOrigin(appliedX, appliedY);
     appliedX = applied.x;
     appliedY = applied.y;
   }
@@ -46,7 +53,8 @@ bool WebScrollContext::commit(WebScrollMetrics *candidate)
   ScrollViewNode *node = this->owner()->asScrollViewNode();
   const loka::core::Frame target = node->requestedOrigin();
   int x = 0, y = 0;
-  if (candidate->commit(this->token(), ScrollDestination::origin(target), x, y) != loka::web::APPLIED)
+  if (candidate->commit(this->token(), ScrollDestination::origin(target), WebScrollMetrics::ReplayLayout, x, y)
+      != loka::web::APPLIED)
   {
     delete candidate;
     return false;
@@ -61,7 +69,7 @@ bool WebScrollContext::apply(const ScrollDestination &target)
   if (!this->metrics_)
     return false;
   int x = 0, y = 0;
-  if (this->metrics_->commit(this->token(), target, x, y) != loka::web::APPLIED)
+  if (this->metrics_->commit(this->token(), target, WebScrollMetrics::ApplyRequest, x, y) != loka::web::APPLIED)
     return false;
   this->owner()->asScrollViewNode()->publishOrigin(x, y);
   return true;
@@ -74,6 +82,6 @@ void WebScrollContext::acceptScroll(int x, int y)
 {
   if (!this->active())
     return;
-  const loka::core::Frame applied = this->metrics_->clamp(x, y);
+  const loka::core::Frame applied = this->metrics_->reportedOrigin(x, y);
   this->owner()->asScrollViewNode()->publishOrigin(applied.x, applied.y);
 }

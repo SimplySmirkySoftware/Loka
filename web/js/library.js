@@ -206,7 +206,7 @@ addToLibrary({
     }
   },
   web_commit_scroll__deps:['$WebDOM'],
-  web_commit_scroll(token,x,y,w,h,horizontal,documentWidth,extent,originX,originY,end,reachableEnd,appliedX,appliedY) {
+  web_commit_scroll(token,x,y,w,h,horizontal,documentWidth,extent,originX,originY,end,appliedX,appliedY) {
     const row=WebDOM.row(token);
     if(!row || row.kind!==3) return 2;
     const element=row.element;
@@ -217,14 +217,12 @@ addToLibrary({
     element.style.overflowX=horizontal ? 'scroll' : 'hidden';
     Object.assign(row.content.style,{width:documentWidth+'px',height:extent+'px'});
     if(WebDOM.scrollPixel(element.scrollLeft)!==originX) element.scrollLeft=originX;
-    const maximumY=element.scrollHeight-element.clientHeight;
     // Both dimensions are rounded CSS pixels. One extra pixel lets the setter
     // saturate even when the physical bottom is just beyond their difference.
-    if(end) element.scrollTop=maximumY+1;
-    else if(Math.min(WebDOM.scrollPixel(element.scrollTop),maximumY)!==originY) element.scrollTop=originY;
+    if(end) element.scrollTop=element.scrollHeight-element.clientHeight+1;
+    else if(WebDOM.scrollPixel(element.scrollTop)!==originY) element.scrollTop=originY;
     const ax=WebDOM.scrollPixel(element.scrollLeft), ay=WebDOM.scrollPixel(element.scrollTop);
-    if(!Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(maximumY) || maximumY<0) return 2;
-    HEAP32[reachableEnd>>2]=maximumY;
+    if(!Number.isFinite(ax) || !Number.isFinite(ay)) return 2;
     HEAP32[appliedX>>2]=ax; HEAP32[appliedY>>2]=ay;
     return 0;
   },

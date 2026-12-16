@@ -11,7 +11,8 @@ namespace webtest
   std::vector<std::string> calls;
   unsigned completed = 0, failCreate = 0, failHidden = 0, failTextAdmit = 0, failTextStyle = 0;
   void (*probe)(const char *, uint32_t) = 0;
-  int endAdjustment = 0, scrollStatus = 0, appliedX = -1, appliedY = -1, gutterVertical = 0, gutterHorizontal = 0;
+  double endAdjustment = 0;
+  int scrollStatus = 0, appliedX = -1, appliedY = -1, gutterVertical = 0, gutterHorizontal = 0;
   bool geometryMeasurable = true, textService = false;
   int skinSelection = 0;
   unsigned skinPulls = 0;
@@ -20,6 +21,10 @@ namespace webtest
   std::map<RangeKey, int> rangeWidths;
   int runsStatus = WEB_RUNS_APPLIED;
   unsigned runsCalls = 0;
+  static int roundedScrollY(double y)
+  {
+    return static_cast<int>(y + 0.5);
+  }
   void reset()
   {
     runsStatus = WEB_RUNS_APPLIED;
@@ -160,7 +165,6 @@ extern "C"
                         int originX,
                         int originY,
                         int end,
-                        int *reachableEnd,
                         int *appliedX,
                         int *appliedY)
   {
@@ -175,15 +179,22 @@ extern "C"
     row.documentWidth = documentWidth;
     row.extent = extent;
     row.originX = webtest::appliedX >= 0 ? webtest::appliedX : originX;
-    const int maximumY =
-        std::max(0, extent - std::max(0, h - (horizontal ? webtest::gutterHorizontal : 0)) + webtest::endAdjustment);
-    const int targetY = end ? maximumY : std::max(0, std::min(originY, maximumY));
-    row.originY = webtest::appliedY >= 0 ? webtest::appliedY : targetY;
+    const double maximumY =
+        std::max(0.0, extent - std::max(0, h - (horizontal ? webtest::gutterHorizontal : 0)) + webtest::endAdjustment);
+    if (webtest::appliedY >= 0)
+      row.originY = webtest::appliedY;
+    else if (end)
+      row.originY = maximumY;
+    else
+    {
+      row.originY = std::min(row.originY, maximumY);
+      if (webtest::roundedScrollY(row.originY) != originY)
+        row.originY = std::max(0.0, std::min(static_cast<double>(originY), maximumY));
+    }
     if (webtest::scrollStatus == loka::web::PROTOCOL)
       return loka::web::PROTOCOL;
-    *reachableEnd = maximumY;
     *appliedX = row.originX;
-    *appliedY = row.originY;
+    *appliedY = webtest::roundedScrollY(row.originY);
     return loka::web::APPLIED;
   }
   void web_set_rect(uint32_t token, int x, int y, int width, int height)

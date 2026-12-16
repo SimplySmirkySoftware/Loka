@@ -16,14 +16,22 @@ public:
         extent_(extent),
         viewportWidth_(viewportWidth),
         viewportHeight_(viewportHeight),
-        axes_(axes),
-        reachableEnd_(0)
+        axes_(axes)
   {
   }
-  /** Cost: layout/request/input once; clamps two coordinates against this value. */
-  loka::core::Frame clamp(int x, int y) const;
+  enum CommitKind
+  {
+    ReplayLayout,
+    ApplyRequest
+  };
+  /** Reports a rounded native sample in representable extent coordinates. */
+  loka::core::Frame reportedOrigin(int x, int y) const;
   /** Cost: successful traversal or request once; one adapter row, one synchronous commit. */
-  int commit(loka::web::Token token, const loka::app::ScrollDestination &target, int &appliedX, int &appliedY);
+  int commit(loka::web::Token token,
+             const loka::app::ScrollDestination &target,
+             CommitKind kind,
+             int &appliedX,
+             int &appliedY) const;
   int width() const
   {
     return this->viewportWidth_;
@@ -37,7 +45,7 @@ private:
   const loka::core::Frame rect_;
   const int documentWidth_, extent_, viewportWidth_, viewportHeight_;
   const loka::app::ScrollViewVisit axes_;
-  int reachableEnd_;
+  int boundedX(int x) const;
 };
 /** Nestable receiver. Native scroll input reports facts without writing the DOM. */
 class WebScrollContext : public WebResourceContext

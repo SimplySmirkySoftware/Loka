@@ -217,16 +217,19 @@ try {
     c.style.top='1px';
     s.scrollLeft=23;
     s.dispatchEvent(new Event('scroll'));
+    fixture._fixture_scroll_command(7,10000,0);
+    const origin=s.scrollTop;
     fixture._fixture_scroll_command(5,0,Number(s.dataset.lokaToken));
     const fact=fixture._fixture_scroll_fact(1)+7, y=s.scrollTop;
     s.dispatchEvent(new Event('scroll'));
-    const result={x:s.scrollLeft,y,fact,input:fixture._fixture_scroll_fact(1)+7,
+    const result={x:s.scrollLeft,origin,y,fact,input:fixture._fixture_scroll_fact(1)+7,
       end:s.scrollHeight-s.clientHeight,metrics:parseInt(c.style.height)-fixture._fixture_scroll_fact(3)};
     c.style.top='';
     fixture._fixture_scroll_command(0,0,0);
     return result;
   })()`);
   assert.equal(end.end,end.metrics+1);
+  assert.equal(end.origin,end.metrics);
   assert.equal(end.y,end.end);
   assert.equal(end.fact,end.input);
   assert.equal(end.fact,Math.round(end.y));
@@ -271,9 +274,19 @@ try {
   const zoomEnd=await client.evaluate(`(() => {
     const {s,c}=scrollCell;
     const root=Number(scrollCell.root.dataset.lokaToken);
-    c.style.top='0.8px';
-    fixture._fixture_scroll_command(6,0,root);
-    s.scrollTop=s.scrollHeight;
+    // Choose a rounded-up viewport and rounded-down content edge across gutter modes.
+    const height=parseFloat(s.style.height);
+    const geometry=document.createElement('style');
+    document.head.appendChild(geometry);
+    findEdge: for(let i=0;i<16;++i) {
+      geometry.textContent='[data-loka-token="'+s.dataset.lokaToken+'"]{height:'+(height+i/16)+'px!important}';
+      for(let j=0;j<32;++j) {
+        c.style.top=(j/16)+'px';
+        s.scrollTop=s.scrollHeight;
+        if(Math.round(s.scrollTop)>s.scrollHeight-s.clientHeight) break findEdge;
+      }
+    }
+    const difference=s.scrollHeight-s.clientHeight;
     const native=s.scrollTop;
     s.dispatchEvent(new Event('scroll'));
     const input=fixture._fixture_scroll_fact(1);
@@ -285,9 +298,12 @@ try {
     fixture._fixture_scroll_command(6,0,root);
     const replay=s.scrollTop;
     c.style.top='';
+    geometry.remove();
     s.style.zoom='1';
-    return {native,input,end,fact,replay};
+    return {native,difference,input,end,fact,replay};
   })()`);
+  assert(Math.round(zoomEnd.native)>zoomEnd.difference,'fractional edge exceeds integer dimension difference');
+  assert.equal(zoomEnd.fact+7,Math.round(zoomEnd.native));
   assert.equal(zoomEnd.end,zoomEnd.native,'zoomed End reaches the native bottom');
   assert.equal(zoomEnd.fact,zoomEnd.input,'zoomed End agrees with scroll input');
   assert.equal(zoomEnd.replay,zoomEnd.native,'geometry replay retains the native bottom');
