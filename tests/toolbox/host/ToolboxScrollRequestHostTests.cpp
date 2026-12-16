@@ -159,6 +159,8 @@ namespace
     f.result(SCROLL_OK);
     const short maximum = GetControlMaximum(vertical);
     LOKA_VERIFY(!grow || maximum > previousMaximum);
+    const toolbox_host::ControlCall &request = vertical->calls.back();
+    LOKA_VERIFY(request.operation == "value" && request.requestedValue == maximum);
     LOKA_VERIFY(GetControlValue(vertical) == maximum);
     LOKA_VERIFY(GetControlValue(f.controller.scrollControl(1).control) == 25);
     LOKA_VERIFY(f.storage.viewport.get() == Frame(25, maximum - 12, before.width, before.height));
@@ -235,7 +237,6 @@ namespace
     LOKA_VERIFY(!controller.borrowPhase().open());
     LOKA_VERIFY(first.request.get().isNone() && second.request.get().isNone());
     LOKA_VERIFY(controller.scrollControls().size() == 4);
-    LOKA_VERIFY(controller.scrollControl(0).maximum != controller.scrollControl(2).maximum);
     LOKA_VERIFY(controller.scrollControl(1).maximum != controller.scrollControl(3).maximum);
     LOKA_VERIFY(first.viewport.get().x == 25 && first.viewport.get().y == 40);
     LOKA_VERIFY(second.viewport.get().x == 65 && second.viewport.get().y == 90);
@@ -243,6 +244,17 @@ namespace
     LOKA_VERIFY(GetControlValue(controller.scrollControl(1).control) == 25);
     LOKA_VERIFY(GetControlValue(controller.scrollControl(2).control) == 90);
     LOKA_VERIFY(GetControlValue(controller.scrollControl(3).control) == 65);
+
+    second.request.set(loka::app::testing::scrollEnd());
+    LayoutNode(&root, state, &controller, 0);
+    LOKA_VERIFY(second.request.get().isNone());
+    const short secondMaximum = GetControlMaximum(controller.scrollControl(2).control);
+    LOKA_VERIFY(secondMaximum > GetControlMaximum(controller.scrollControl(0).control));
+    LOKA_VERIFY(second.viewport.get().y == secondMaximum);
+    LOKA_VERIFY(GetControlValue(controller.scrollControl(2).control) == secondMaximum);
+    LOKA_VERIFY(first.viewport.get().x == 25 && first.viewport.get().y == 40);
+    LOKA_VERIFY(GetControlValue(controller.scrollControl(0).control) == 40);
+    LOKA_VERIFY(GetControlValue(controller.scrollControl(1).control) == 25);
     LifecycleFactTestAccess::MarkSubtreeRetired(&root);
     LifecycleFactTestAccess::DeliverFacts(&root);
     controller.releaseNodeContexts(&root);
