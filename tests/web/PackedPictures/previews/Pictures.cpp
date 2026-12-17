@@ -22,7 +22,4 @@ namespace
   };
 } // namespace
 
-WindowProps loka::web::PreviewWindow(PlatformContext *)
-{
-  return WindowProps().scene(loka::app::scene::Boundary<Pictures>());
-}
+LOKA_WEB_PREVIEW(Pictures)
