@@ -77,7 +77,6 @@ For declaration ownership and replacement sequencing, see
 [Keyed declaration seats](KeyedSeatDesign.md).
 
 ### Lazy Lists
-  example style, follow [docs/API_STYLE.md](API_STYLE.md).
 - LazyView owns one window selection; only window items have component/native residents, with no per-item Show seats. LazyColumn/LazyRow are FixedGrid helpers, with a one-row margin by default. `LOKA_LAZYFLEX_MAX_ITEMS` stays a reserved-list-capacity admission contract, not a performance bound. Use [LazyList for vertical variable-height rows](KeyedSeatDesign.md#vertical-variable-height-lists). [LazyView ownership and cost](KeyedSeatDesign.md#from-agentsmd)
 - LazyMatch projects value rows into component Props and includes the ordered window arm ordinals in generation identity. [LazyMatch window identity](KeyedSeatDesign.md#lazymatch-window-identity)
 - Homogeneous lazy-list items are Component Props: `T::NodeType` derives from `ComponentNodeWithProps<T>`. Content updates apply props only to the changed range intersecting the window; bindings follow props without re-declaration. Every successful window-key change replaces the generation and its item-local state, including overlap.

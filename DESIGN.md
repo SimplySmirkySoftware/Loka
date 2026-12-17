@@ -20,7 +20,7 @@ home instead of restating it.
 | Kind of information | Authoritative source |
 |---|---|
 | Design values and reasons for choosing between plausible shapes | [PHILOSOPHY.md](PHILOSOPHY.md) |
-| Repository-wide implementation and review constraints | [AGENTS.md](AGENTS.md), with the full text in [Design rules](docs/DesignRules.md), [Platform rules](docs/PlatformRules.md), and [docs/ReviewPolicy.md](docs/ReviewPolicy.md) |
+| Repository-wide implementation and review constraints | [AGENTS.md](AGENTS.md), which routes each change to the section that governs it |
 | App-facing naming and authoring conventions | [docs/API_STYLE.md](docs/API_STYLE.md) |
 | Exact types, signatures, defaults, and compile-time constraints | Public headers under [`common/`](common/) |
 | Current runtime behavior and failure boundaries | Implementation plus discriminating tests under [`tests/`](tests/) |
