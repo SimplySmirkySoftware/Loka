@@ -695,18 +695,20 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
         configure, _, _ = self.load_documents()
         enabled = {name for name in configure
                    if resolve_preset_cache(configure, name).get("LOKA_FIELD_GUIDE") == "ON"}
-        self.assertEqual(enabled, {"macos-debug", "macos-standalone-debug"})
+        self.assertEqual(enabled, {"macos-debug", "macos-standalone-debug", "win32-debug", "win32-standalone-debug"})
 
         root = (pathlib.Path(PROJECT_DIR) / "CMakeLists.txt").read_text()
         directory = "add_subdirectory(example/DocumentPage)"
         self.assertEqual(root.count(directory), 1)
         self.assertRegex(root, r'option\(LOKA_FIELD_GUIDE\s+"[^"]+"\s+OFF\)')
         # The directory sits directly under a condition that names the option; the generated-tree
-        # check (target present with the option, absent without) runs on the macOS rig, not here.
+        # check (target present with the option, absent without) runs on the native rigs.
         self.assertRegex(root, r"if\([^\n)]*\bLOKA_FIELD_GUIDE\b[^\n]*\)\s+" + re.escape(directory) + r"\s+endif\(\)")
         example = (pathlib.Path(PROJECT_DIR) / "example/DocumentPage/CMakeLists.txt").read_text()
         self.assertIn("add_executable(LokaFieldGuideMacOS MACOSX_BUNDLE", example)
         self.assertIn("loka_add_pictures(LokaFieldGuideMacOS FILES map.png)", example)
+        self.assertIn("add_executable(LokaFieldGuideWin32 WIN32", example)
+        self.assertIn("loka_add_pictures(LokaFieldGuideWin32 FILES map.png)", example)
 
     def test_win32_picture_pin_presets(self):
         configure, build, _ = self.load_documents()
@@ -1061,6 +1063,7 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
                 "Run (Windows ScrapbookUI)",
                 "Run (Windows FloppyBird)",
                 "Run (Windows Tutorial)",
+                "Run (Windows FieldGuide)",
                 "Run (Windows SmirkyCard)",
             },
         )

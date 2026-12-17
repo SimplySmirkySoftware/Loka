@@ -29,6 +29,7 @@ switch ($Key) {
     "SmirkBench" { $target = "LokaSmirkBenchWin32" }
     "LazyList" { $target = "LokaLazyListWin32" }
     "Tutorial" { $target = "LokaTutorialWin32" }
+    "FieldGuide" { $target = "LokaFieldGuideWin32" }
     "SmirkyCard" { $target = "LokaSmirkyCardWin32"; $configureArguments += "-DLOKA_BUILD_SMIRKYCARD=ON" }
     "Tests" { $target = "LokaTestsWin32" }
     "HelloWorldScenarioLoop" { $target = "LokaHelloWorldScenarioLoopWin32" }
