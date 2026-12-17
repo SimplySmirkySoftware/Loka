@@ -701,10 +701,15 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
         directory = "add_subdirectory(example/DocumentPage)"
         self.assertEqual(root.count(directory), 1)
         self.assertRegex(root, r'option\(LOKA_FIELD_GUIDE\s+"[^"]+"\s+OFF\)')
-        # The directory sits directly under a condition that names the option; the generated-tree
-        # check (target present with the option, absent without) runs on the native rigs.
-        self.assertRegex(root, r"if\([^\n)]*\bLOKA_FIELD_GUIDE\b[^\n]*\)\s+" + re.escape(directory) + r"\s+endif\(\)")
+        classic = 'CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$"'
+        native = "(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR (LOKA_MACOS AND LOKA_ENABLE_APPLE)))"
+        self.assertIn(f"if(LOKA_FIELD_GUIDE AND ({classic} OR {native})) {directory} endif()",
+                      " ".join(root.split()))
         example = (pathlib.Path(PROJECT_DIR) / "example/DocumentPage/CMakeLists.txt").read_text()
+        self.assertIn(f"if({classic})", example)
+        self.assertIn('set(guide "LokaFieldGuide${LOKA_CLASSIC_TARGET_SUFFIX}")', example)
+        self.assertIn("add_application(${guide} ToolboxMain.cpp Size.r)", example)
+        self.assertIn("loka_add_pictures(${guide} FILES map.png)", example)
         self.assertIn("add_executable(LokaFieldGuideMacOS MACOSX_BUNDLE", example)
         self.assertIn("loka_add_pictures(LokaFieldGuideMacOS FILES map.png)", example)
         self.assertIn("add_executable(LokaFieldGuideWin32 WIN32", example)

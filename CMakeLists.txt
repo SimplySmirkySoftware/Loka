@@ -19,7 +19,7 @@ option(LOKA_MACOS_EXPLICIT_NO_ARC_FLAGS "Add explicit -fno-objc-arc flags to mac
 option(LOKA_MACOS_SUPPRESS_ARCLITE_LINK "Remove libarclite from generated macOS link settings" OFF)
 option(TEST_BUILD "Enable test build mode" OFF)
 option(LOKA_COMPILE_PINS "Register compile-refusal tests (Linux CI gate)" OFF)
-option(LOKA_FIELD_GUIDE "Build the field guide document example, which needs the host tools (lrpc)" OFF)
+option(LOKA_FIELD_GUIDE "Build the field guide document example, which needs lrpc (and LokaPictGen on Classic)" OFF)
 option(LOKA_PICTURE_PINS "Register the picture-pack pins, which need the host tools (lrpc, LokaPictGen)" OFF)
 option(LOKA_MAME_SCENARIOS "Register the MAME-backed scenario tests" OFF)
 option(LOKA_WIN32_SCENARIOS "Register the rig-local Win32 scenario tests" OFF)
@@ -209,7 +209,8 @@ if(LOKA_CLASSIC_MAC)
   add_subdirectory(apple/toolbox)
 endif()
 
-if(LOKA_FIELD_GUIDE AND NOT CMAKE_CROSSCOMPILING AND (WIN32 OR (LOKA_MACOS AND LOKA_ENABLE_APPLE)))
+if(LOKA_FIELD_GUIDE AND (CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$" OR
+    (NOT CMAKE_CROSSCOMPILING AND (WIN32 OR (LOKA_MACOS AND LOKA_ENABLE_APPLE)))))
   add_subdirectory(example/DocumentPage)
 endif()
 

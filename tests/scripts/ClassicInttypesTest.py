@@ -94,8 +94,11 @@ class ClassicWorkflowTest(unittest.TestCase):
                                   if line.startswith("cmake <--preset> <retro68-" + cpu)
                                   and " <-B> <" + build + ">" in line), "")
                 self.assertIn(" <-DLOKA_BUILD_SMIRKYCARD=ON>", configure)
+                self.assertIn(" <-DLOKA_FIELD_GUIDE=ON>", configure)
                 self.assertIn(" <-DLOKA_TOOLBOX_MULTIVERSAL_INTERFACES=ON>", configure)
                 self.assertIn("cmake <--build> <" + build + "> <--target> <LokaSmirkyCard"
+                              + suffix + "_APPL>", calls)
+                self.assertIn("cmake <--build> <" + build + "> <--target> <LokaFieldGuide"
                               + suffix + "_APPL>", calls)
                 self.assertIn("python3 <tests/scripts/ClassicInttypesTest.py> <--build-dir> <"
                               + build + "> <ClassicQuickjsHeadersTest>", calls)
