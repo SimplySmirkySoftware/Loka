@@ -3,6 +3,7 @@
 #include "WebSession.hpp"
 #include "WebSkins.hpp"
 #include "WebWindow.hpp"
+#include "WebPreviewEntry.hpp"
 #include "WebTestAccess.hpp"
 #include "FakeBoundary.hpp"
 #include "WebFixture.hpp"
@@ -34,6 +35,12 @@ namespace
   WebSession *current = 0;
   uint32_t eventToken = 0;
   unsigned nestedCalls = 0, completingCalls = 0, retirementChecks = 0;
+  void PreviewWindowSceneTest()
+  {
+    WindowProps props = PreviewWindow(0);
+    loka::core::OwnedDef<loka::app::scene::NodeDefinitionBase> root(props.takeRootDefinition());
+    LOKA_VERIFY(root.isSet());
+  }
   void Reset(webtest::Fixture &fixture)
   {
     webtest::reset();
@@ -1558,6 +1565,7 @@ int main(int argc, char **argv)
     std::fflush(stdout);                                                                                               \
     name();                                                                                                            \
   } while (0)
+  RUN(PreviewWindowSceneTest);
   RUN(MeasurementRetryTest);
   RUN(RootMarginTest);
   RUN(WebCardFrameTests);

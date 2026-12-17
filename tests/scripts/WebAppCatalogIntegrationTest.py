@@ -27,7 +27,8 @@ def main():
         for source in sorted(previews.glob('*.cpp'), key=lambda path: path.name):
             if source.is_file() and source.suffix == '.cpp':
                 examples.append((name, f'{prefix}_{source.stem}', source.stem))
-    required = {'LokaMinePreview_MineCell', 'LokaTutorialPreview_Picture', 'LokaTutorialPreview_Step3Node'}
+    required = {'LokaMinePreview_MineCell', 'LokaTutorialPreview_Picture'}
+    required.update(f'LokaTutorialPreview_Step{step}Node' for step in range(1, 7))
     missing = required.difference(target for _, target, _ in examples)
     if missing:
         raise AssertionError(f'Missing sample previews: {sorted(missing)}')
