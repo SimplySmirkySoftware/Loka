@@ -87,6 +87,8 @@ namespace loka
     namespace testing
     {
       void failNativeChildWindowCreations(unsigned count, unsigned skip = 0);
+      void recordScrollPositionArgument(int position);
+      int lastScrollPositionArgument();
       void failScrollInfoReads(unsigned count, unsigned skip = 0);
       bool refuseScrollInfoRead();
       bool refuseNativeChildWindowCreation();
