@@ -164,6 +164,11 @@ measure() {
       # (Wide/Tall); maciix needs several seconds to draw a pane. Snapshots
       # after the 1st, 2nd and 20th show both panes and the return.
       steps="w 10;s;c 270 356;w 15;s;c 92 93;w 10;s;c 92 93;w 10;s;$(printf 'c 92 93;w 10;%.0s' $(seq 1 18))s;" ;;
+    fieldguide) dir=DocumentPage app=LokaFieldGuide68K; tabs=2 # opt-in (LOKA_FIELD_GUIDE), so not in ALL_EXAMPLES
+      extras=("$RELEASE/DocumentPage/PICTURES.LRP")
+      # One click in the scroll bar's page region below the thumb reaches the
+      # end (the picture and the last paragraph); one above it returns.
+      steps="w 10;s;c 600 300;w 4;s;c 600 150;w 4;s;" ;;
     *) fail "unknown example '$example' (known: ${ALL_EXAMPLES[*]})" ;;
   esac
   [ "$CPU" != ppc ] || app="${app%68K}PPC"
