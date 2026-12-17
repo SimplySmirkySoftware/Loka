@@ -14,6 +14,7 @@
 #include "WebTestHooks.hpp"
 #include "WebTestAccess.hpp"
 #include "WebWindow.hpp"
+#include "WebScrollContext.hpp"
 #include "WebTextLayout.hpp"
 #include <emscripten.h>
 namespace webtest
@@ -299,6 +300,21 @@ extern "C"
       }
       if (command == 4)
         body.text.set(loka::core::String::FromInt(value));
+      // This shipping-mode fixture enters at the validated rail destination.
+      if (command == 5)
+      {
+        WebResource *row = session->routes().find(root);
+        if (row && row->scroll())
+          row->scroll()->apply(loka::app::ScrollDestination::verticalEnd(body.viewport.get().x));
+      }
+      if (command == 7)
+        body.request.set(loka::app::ScrollTarget::Origin(body.viewport.get().x, value));
+      if (command == 6)
+      {
+        WebResource *row = session->routes().find(root);
+        if (row && row->root)
+          row->root->requestSceneRelayout();
+      }
     }
     web_wake(loka::web::IMMEDIATE, emscripten_get_now());
   }

@@ -334,11 +334,23 @@ on first measurement.
 
 One synchronous import, `web_commit_scroll`, checks resource kind and layout box
 before writing rect, horizontal overflow, document size and origin in that order.
-APPLIED returns both rounded native offsets; C++ clamps read-back to its completed
-range before publishing. BOXLESS writes nothing, publishes nothing and schedules
-no retry. PROTOCOL asserts in debug and preserves the fact in release; writes
-may already have happened, so this is not a native rollback guarantee. Origin
-assignment is skipped when the current rounded offset already equals the target.
+APPLIED returns the rounded native offsets. Layout, request and native input
+round through `WebDOM.scrollPixel` and report through
+`WebScrollMetrics::reportedOrigin`. X retains its completed horizontal range.
+Y admits the native sample within the representable extent coordinates
+(0 through SHRT_MAX). The viewport publication subtracts the top content inset.
+
+An explicit Origin bounds its target Y by the completed C++ extent minus the
+viewport height, with a minimum of zero, and compares the rounded native
+position before assigning. Layout preserves the physical Y when the rounded
+sample reports the requested extent origin through `web_reported_scroll_y`,
+the same conversion used by `WebScrollMetrics::reportedOrigin`.
+End always sets one CSS pixel past the integer `scrollHeight - clientHeight`
+difference so the browser saturates at the physical edge, including a fractional
+edge beyond that difference. Layout installs the verified metrics before
+publishing the viewport, so synchronous input sees the new geometry. BOXLESS
+returns before native writes. PROTOCOL asserts in debug and preserves the fact
+in release, including when an invalid readback follows a native write.
 `WebScrollMetrics` preserves the last successfully committed rect, document,
 viewport and native axes for request replay; failed layout never replaces it.
 

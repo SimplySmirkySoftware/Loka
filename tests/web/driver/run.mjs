@@ -212,6 +212,28 @@ try {
   assert.equal(await client.evaluate('fixture._fixture_scroll_fact(1)'),63,'live scroll sampling');
   await client.evaluate('fixture._fixture_scroll_command(0,0,0)');
   assert.equal(await client.evaluate('scrollCell.s.scrollTop'),0,'scrollTo Top');
+  const end=await client.evaluate(`(() => {
+    const {s,c}=scrollCell;
+    c.style.top='1px';
+    s.scrollLeft=23;
+    s.dispatchEvent(new Event('scroll'));
+    fixture._fixture_scroll_command(7,10000,0);
+    const origin=s.scrollTop;
+    fixture._fixture_scroll_command(5,0,Number(s.dataset.lokaToken));
+    const fact=fixture._fixture_scroll_fact(1)+7, y=s.scrollTop;
+    s.dispatchEvent(new Event('scroll'));
+    const result={x:s.scrollLeft,origin,y,fact,input:fixture._fixture_scroll_fact(1)+7,
+      end:s.scrollHeight-s.clientHeight,metrics:parseInt(c.style.height)-fixture._fixture_scroll_fact(3)};
+    c.style.top='';
+    fixture._fixture_scroll_command(0,0,0);
+    return result;
+  })()`);
+  assert.equal(end.end,end.metrics+1);
+  assert.equal(end.origin,end.metrics);
+  assert.equal(end.y,end.end);
+  assert.equal(end.fact,end.input);
+  assert.equal(end.fact,Math.round(end.y));
+  assert.equal(end.x,23);
   for(const command of [2,3]) {
     const mismatch=await client.evaluate(`(() => {
       scrollCell.s.scrollTop=80;
@@ -230,14 +252,15 @@ try {
   await client.evaluate('scrollCell.s.scrollTop=99999;scrollCell.s.dispatchEvent(new Event("scroll"))');
   assert.equal(await client.evaluate('Math.round(scrollCell.s.scrollTop)'),await client.evaluate('fixture._fixture_scroll_fact(1)+7'),'range boundary');
   const failed=await client.evaluate(`(() => {
-    const snapshot=()=>[scrollCell.s.scrollHeight,scrollCell.c.scrollTop,...[0,1,2,3].map(i=>fixture._fixture_scroll_fact(i))];
+    const snapshot=()=>[scrollCell.s.scrollHeight,scrollCell.s.scrollTop,...[0,1,2,3].map(i=>fixture._fixture_scroll_fact(i))];
     const before=snapshot();window.savedScrollService=fixture.textTest.service();
     // Measurement-only failure: a lost canvas context makes web_measure REFUSED while the style door still answers (a null service would be a protocol refusal, not a text refusal).
     fixture.textTest.replaceService(Object.create(savedScrollService,{ctx:{value:Object.create(savedScrollService.ctx,{isContextLost:{value:()=>true}})}}));
     fixture._fixture_scroll_command(4,12345,0);
     return {before,after:snapshot()};
   })()`);
-  assert.deepEqual(failed.after,failed.before,'failed traversal preserves range, content offset and fact');
+  assert.ok(failed.before[1]>0,'outer scroller has a nonzero offset before traversal refusal');
+  assert.deepEqual(failed.after,failed.before,'traversal refusal preserves range, outer offset and fact');
   await client.evaluate('fixture.textTest.replaceService(savedScrollService);new Promise(r=>setTimeout(r,800))');
   const fraction=await client.evaluate(`(() => {
     scrollCell.s.style.zoom='1.25';scrollCell.s.scrollTop=10.8;
@@ -249,7 +272,42 @@ try {
   assert.equal(Math.round(fraction.after),fraction.fact+7,'fractional read-back publication');
   assert.equal(fraction.afterInput,fraction.before,'scroll input does not snap fractional native origin');
   assert.equal(fraction.after,fraction.before,'stable rounded origin does not snap');
-  await client.evaluate('scrollCell.s.style.zoom="1"');
+  const zoomEnd=await client.evaluate(`(() => {
+    const {s,c}=scrollCell;
+    const root=Number(scrollCell.root.dataset.lokaToken);
+    // Choose a rounded-up viewport and rounded-down content edge across gutter modes.
+    const height=parseFloat(s.style.height);
+    const geometry=document.createElement('style');
+    document.head.appendChild(geometry);
+    findEdge: for(let i=0;i<16;++i) {
+      geometry.textContent='[data-loka-token="'+s.dataset.lokaToken+'"]{height:'+(height+i/16)+'px!important}';
+      for(let j=0;j<32;++j) {
+        c.style.top=(j/16)+'px';
+        s.scrollTop=s.scrollHeight;
+        if(Math.round(s.scrollTop)>s.scrollHeight-s.clientHeight) break findEdge;
+      }
+    }
+    const difference=s.scrollHeight-s.clientHeight;
+    const native=s.scrollTop;
+    s.dispatchEvent(new Event('scroll'));
+    const input=fixture._fixture_scroll_fact(1);
+    s.scrollTop=0;
+    s.dispatchEvent(new Event('scroll'));
+    fixture._fixture_scroll_command(5,0,Number(s.dataset.lokaToken));
+    const end=s.scrollTop, fact=fixture._fixture_scroll_fact(1);
+    s.dispatchEvent(new Event('scroll'));
+    fixture._fixture_scroll_command(6,0,root);
+    const replay=s.scrollTop;
+    c.style.top='';
+    geometry.remove();
+    s.style.zoom='1';
+    return {native,difference,input,end,fact,replay};
+  })()`);
+  assert(Math.round(zoomEnd.native)>zoomEnd.difference,'fractional edge exceeds integer dimension difference');
+  assert.equal(zoomEnd.fact+7,Math.round(zoomEnd.native));
+  assert.equal(zoomEnd.end,zoomEnd.native,'zoomed End reaches the native bottom');
+  assert.equal(zoomEnd.fact,zoomEnd.input,'zoomed End agrees with scroll input');
+  assert.equal(zoomEnd.replay,zoomEnd.native,'geometry replay retains the native bottom');
   await client.evaluate('web.dispose();web.completed.then(()=>true)');
   assert.equal(await client.evaluate('fixture.textTest.resources()'),0,'scroll release subtree rows');
   console.log('scroll browser: bootstrap, live input, request, reveal, ranges and release passed');

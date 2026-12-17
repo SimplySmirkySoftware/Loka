@@ -2,6 +2,7 @@
 #include "WebStyleWire.hpp"
 #include "WebTextConstants.hpp"
 #include "WebRunsStatus.hpp"
+#include <algorithm>
 #include <sstream>
 namespace webtest
 {
@@ -10,6 +11,7 @@ namespace webtest
   std::vector<std::string> calls;
   unsigned completed = 0, failCreate = 0, failHidden = 0, failTextAdmit = 0, failTextStyle = 0;
   void (*probe)(const char *, uint32_t) = 0;
+  double endAdjustment = 0;
   int scrollStatus = 0, appliedX = -1, appliedY = -1, gutterVertical = 0, gutterHorizontal = 0;
   bool geometryMeasurable = true, textService = false;
   int skinSelection = 0;
@@ -19,6 +21,10 @@ namespace webtest
   std::map<RangeKey, int> rangeWidths;
   int runsStatus = WEB_RUNS_APPLIED;
   unsigned runsCalls = 0;
+  static int roundedScrollY(double y)
+  {
+    return static_cast<int>(y + 0.5);
+  }
   void reset()
   {
     runsStatus = WEB_RUNS_APPLIED;
@@ -28,7 +34,7 @@ namespace webtest
     textService = false;
     skinSelection = 0;
     skinPulls = 0;
-    scrollStatus = gutterVertical = gutterHorizontal = 0;
+    endAdjustment = scrollStatus = gutterVertical = gutterHorizontal = 0;
     appliedX = appliedY = -1;
     geometryMeasurable = true;
     resources.clear();
@@ -158,12 +164,14 @@ extern "C"
                         int extent,
                         int originX,
                         int originY,
+                        int end,
+                        int replay,
                         int *appliedX,
                         int *appliedY)
   {
     webtest::record("commit-scroll", token);
-    if (webtest::scrollStatus)
-      return webtest::scrollStatus;
+    if (webtest::scrollStatus == loka::web::BOXLESS)
+      return loka::web::BOXLESS;
     webtest::Resource &row = webtest::resources[token];
     row.x = x;
     row.y = y;
@@ -172,10 +180,23 @@ extern "C"
     row.documentWidth = documentWidth;
     row.extent = extent;
     row.originX = webtest::appliedX >= 0 ? webtest::appliedX : originX;
-    row.originY = webtest::appliedY >= 0 ? webtest::appliedY : originY;
+    const double maximumY =
+        std::max(0.0, extent - std::max(0, h - (horizontal ? webtest::gutterHorizontal : 0)) + webtest::endAdjustment);
+    if (webtest::appliedY >= 0)
+      row.originY = webtest::appliedY;
+    else if (end)
+      row.originY = maximumY;
+    else
+    {
+      row.originY = std::min(row.originY, maximumY);
+      const int rounded = webtest::roundedScrollY(row.originY);
+      if ((replay ? web_reported_scroll_y(rounded) : rounded) != originY)
+        row.originY = std::max(0.0, std::min(static_cast<double>(originY), maximumY));
+    }
+    if (webtest::scrollStatus == loka::web::PROTOCOL)
+      return loka::web::PROTOCOL;
     *appliedX = row.originX;
-    *appliedY = row.originY;
-    (void)horizontal;
+    *appliedY = webtest::roundedScrollY(row.originY);
     return loka::web::APPLIED;
   }
   void web_set_rect(uint32_t token, int x, int y, int width, int height)

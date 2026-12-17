@@ -8,6 +8,7 @@
 #include "WebFixture.hpp"
 #include "ScrollFixture.hpp"
 #include "WebScrollContext.hpp"
+#include "WebInputDoor.hpp"
 #include "support/TestVerify.hpp"
 #include "support/LifecycleFactTestAccess.hpp"
 #include "testing/scene/SceneTestFlow.hpp"
@@ -74,6 +75,24 @@ namespace
   {
     ++*static_cast<int *>(value);
   }
+  struct ScrollDuringPublication
+  {
+    WebScrollContext &context;
+    int extentX, extentY;
+    static void input(void *value)
+    {
+      ScrollDuringPublication &probe = *static_cast<ScrollDuringPublication *>(value);
+      LOKA_VERIFY(probe.context.active());
+      WebInputDoor::scroll(probe.context, probe.extentX, probe.extentY);
+      LOKA_VERIFY(webtest::scrollFixture()->viewport.get().x == probe.extentX);
+      LOKA_VERIFY(webtest::scrollFixture()->viewport.get().y == probe.extentY - 7);
+      probe.extentY = -1;
+    }
+    static void top(void *value)
+    {
+      static_cast<webtest::ScrollFixture *>(value)->request.set(loka::app::ScrollTarget::Top());
+    }
+  };
   void RefusedViewportScrollTest()
   {
     using namespace loka::app;
@@ -96,6 +115,46 @@ namespace
     Shutdown(session);
   }
 
+  void CheckNativeScrollEdges(WebScrollContext &ctx, webtest::ScrollFixture &body, webtest::Resource &row)
+  {
+    using namespace loka::app;
+    loka::core::Operation turn;
+    scene::LayoutState seat;
+    seat.height = 80;
+    const ScrollViewVisit axes = ScrollViewVisit::succeededWithNativeAxes(false, true);
+    webtest::endAdjustment = 0.7;
+    LOKA_VERIFY(ctx.commit(new WebScrollMetrics(seat, 100, 100, 100, 80, axes)));
+    LOKA_VERIFY(row.originY == 0 && body.viewport.get().y == -7);
+    row.originY = 20.7;
+    WebInputDoor::scroll(ctx, 0, 21);
+    LOKA_VERIFY(body.viewport.get().y == 14);
+    LOKA_VERIFY(ctx.apply(ScrollDestination::origin(loka::core::Frame(0, 0, 0, 0))));
+    LOKA_VERIFY(ctx.apply(ScrollDestination::verticalEnd(0)));
+    LOKA_VERIFY(row.originY == 20.7 && body.viewport.get().y == 14);
+    WebInputDoor::scroll(ctx, 0, 21);
+    LOKA_VERIFY(body.viewport.get().y == 14);
+    LOKA_VERIFY(ctx.commit(new WebScrollMetrics(seat, 100, 100, 100, 80, axes)));
+    LOKA_VERIFY(row.originY == 20.7 && body.viewport.get().y == 14);
+
+    webtest::endAdjustment = 1;
+    LOKA_VERIFY(ctx.commit(new WebScrollMetrics(seat, 100, 180, 100, 80, axes)));
+    LOKA_VERIFY(ctx.apply(ScrollDestination::origin(loka::core::Frame(0, 200, 0, 0))));
+    LOKA_VERIFY(row.originY == 100 && body.viewport.get().y == 93);
+    LOKA_VERIFY(ctx.apply(ScrollDestination::verticalEnd(0)));
+    LOKA_VERIFY(row.originY == 101 && body.viewport.get().y == 94);
+
+    seat.height = 0;
+    LOKA_VERIFY(ctx.commit(new WebScrollMetrics(seat, 100, 32767, 100, 0, axes)));
+    LOKA_VERIFY(ctx.apply(ScrollDestination::verticalEnd(0)));
+    LOKA_VERIFY(row.originY == 32768 && body.viewport.get().y == 32760);
+    WebInputDoor::scroll(ctx, 0, 32768);
+    LOKA_VERIFY(row.originY == 32768 && body.viewport.get().y == 32760);
+    LOKA_VERIFY(ctx.commit(new WebScrollMetrics(seat, 100, 32767, 100, 0, axes)));
+    LOKA_VERIFY(row.originY == 32768 && body.viewport.get().y == 32760);
+    LOKA_VERIFY(ctx.apply(ScrollDestination::origin(loka::core::Frame(0, 32767, 0, 0))));
+    LOKA_VERIFY(row.originY == 32767 && body.viewport.get().y == 32760);
+    webtest::endAdjustment = 0;
+  }
   void ScrollTest()
   {
     using namespace loka::app;
@@ -172,14 +231,14 @@ namespace
     webtest::appliedY = 19;
     {
       loka::core::Operation turn;
-      LOKA_VERIFY(ctx->apply(loka::core::Frame(90, 90, 0, 0)));
+      LOKA_VERIFY(ctx->apply(ScrollDestination::origin(loka::core::Frame(90, 90, 0, 0))));
       LOKA_VERIFY(body.viewport.get().x == 11 && body.viewport.get().y == 12);
     }
     LOKA_VERIFY(publications == 1);
     body.viewport.state()->unbind(&CountScrollWrite, &publications);
     webtest::appliedX = webtest::appliedY = -1;
     session.wake(IMMEDIATE, 1);
-    LOKA_VERIFY(session.scroll(token, 9999, 9999, 2) == WebSession::ACCEPTED);
+    LOKA_VERIFY(session.scroll(token, 9999, row.extent - 70, 2) == WebSession::ACCEPTED);
     LOKA_VERIFY(body.viewport.get().x == 233 && body.viewport.get().y == row.extent - 70 - 7);
     {
       loka::core::Operation turn;
@@ -188,6 +247,7 @@ namespace
     session.wake(IMMEDIATE, 3);
     LOKA_VERIFY(body.request.get().isNone());
     LOKA_VERIFY(body.viewport.get().y == -7 && row.originY == 0);
+    CheckNativeScrollEdges(*ctx, body, webtest::resources[token]);
     {
       loka::core::Operation turn;
       ScrollReposter reposter(body.request);
@@ -205,43 +265,70 @@ namespace
       Access::scrollVisit(*ctx, seat);
       LOKA_VERIFY(body.request.get().isNone());
 
-      // 3a-5 flips this refusal when Web implements End.
-      const loka::core::Frame beforeEnd = body.viewport.get();
-      const int originX = row.originX, originY = row.originY;
-      LOKA_VERIFY(originY > 0 && row.extent > beforeEnd.height);
-      typedef loka::app::testing::SettleTrace<ScrollTarget, loka::core::Frame> ScrollTrace;
-      ScrollTrace::instance().clear();
-      const std::size_t callsBeforeEnd = webtest::calls.size();
+      body.request.set(ScrollTarget::Origin(37, 12));
+      Access::scrollVisit(*ctx, seat);
+      webtest::endAdjustment = 1;
       body.request.set(loka::app::testing::scrollEnd());
       Access::scrollVisit(*ctx, seat);
-      LOKA_VERIFY(body.request.get().isNone());
-      LOKA_VERIFY(ScrollTrace::instance().size() == 1);
-      LOKA_VERIFY(ScrollTrace::instance().at(0).count == 1
-                  && ScrollTrace::instance().at(0).seam[0] == SCROLL_UNAVAILABLE);
-      LOKA_VERIFY(row.originX == originX && row.originY == originY);
-      LOKA_VERIFY(body.viewport.get() == beforeEnd);
-      // The visit commits layout once. Applying the request would commit again.
-      unsigned commits = 0;
-      for (std::size_t i = callsBeforeEnd; i < webtest::calls.size(); ++i)
-        if (webtest::calls[i].find("commit-scroll:") == 0)
-          ++commits;
-      LOKA_VERIFY(commits == 1);
+      const int end = row.extent - body.viewport.get().height + 1;
+      LOKA_VERIFY(body.request.get().isNone() && row.originY == end);
+      LOKA_VERIFY(row.originX == 37 && body.viewport.get().x == 37);
+      LOKA_VERIFY(body.viewport.get().y == end - 7);
+      ctx->acceptScroll(37, end);
+      Access::scrollVisit(*ctx, seat);
+      LOKA_VERIFY(row.originY == end && body.viewport.get().y == end - 7);
+
+      const int previousHeight = seat.height;
+      --seat.height;
+      --seat.width;
+      ScrollDuringPublication probe = {*ctx, row.documentWidth - body.viewport.get().width + 1, end + 1};
+      body.viewport.state()->bind(&ScrollDuringPublication::input, &probe, false, true);
+      Access::scrollVisit(*ctx, seat);
+      LOKA_VERIFY(probe.extentY == -1 && body.viewport.get().y == end + 1 - 7);
+      seat.height = previousHeight;
+      ++seat.width;
+      body.viewport.state()->bind(&ScrollDuringPublication::top, &body, false, true);
+      Access::scrollVisit(*ctx, seat);
+      LOKA_VERIFY(body.request.get().isNone() && row.originY == 0 && body.viewport.get().y == -7);
+
+      // A larger bottom inset grows the document at the same viewport size.
+      ctx->owner()->asScrollViewNode()->props.contentInsets(ScrollViewContentInsets::of(7, 45));
+      webtest::endAdjustment = -1;
+      body.request.set(loka::app::testing::scrollEnd());
+      Access::scrollVisit(*ctx, seat);
+      LOKA_VERIFY(row.originY > end && row.originY == row.extent - body.viewport.get().height - 1);
+      LOKA_VERIFY(body.viewport.get().y == row.originY - 7);
+      webtest::appliedY = static_cast<int>(row.originY) - 3;
+      body.request.set(loka::app::testing::scrollEnd());
+      Access::scrollVisit(*ctx, seat);
+      LOKA_VERIFY(body.viewport.get().y == webtest::appliedY - 7);
+      webtest::appliedY = -1;
+      webtest::endAdjustment = 0;
     }
     const loka::core::Frame before = body.viewport.get();
+    const int verifiedEnd = row.extent - before.height - 1;
+    webtest::endAdjustment = -20;
     webtest::scrollStatus = BOXLESS;
     {
       loka::core::Operation turn;
-      LOKA_VERIFY(!ctx->apply(loka::core::Frame(1, 20, 0, 0)));
+      LOKA_VERIFY(!ctx->apply(ScrollDestination::verticalEnd(1)));
     }
     LOKA_VERIFY(body.viewport.get() == before);
 #ifdef NDEBUG
     webtest::scrollStatus = PROTOCOL;
     {
       loka::core::Operation turn;
-      LOKA_VERIFY(!ctx->apply(loka::core::Frame(1, 20, 0, 0)));
+      LOKA_VERIFY(!ctx->apply(ScrollDestination::verticalEnd(1)));
     }
     LOKA_VERIFY(body.viewport.get() == before);
 #endif
+    {
+      loka::core::Operation turn;
+      LOKA_VERIFY(!ctx->commit(0));
+      WebInputDoor::scroll(*ctx, 1, verifiedEnd);
+      LOKA_VERIFY(body.viewport.get().y == verifiedEnd - 7);
+    }
+    webtest::endAdjustment = 0;
     webtest::scrollStatus = APPLIED;
     {
       loka::core::Operation turn;
@@ -249,6 +336,13 @@ namespace
     }
     session.wake(IMMEDIATE, 4);
     LOKA_VERIFY(row.documentWidth == 167 && body.viewport.get().height == 82);
+    {
+      loka::core::Operation turn;
+      body.request.set(loka::app::testing::scrollEnd());
+    }
+    session.wake(IMMEDIATE, 4);
+    LOKA_VERIFY(body.request.get().isNone() && row.originX == 0 && row.originY == row.extent - 82);
+    LOKA_VERIFY(body.viewport.get().y == row.originY - 7);
     // A failed traversal preserves the completed native metrics and drops the reached request.
     const int oldExtent = row.extent;
     webtest::failMeasure = -1;
@@ -267,7 +361,7 @@ namespace
       changedSeat.width = 170;
       changedSeat.height = 80;
       Access::scrollVisit(*ctx, changedSeat);
-      LOKA_VERIFY(ctx->apply(loka::core::Frame(0, 20, 0, 0)));
+      LOKA_VERIFY(ctx->apply(ScrollDestination::origin(loka::core::Frame(0, 20, 0, 0))));
       LOKA_VERIFY(row.x == 19 && row.y == 19 && row.width == 182 && row.height == 82);
     }
     webtest::failMeasure = 0;
@@ -329,11 +423,13 @@ namespace
       WebScrollContext *unmeasured = refused.routes().find(webtest::token(SCROLL))->scroll();
       {
         loka::core::Operation turn;
-        LOKA_VERIFY(!unmeasured->apply(loka::core::Frame(0, 90, 0, 0)));
+        LOKA_VERIFY(!unmeasured->apply(ScrollDestination::origin(loka::core::Frame(0, 90, 0, 0))));
       }
+      ScrollDuringPublication first = {*unmeasured, 0, 0};
+      failedBody.viewport.state()->bind(&ScrollDuringPublication::input, &first, false, true);
       webtest::failMeasure = 0;
       webtest::fire(webtest::task(RETRY), 500);
-      LOKA_VERIFY(failedBody.innerRequest.get().isNone());
+      LOKA_VERIFY(first.extentY == -1 && failedBody.innerRequest.get().isNone());
       LOKA_VERIFY(failedBody.viewport.get().width > 0);
       Shutdown(refused);
     }
