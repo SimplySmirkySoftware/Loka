@@ -34,6 +34,7 @@ case "$key" in
     SmirkBench) target=LokaSmirkBenchMacOS ;;
     LazyList) target=LokaLazyListMacOS ;;
     Tutorial) target=LokaTutorialMacOS ;;
+    FieldGuide) target=LokaFieldGuideMacOS ;;
     SmirkyCard)
         target=LokaSmirkyCardMacOS
         configure_args=(-DLOKA_BUILD_SMIRKYCARD=ON)

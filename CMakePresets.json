@@ -12,6 +12,7 @@
       "generator": "Ninja",
       "binaryDir": "build/macos/Debug",
       "cacheVariables": {
+        "LOKA_FIELD_GUIDE": "ON",
         "LOKA_PICTURE_PINS": "ON",
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",

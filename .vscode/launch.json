@@ -116,6 +116,14 @@
       "preLaunchTask": "Build: macOS SmirkyCard"
     },
     {
+      "name": "Run (macOS FieldGuide)",
+      "type": "lldb-dap",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/macos/Debug/example/DocumentPage/LokaFieldGuideMacOS.app/Contents/MacOS/LokaFieldGuideMacOS",
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Build: macOS FieldGuide"
+    },
+    {
       "name": "Run (Windows HelloWorld)",
       "type": "cppvsdbg",
       "request": "launch",
