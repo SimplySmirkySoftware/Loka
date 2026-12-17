@@ -86,7 +86,7 @@ private:
     const loka::app::ScrollViewVisit visit;
   };
   ScrollResult layoutScroll(loka::app::ScrollViewNode *, const loka::app::scene::LayoutState &);
-  bool applyScroll(loka::app::ScrollViewNode &, const ScrollResult &, const loka::core::Frame &);
+  bool applyScroll(loka::app::ScrollViewNode &, const ScrollResult &, const loka::app::ScrollDestination &);
 #ifdef TEST_BUILD
   friend struct loka::web::testing::Access;
 #endif

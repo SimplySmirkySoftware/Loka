@@ -1802,6 +1802,25 @@ void testMacScrollRefusedViewport()
   LOKA_VERIFY(!seat.viewport.isValid());
 }
 
+void testMacScrollRequestEndUnavailable()
+{
+  ScrollRequestFixture f;
+  f.visit();
+  f.post(25, 40);
+  f.visit();
+  f.result(SCROLL_OK);
+  const Frame before = f.storage.viewport.get();
+  LOKA_VERIFY(before.x == 25 && before.y == 40);
+  const NSPoint origin = [[f.native() contentView] bounds].origin;
+  LOKA_VERIFY(origin.x > 0 && origin.y > 0);
+  // 3a-4 flips this refusal when macOS implements End.
+  f.storage.request.set(loka::app::testing::scrollEnd());
+  f.visit();
+  f.result(SCROLL_UNAVAILABLE);
+  LOKA_VERIFY(f.storage.viewport.get() == before);
+  LOKA_VERIFY(NSEqualPoints([[f.native() contentView] bounds].origin, origin));
+}
+
 void testMacScrollRequestBothAxesAndStoppedEcho()
 {
   requestAndStoppedEcho(0, false);
