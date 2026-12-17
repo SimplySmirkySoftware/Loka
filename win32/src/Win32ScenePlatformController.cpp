@@ -1500,10 +1500,7 @@ bool Win32ScenePlatformController::applyScrollViewRequest(loka::app::ScrollViewN
                                                           const ScrollViewLayoutResult &,
                                                           const loka::app::ScrollDestination &destination)
 {
-  // 3a-3 Win32 implements vertical End.
-  if (destination.isEnd())
-    return false;
-  return static_cast<Win32ScrollViewContext *>(node.getContext())->applyScrollRequest(destination.extentOrigin());
+  return static_cast<Win32ScrollViewContext *>(node.getContext())->applyScrollRequest(destination);
 }
 
 Win32ScenePlatformController::LayoutNodeResult

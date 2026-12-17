@@ -36,6 +36,7 @@ namespace toolbox_host
     Rect currentClip, ownerClip;
     bool painted;
     unsigned char visibility;
+    short requestedValue;
   };
   extern short popupItem;
   extern unsigned tracks;
