@@ -1498,9 +1498,9 @@ int Win32ScenePlatformController::layoutNode(loka::app::scene::Node *node, const
 
 bool Win32ScenePlatformController::applyScrollViewRequest(loka::app::ScrollViewNode &node,
                                                           const ScrollViewLayoutResult &,
-                                                          const loka::core::Frame &target)
+                                                          const loka::app::ScrollDestination &destination)
 {
-  return static_cast<Win32ScrollViewContext *>(node.getContext())->applyScrollRequest(target);
+  return static_cast<Win32ScrollViewContext *>(node.getContext())->applyScrollRequest(destination);
 }
 
 Win32ScenePlatformController::LayoutNodeResult

@@ -1,10 +1,19 @@
 #ifndef LOKA_APP_NODES_NESTABLE_SCROLL_VIEW_REQUESTS_HPP
 #define LOKA_APP_NODES_NESTABLE_SCROLL_VIEW_REQUESTS_HPP
+#include <cassert>
 #include "app/scene/state/Request.hpp"
+#include "core/Frame.hpp"
 namespace loka
 {
   namespace app
   {
+#ifdef TEST_BUILD
+    class ScrollTarget;
+    namespace testing
+    {
+      ScrollTarget scrollEnd();
+    }
+#endif
     /** One coalescable destination, in content coordinates; Top exposes the top gap. */
     class ScrollTarget
     {
@@ -31,12 +40,17 @@ namespace loka
       {
         return this->kind_ == NONE;
       }
+      bool isEnd() const
+      {
+        return this->kind_ == END;
+      }
       int x() const
       {
         return this->x_;
       }
       int contentY(int top) const
       {
+        assert(!this->isEnd());
         return this->kind_ == TOP ? -top : this->y_;
       }
       bool operator==(const ScrollTarget &other) const
@@ -49,11 +63,15 @@ namespace loka
       }
 
     private:
+#ifdef TEST_BUILD
+      friend ScrollTarget testing::scrollEnd();
+#endif
       enum Kind
       {
         NONE,
         TOP,
-        ORIGIN
+        ORIGIN,
+        END
       };
       ScrollTarget(Kind kind, int x, int y)
           : kind_(kind),
@@ -64,6 +82,47 @@ namespace loka
       Kind kind_;
       int x_, y_;
     };
+    /** Extent coordinates for one take. A vertical end leaves Y to the reached rail. */
+    class ScrollDestination
+    {
+    public:
+      static ScrollDestination origin(const core::Frame &extent)
+      {
+        return ScrollDestination(ORIGIN, extent);
+      }
+      static ScrollDestination verticalEnd(int x)
+      {
+        return ScrollDestination(END, core::Frame(x, 0, 0, 0));
+      }
+      bool isEnd() const
+      {
+        return this->kind_ == END;
+      }
+      int x() const
+      {
+        return this->extent_.x;
+      }
+      const core::Frame &extentOrigin() const
+      {
+        assert(!this->isEnd());
+        return this->extent_;
+      }
+
+    private:
+      enum Kind
+      {
+        ORIGIN,
+        END
+      };
+      ScrollDestination(Kind kind, const core::Frame &extent)
+          : kind_(kind),
+            extent_(extent)
+      {
+      }
+      Kind kind_;
+      core::Frame extent_;
+    };
+
     enum ScrollRequestResult
     {
       SCROLL_OK,

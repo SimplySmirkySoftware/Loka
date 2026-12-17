@@ -47,7 +47,7 @@ public:
 
   /** Request side of the same settled-position commit used by bar input.
       Only moving axes are set; a failed native read reports no fact. */
-  bool applyScrollRequest(const loka::core::Frame &target);
+  bool applyScrollRequest(const loka::app::ScrollDestination &destination);
 
 protected:
   virtual void onNativeFact(loka::app::scene::NodeLifecycleFact previous, loka::app::scene::NodeLifecycleFact next);
@@ -59,7 +59,7 @@ private:
   void applyDetachedPresentation();
   bool handleScroll(int bar, int command, int thumbPosition);
   bool readScrollInfo(int bar, SCROLLINFO &info) const;
-  int maximumOffset(const SCROLLINFO &info) const;
+  static int maximumOffset(const SCROLLINFO &info);
   void setVisualPosition(int bar, int value);
   class SettledPosition;
   /** Shared input/request commit: pre-read, set, read back, then publish the pair once. */

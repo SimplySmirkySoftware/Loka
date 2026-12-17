@@ -316,8 +316,17 @@ ToolboxScenePlatformController::layoutScrollView(loka::app::ScrollViewNode *scro
 
 bool ToolboxScenePlatformController::applyScrollViewRequest(loka::app::ScrollViewNode &node,
                                                             const ToolboxScrollViewLayoutResult &result,
-                                                            const loka::core::Frame &target)
+                                                            const loka::app::ScrollDestination &destination)
 {
-  this->applyViewportScrollRequest(node, result.rows, target);
+  if (destination.isEnd())
+  {
+    std::size_t index;
+    if (!result.rows.queryRow(loka::app::ScrollViewVisit::Y, index))
+      return false;
+    const short maximum = GetControlMaximum(this->scrollBarLedger_.scrollBarControls_[index].control);
+    this->applyViewportScrollRequest(node, result.rows, loka::core::Frame(destination.x(), maximum, 0, 0));
+  }
+  else
+    this->applyViewportScrollRequest(node, result.rows, destination.extentOrigin());
   return true;
 }

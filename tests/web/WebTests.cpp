@@ -12,6 +12,7 @@
 #include "support/LifecycleFactTestAccess.hpp"
 #include "testing/scene/SceneTestFlow.hpp"
 #include "app/nodes/nestable/ScrollView.hpp"
+#include "app/scene/state/RequestSettlement.hpp"
 #include "app/nodes/controls/PopupMenu.hpp"
 #include "app/nodes/controls/Card.hpp"
 #include "app/nodes/controls/ScrollBar.hpp"
@@ -203,6 +204,28 @@ namespace
       body.request.state()->unbind(&ScrollReposter::changed, &reposter);
       Access::scrollVisit(*ctx, seat);
       LOKA_VERIFY(body.request.get().isNone());
+
+      // 3a-5 flips this refusal when Web implements End.
+      const loka::core::Frame beforeEnd = body.viewport.get();
+      const int originX = row.originX, originY = row.originY;
+      LOKA_VERIFY(originY > 0 && row.extent > beforeEnd.height);
+      typedef loka::app::testing::SettleTrace<ScrollTarget, loka::core::Frame> ScrollTrace;
+      ScrollTrace::instance().clear();
+      const std::size_t callsBeforeEnd = webtest::calls.size();
+      body.request.set(loka::app::testing::scrollEnd());
+      Access::scrollVisit(*ctx, seat);
+      LOKA_VERIFY(body.request.get().isNone());
+      LOKA_VERIFY(ScrollTrace::instance().size() == 1);
+      LOKA_VERIFY(ScrollTrace::instance().at(0).count == 1
+                  && ScrollTrace::instance().at(0).seam[0] == SCROLL_UNAVAILABLE);
+      LOKA_VERIFY(row.originX == originX && row.originY == originY);
+      LOKA_VERIFY(body.viewport.get() == beforeEnd);
+      // The visit commits layout once. Applying the request would commit again.
+      unsigned commits = 0;
+      for (std::size_t i = callsBeforeEnd; i < webtest::calls.size(); ++i)
+        if (webtest::calls[i].find("commit-scroll:") == 0)
+          ++commits;
+      LOKA_VERIFY(commits == 1);
     }
     const loka::core::Frame before = body.viewport.get();
     webtest::scrollStatus = BOXLESS;

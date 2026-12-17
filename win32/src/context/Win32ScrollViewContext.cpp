@@ -264,15 +264,19 @@ class Win32ScrollViewContext::SettledPosition
 public:
   static SettledPosition settled(int bar)
   {
-    return SettledPosition(bar == SB_HORZ, bar == SB_VERT, false, 0, 0);
+    return SettledPosition(bar == SB_HORZ, bar == SB_VERT, READ_POSITION, 0, 0);
   }
   static SettledPosition moved(int bar, int value)
   {
-    return SettledPosition(bar == SB_HORZ, bar == SB_VERT, true, value, value);
+    return SettledPosition(bar == SB_HORZ, bar == SB_VERT, SET_POSITION, value, value);
   }
-  static SettledPosition requested(const loka::core::Frame &target, const loka::core::Frame &current)
+  static SettledPosition requested(const loka::app::ScrollDestination &destination, const loka::core::Frame &current)
   {
-    return SettledPosition(target.x != current.x, target.y != current.y, true, target.x, target.y);
+    const int x = destination.x();
+    if (destination.isEnd())
+      return SettledPosition(x != current.x, true, SET_VERTICAL_END, x, 0);
+    const int y = destination.extentOrigin().y;
+    return SettledPosition(x != current.x, y != current.y, SET_POSITION, x, y);
   }
   bool chooses(int bar) const
   {
@@ -280,22 +284,31 @@ public:
   }
   bool sets(int bar) const
   {
-    return this->move_ && this->chooses(bar);
+    return this->operation_ != READ_POSITION && this->chooses(bar);
   }
-  int value(int bar) const
+  int value(int bar, const SCROLLINFO &info) const
   {
+    if (bar == SB_VERT && this->operation_ == SET_VERTICAL_END)
+      return maximumOffset(info);
     return bar == SB_HORZ ? this->target_.x : this->target_.y;
   }
 
 private:
-  SettledPosition(bool x, bool y, bool move, int targetX, int targetY)
+  enum Operation
+  {
+    READ_POSITION,
+    SET_POSITION,
+    SET_VERTICAL_END
+  };
+  SettledPosition(bool x, bool y, Operation operation, int targetX, int targetY)
       : x_(x),
         y_(y),
-        move_(move),
+        operation_(operation),
         target_(targetX, targetY, 0, 0)
   {
   }
-  const bool x_, y_, move_;
+  const bool x_, y_;
+  const Operation operation_;
   const loka::core::Frame target_;
 };
 
@@ -364,7 +377,7 @@ bool Win32ScrollViewContext::readScrollInfo(int bar, SCROLLINFO &info) const
   return GetScrollInfo(target, bar, &info) != FALSE;
 }
 
-int Win32ScrollViewContext::maximumOffset(const SCROLLINFO &info) const
+int Win32ScrollViewContext::maximumOffset(const SCROLLINFO &info)
 {
   int maximum = info.nMax;
   if (info.nPage > 0)
@@ -402,6 +415,9 @@ void Win32ScrollViewContext::setVisualPosition(int bar, int value)
   info.cbSize = sizeof(info);
   info.fMask = SIF_POS;
   info.nPos = this->controller()->displayScale().scrollOffsetToNative(value);
+#ifdef TEST_BUILD
+  loka::win32::testing::recordScrollPositionArgument(info.nPos);
+#endif
   HWND target = this->nativeBar(bar);
   SetScrollInfo(target, bar, &info, TRUE);
 }
@@ -415,7 +431,7 @@ bool Win32ScrollViewContext::commitSettledPosition(const SettledPosition &select
       return false;
   for (int i = 0; i != 2; ++i)
     if (selection.sets(bars[i]))
-      this->setVisualPosition(bars[i], selection.value(bars[i]));
+      this->setVisualPosition(bars[i], selection.value(bars[i], info[i]));
   for (int i = 0; i != 2; ++i)
     if (selection.sets(bars[i]) && !this->readScrollInfo(bars[i], info[i]))
       return false;
@@ -429,10 +445,10 @@ bool Win32ScrollViewContext::commitSettledPosition(const SettledPosition &select
   return true;
 }
 
-bool Win32ScrollViewContext::applyScrollRequest(const loka::core::Frame &target)
+bool Win32ScrollViewContext::applyScrollRequest(const loka::app::ScrollDestination &destination)
 {
   const loka::core::Frame current = this->node_ ? this->node_->requestedOrigin() : loka::core::Frame();
-  return this->commitSettledPosition(SettledPosition::requested(target, current));
+  return this->commitSettledPosition(SettledPosition::requested(destination, current));
 }
 
 bool Win32ScrollViewContext::forwardMouseWheel(HWND root, UINT msg, WPARAM wParam, LPARAM lParam)

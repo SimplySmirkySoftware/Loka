@@ -32,6 +32,7 @@ void testMacScrollViewInsetsGrowTheHeightlessExtent();
 void testMacScrollViewInsetsRefuseAnExtentAboveShort();
 
 void testMacScrollRefusedViewport();
+void testMacScrollRequestEndUnavailable();
 void testMacScrollRequestBothAxesAndStoppedEcho();
 void testMacScrollRequestMissingDocumentAtApply();
 void testMacScrollRequestSmallDocument();
