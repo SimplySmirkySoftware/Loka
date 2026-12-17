@@ -260,6 +260,17 @@ void MacScrollViewContext::relayout(int x, int y, int width, int height)
   // after layout still lets AppKit report its native origin.
 }
 
+namespace
+{
+  CGFloat nativeMaximum(NSView *documentView, NSClipView *clipView, bool horizontal)
+  {
+    const NSSize document = [documentView frame].size;
+    const NSSize clip = [clipView bounds].size;
+    const CGFloat extent = horizontal ? document.width - clip.width : document.height - clip.height;
+    return extent > 0 ? extent : 0;
+  }
+} // namespace
+
 int MacScrollViewContext::commitScrollMetrics(int contentWidth,
                                               int contentHeight,
                                               int viewportHeight,
@@ -299,25 +310,32 @@ int MacScrollViewContext::commitScrollMetrics(int contentWidth,
   const CGFloat clipWidth = [scrollView contentSize].width;
   loka::macos::SetMacDocumentSize(
       scrollView, width > clipWidth ? width : clipWidth, projection.projectLength(0, contentHeight));
-  loka::macos::ScrollMacDocument(
-      documentView, projection.scrollOffsetToNative(clampedX), projection.scrollOffsetToNative(clamped));
+  NSClipView *clipView = [scrollView contentView];
+  const CGFloat nativeY = [clipView bounds].origin.y;
+  // Within the live range the input clamp is inert. Preserve the exact point
+  // when input already reports the requested fact at this projection.
+  const bool keepNativeY = nativeY >= 0 && nativeY <= nativeMaximum(documentView, clipView, false)
+                           && projection.scrollPositionToLu(nativeY) == requestedY;
+  const CGFloat y = keepNativeY ? nativeY : projection.scrollOffsetToNative(clamped).pt;
+  loka::macos::ScrollMacDocument(documentView, NSMakePoint(projection.scrollOffsetToNative(clampedX).pt, y));
   if (this->groundMove_ && !NSEqualPoints(previousOrigin, [[scrollView contentView] bounds].origin))
     this->groundMove_->receive(scrollView);
-  return clamped;
+  return this->reportedClipOffset(false);
 }
 
-bool MacScrollViewContext::applyScrollRequest(const loka::core::Frame &target)
+bool MacScrollViewContext::applyScrollRequest(const loka::app::ScrollDestination &destination)
 {
   NSScrollView *scrollView = (NSScrollView *)this->scrollView_;
-  NSView *documentView = scrollView ? [scrollView documentView] : nil;
-  if (!scrollView || !documentView)
+  NSView *documentView = [scrollView documentView];
+  NSClipView *clipView = [scrollView contentView];
+  if (!documentView || !clipView)
     return false;
   BoundsNotificationMute mute(*this);
-  // An unmoved axis's target is the current fact, which this visit's
-  // commitScrollMetrics already scrolled to, so only moving axes change.
   const loka::macos::MacProjection &projection = this->controller()->projection();
-  loka::macos::ScrollMacDocument(
-      documentView, projection.scrollOffsetToNative(target.x), projection.scrollOffsetToNative(target.y));
+  const CGFloat x = projection.scrollOffsetToNative(destination.x()).pt;
+  const CGFloat y = destination.isEnd() ? nativeMaximum(documentView, clipView, false)
+                                        : projection.scrollOffsetToNative(destination.extentOrigin().y).pt;
+  loka::macos::ScrollMacDocument(documentView, NSMakePoint(x, y));
   this->publishClipViewBoundsOrigin();
   return true;
 }
@@ -332,10 +350,8 @@ void MacScrollViewContext::publishClipViewBoundsOrigin()
   {
     return;
   }
-  const NSRect bounds = [[scrollView contentView] bounds];
-  const loka::macos::MacProjection &projection = this->controller()->projection();
-  const int x = this->clampOffset(projection.scrollPositionToLu(bounds.origin.x), this->maximumOffset(true));
-  const int y = this->clampOffset(projection.scrollPositionToLu(bounds.origin.y), this->maximumOffset(false));
+  const int x = this->reportedClipOffset(true);
+  const int y = this->reportedClipOffset(false);
   // Repeated native bounds notifications, including any delayed layout echo,
   // are same-value no-ops inside publishOrigin, the echo-loop breaker.
   if (this->node_)
@@ -369,21 +385,19 @@ int MacScrollViewContext::clampOffset(int value, int maximum) const
   return value;
 }
 
-int MacScrollViewContext::maximumOffset(bool horizontal) const
+int MacScrollViewContext::reportedClipOffset(bool horizontal) const
 {
   NSScrollView *scrollView = (NSScrollView *)this->scrollView_;
-  NSView *documentView = scrollView ? [scrollView documentView] : nil;
-  if (!scrollView || !documentView)
-  {
+  NSView *documentView = [scrollView documentView];
+  NSClipView *clipView = [scrollView contentView];
+  if (!documentView || !clipView)
     return 0;
-  }
-  const NSRect documentFrame = [documentView frame];
-  const NSRect clipBounds = [[scrollView contentView] bounds];
-  // One conversion of the native difference, the same one the origin uses:
-  // flooring document and clip separately loses a logical unit at 5/4.
-  const CGFloat extent = horizontal ? documentFrame.size.width - clipBounds.size.width
-                                    : documentFrame.size.height - clipBounds.size.height;
-  return extent > 0 ? this->controller()->projection().scrollPositionToLu(extent) : 0;
+
+  const NSPoint origin = [clipView bounds].origin;
+  const loka::macos::MacProjection &projection = this->controller()->projection();
+  // Convert the native difference once. Rounding the two sizes separately can lose a logical unit.
+  const int maximum = projection.scrollPositionToLu(nativeMaximum(documentView, clipView, horizontal));
+  return this->clampOffset(projection.scrollPositionToLu(horizontal ? origin.x : origin.y), maximum);
 }
 
 void MacScrollViewContext::handleScrollerStyleChange()

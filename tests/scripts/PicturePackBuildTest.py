@@ -225,6 +225,7 @@ def exercise_refusals(loka, work, generator, tools, source):
 
     def reject_tool(tool_pair, declaration_args, diagnostic):
         output = configure(source, tree, generator, loka, tool_pair, declaration_args, refusal=diagnostic)
+        assert "this machine's own architecture" in " ".join(output.split()), output
         commands = [line.strip() for line in output.splitlines() if line.strip().startswith("cmake ")]
         assert commands == host_commands, f"expected separate host build commands, got {commands!r}"
 
