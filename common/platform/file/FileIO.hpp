@@ -22,7 +22,7 @@ namespace loka
        * argument of fopen in the process ANSI code page, so UTF-8 bytes for a
        * path containing full-width characters name a file that does not exist
        * (#15). Targets whose narrow API already takes bytes keep using fopen,
-       * which AGENTS.md deliberately prefers on Classic paths.
+       * which docs/PlatformRules.md deliberately prefers on Classic paths.
        *
        * The caller owns the returned handle and must fclose it.
        *

@@ -1,7 +1,7 @@
 #include "MacDeferredDialogPresenter.hpp"
 
 // Library/core Objective-C: internal state goes through private accessors
-// (AGENTS.md, macOS Objective-C policy); the ivars are touched only by the
+// (docs/PlatformRules.md, macOS Objective-C policy); the ivars are touched only by the
 // accessors. owner is synthesized. timer's accessors are written by hand: a
 // synthesized retain setter calls objc_setProperty, which the Objective-C 1
 // runtime on Tiger does not have (#1302).

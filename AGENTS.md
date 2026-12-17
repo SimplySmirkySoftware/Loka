@@ -11,8 +11,9 @@ are authoritative for exact API and behavior. For proposals and for choosing
 between plausible implementations, follow [PHILOSOPHY.md](PHILOSOPHY.md).
 
 Keep this file under 32 KiB: Codex loads no more than that by default and drops
-the tail. Add a rule here as one or two sentences and a link. Counts, approvals,
-revisions, and coverage status stay in their own record and are linked, not copied.
+the tail. Add a rule here as one or two sentences and a link. Values
+that change as work lands, including counts, approvals, revisions, and coverage
+status, stay in their own record and are linked, not copied.
 
 ## Stop First
 - Hard stop unless explicitly justified: new `dangerously*` usage; cross-boundary mutable state sharing; Node/Boundary directly owning platform handles without a projection seam; raw callbacks/thunks stored across Boundary lifetimes; update-loop or lifecycle behavior changes without tests or TODO coverage; or a public API whose ownership/lifecycle meaning is ambiguous.
@@ -40,7 +41,7 @@ revisions, and coverage status stay in their own record and are linked, not copi
 - Use English for repository prose, including code comments, code-facing docs, and shipped API/design notes, unless the file already has an established localized convention. Non-English prose is otherwise for user conversation only. Use `/** ... */` for shipped concepts and contracts, `//` for local implementation notes.
 
 ## Ownership And State
-The full rules are in [Design rules: ownership and state](docs/DesignRules.md#ownership-and-state). Read that section for changes involving state, member variables, bindings, Flows, ownership, caches, teardown, document windows, list publication or consumption, structural replacement, blob production, or scheduling from a scheduler callback. In short:
+The full rules are in [Design rules: ownership and state](docs/DesignRules.md#ownership-and-state). Read that section for changes involving state, new variables (especially member fields), bindings, Flows, ownership, caches, teardown, document windows, list publication or consumption, structural replacement, blob production, or scheduling from a scheduler callback. In short:
 - Parent owns child-facing state and data by default. Cross-boundary sharing must be explicit and should use a meaningful owner or facade. `currentBoundary()` is the owner-side path, `findBoundary()` is direct-parent borrowed access only.
 - Prefer immutable completed values, small scopes, and one explicit owner for each mutation. If it is unclear whether a feature should favor immutable structure or measured mutation, confirm before implementing.
 - Do not add a primitive member (a `bool`, a counter, an index) to an existing type unless it has exactly one writer, its owner is its only reader, and it cannot be derived. [Gate 1 (6)](docs/ReviewPolicy.md#shape-review-gates)
@@ -66,16 +67,16 @@ The full rules are in [Design rules: design taste](docs/DesignRules.md#design-ta
 ## DSL And Composition
 - An application boundary composes once per mount. Values that change reach nodes as State props; structure that changes is a seat (Match/Show, Keyed). The kernel has no recompose door; do not reintroduce one. Read [DSL and composition](docs/DesignRules.md#dsl-and-composition) before changing either path.
 - For composition form, Props/Definition conventions, and example style, follow [docs/API_STYLE.md](docs/API_STYLE.md). Before changing lazy lists, read [their rules](docs/DesignRules.md#lazy-lists).
-- Loka compose should use DSL-style chaining; avoid local temporaries where possible. Prefer `this->` for member access.
+- Loka compose should use DSL-style chaining; avoid local temporaries where possible. Prefer `this->` for member access, consistently across the codebase.
 - Prefer `deferBind` for UI projection or lazy updates; use `bind` only when immediate recompute is required.
 - `dynamic_cast` is prohibited in DSL/scene code. Use virtual `asXxx()` methods or `NodeKind` checks. For type-specific Node access or default attr structs (small PODs, for 68k), read [Node and attr conventions](docs/DesignRules.md#node-and-attr-conventions).
 
 ## Platform Rules
-Core stays neutral; UI layers follow platform-native naming and conventions. Read the matching section before designing, editing, or reviewing **any** diff on that surface:
-- `win32/`, and Win32 APIs in tests and examples: [Win32 rules](docs/PlatformRules.md#win32). User-visible text and paths use the `W` entry points (the section lists the two exceptions), window classes use the matching `W` register/create/default family, and no path flattened to UTF-8 reaches a narrow CRT call. The compiler does not catch every violation, so scan the diff for them.
-- `apple/macos/`, macOS examples, and macOS build presets, editor tasks, and release scripts: [macOS rules](docs/PlatformRules.md#macos). Library/core is non-ARC, must run on Tiger's Objective-C 1 runtime, never uses `obj->ivar`, and synthesizes only `assign` properties.
-- `apple/toolbox/`, Classic UI, 68k hot paths, container choices for heap-allocated residents, and performance work: [Classic and performance rules](docs/PlatformRules.md#classic-and-performance). Classic UI uses Toolbox/Control Manager APIs; in Classic paths avoid Carbon/Cocoa, iostream-based file I/O, and transient data in DSL props. Optimize primarily for 68030-era hardware and avoid regressions on low-end 68k.
-- Mark every compatibility claim as either `build-verified` (compiles/links) or `runtime-verified` (launched/tested on target OS/hardware).
+Core stays neutral; UI layers should follow platform-native naming and conventions. Read the matching section before designing, editing, or reviewing **any** diff on that surface:
+- `win32/`, and Win32 API use or Windows file-path handling anywhere else (tests, examples, tools): [Win32 rules](docs/PlatformRules.md#win32). User-visible text and paths use the `W` entry points (the section lists the two exceptions), window classes use the matching `W` register/create/default family, and no path flattened to UTF-8 reaches a narrow CRT call. The compiler does not catch every violation, so scan the diff for them.
+- `apple/macos/`, library/core code built for macOS (including shared Apple code), macOS support claims, examples, build presets, editor tasks, and release scripts: [macOS rules](docs/PlatformRules.md#macos). Library/core is non-ARC, must run on Tiger's Objective-C 1 runtime, never uses `obj->ivar`, and synthesizes only `assign` properties.
+- `apple/toolbox/`, Classic UI, 68k hot paths, container choices for heap-allocated residents, and performance work: [Classic and performance rules](docs/PlatformRules.md#classic-and-performance). Classic UI uses Toolbox/Control Manager APIs; in Classic paths avoid Carbon/Cocoa, iostream-based file I/O, and transient data in DSL props. Optimize primarily for 68030-era hardware and the repository's supported platform baselines, and avoid regressions on low-end 68k.
+- Mark macOS compatibility claims, and every platform claim in a PR, as either `build-verified` (compiles/links) or `runtime-verified` (launched/tested on target OS/hardware).
 
 ## Review And Verification
 [docs/ReviewPolicy.md](docs/ReviewPolicy.md) is the one home of the review classes, gates, and evidence. Read the parts your class requires before designing, briefing, or reviewing. When a condition summarized here changes there, change both in the same edit. In short:
@@ -87,11 +88,11 @@ Core stays neutral; UI layers follow platform-native naming and conventions. Rea
 
 ## Debugging
 - When a test pins known-bad behavior, verify the mechanism by instrumentation before writing the pin comment; do not infer it from code reading alone.
-- A silent probe proves nothing until you show that it can fire: give it a positive control, or verify its placement against reality.
+- A silent probe proves nothing until you show that it can fire: give it a positive control, or verify its placement against reality ([how](docs/debugging.md#investigation-rules)).
 - For a cross-layer behavior change, a crash, a compose/dirty-routing regression, or a Classic app that quits silently, read [Investigation rules](docs/debugging.md#investigation-rules).
 
 ## Build And Test
 - Build and run the relevant tests before committing code or test changes whenever a runnable environment exists (e.g. Linux/WSL headless), even for "obviously correct" changes.
-- Keep every generated build tree under `build/` in purpose/platform-specific subfolders; `build/Testing` is the canonical test build (`cmake -S . -B build/Testing -DTEST_BUILD=ON`).
+- Keep every generated build tree under `build/` in purpose/platform-specific subfolders; `build/Testing` is the canonical test build (`cmake -S . -B build/Testing -DTEST_BUILD=ON`, then build/ctest from there).
 - Unmount a Retro68 `.dsk` before rebuilding. If Classic output looks corrupted or unchanged, unmount, rebuild, and retry first.
-- When adding or changing test-only access, simulating allocation or clone failure, working on or citing a compile-time contract pin, or adding an example target, read [Test and example conventions](CONTRIBUTING.md#test-and-example-conventions). Test hooks never live in production translation units.
+- When adding or changing test-only access, simulating allocation or clone failure, working on or citing a compile-time contract pin, or adding an example target, read [Test and example conventions](CONTRIBUTING.md#test-and-example-conventions). `TEST_BUILD`-only hooks never live in production translation units.
