@@ -6,14 +6,15 @@ namespace toolbox_host
 // Included by ToolboxHost.cpp: all OS control calls share this one model.
 namespace
 {
-  void RecordControl(ControlRef c, const char *operation, bool draws)
+  void RecordControl(ControlRef c, const char *operation, bool draws, short requestedValue = 0)
   {
     GrafPtr current;
     GetPort(&current);
     const Rect ownerClip = c->owner->native.clip;
     const Rect intersection = Intersection(c->rect, ownerClip);
     const bool painted = draws && !EmptyRect(&intersection);
-    const toolbox_host::ControlCall call = {operation, current, current->native.clip, ownerClip, painted, c->visible};
+    const toolbox_host::ControlCall call = {
+        operation, current, current->native.clip, ownerClip, painted, c->visible, requestedValue};
     c->calls.push_back(call);
   }
 } // namespace
@@ -77,8 +78,8 @@ void SetControlValue(ControlRef c, short value)
 {
   ++toolbox_host::controlCalls.values;
   toolbox_host::controlCalls.valueClip = toolbox_host::currentClip();
+  RecordControl(c, "value", c->visible, value);
   c->value = std::max(c->minimum, std::min(c->maximum, value));
-  RecordControl(c, "value", c->visible);
 }
 void HiliteControl(ControlRef c, short hilite)
 {
