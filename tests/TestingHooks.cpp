@@ -4,7 +4,6 @@
 // TEST_BUILD and must stay hook-free, while every test executable compiles
 // this file via LOKA_SHARED_TEST_SOURCES.
 #include "app/Menu.hpp"
-#include "app/nodes/nestable/ScrollViewRequests.hpp"
 #include "testing/app/URLReceiveTestHooks.hpp"
 #include "testing/app/TextInputCommitTestHooks.hpp"
 #include "testing/app/TextDocumentFileTestHooks.hpp"
@@ -19,16 +18,6 @@
 
 namespace loka
 {
-  namespace app
-  {
-    namespace testing
-    {
-      ScrollTarget scrollEnd()
-      {
-        return ScrollTarget(ScrollTarget::END, 0, 0);
-      }
-    } // namespace testing
-  } // namespace app
   namespace testing
   {
     namespace

@@ -2,6 +2,7 @@
 #define LOKA_LAZY_MATCH_TESTS_HPP
 
 void testChatLineMeasuresWrappedText();
+void testChatPostsEndOnOpen();
 void testLazyMatchCandidateOnlyRedirect();
 void testLazyMatchInstalledOnlyReturn();
 void testLazyMatchEqualHeightIdentity();

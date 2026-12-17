@@ -1,15 +1,29 @@
 #include "LazyMatchTests.hpp"
-#include "../example/LazyList/src/ChatLine.hpp"
-#include "../example/LazyList/src/LazyListModel.hpp"
-#include "app/nodes/nestable/LazyMatch.hpp"
+// Isolate the chat configuration from the fixed-row example in LazyListTests.cpp.
+#define LAZYLIST_VARIABLE_ROWS
+#define lazylist lazylist_chat_test
+#include "../example/LazyList/src/MainNode.hpp"
+#undef lazylist
+#include "app/scene/state/RequestSettlement.hpp"
 #include "platform/null/NullScenePlatformController.hpp"
 #include "platform/null/context/NullTextContext.hpp"
 #include "support/TestVerify.hpp"
 #include "testing/scene/SceneTestFlow.hpp"
 
+namespace lazylist_chat_test
+{
+  namespace testing
+  {
+    void cardConstructed(short)
+    {
+      LOKA_VERIFY(false); // The chat builds ChatLine nodes for all three arms.
+    }
+  } // namespace testing
+} // namespace lazylist_chat_test
+
 namespace
 {
-  using namespace lazylist;
+  using namespace lazylist_chat_test;
   using namespace loka::app;
   using namespace loka::app::scene;
   using namespace loka::core;
@@ -139,4 +153,22 @@ void testChatLineMeasuresWrappedText()
   int height = -1;
   typedef ChatLine<CardProps::USER> User;
   LOKA_VERIFY(!lazy_view_detail::ItemHeight<User>::read(User(shortMessage), kCellWidth, 0, height) && height == -1);
+}
+
+void testChatPostsEndOnOpen()
+{
+  LazyListModel model;
+  NullScenePlatformController platform;
+  Scene scene(Boundary<MainNode>(MainProps(&model)));
+  typedef loka::app::testing::SettleTrace<ScrollTarget, Frame> Trace;
+  Trace &trace = Trace::instance();
+  trace.clear();
+  scene.mount(&platform);
+  SceneTestAccess::updateAttached(scene, true);
+  scene.flushInvalidation();
+  LOKA_VERIFY(trace.size() > 0);
+  LOKA_VERIFY(trace.at(0).count == 1 && trace.at(0).takes[0].requested() == ScrollTarget::End());
+  SceneTestAccess::unmount(scene);
+  scene.flushInvalidation();
+  platform.drainNativeRetirements();
 }

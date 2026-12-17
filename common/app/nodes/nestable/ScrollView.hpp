@@ -115,8 +115,7 @@ namespace loka
       }
 
       /** Takes one post at its first eligible visit. A refused visit takes and
-          drops it; a retained re-entry's first visit may jump. Null delivers
-          requests; native rail delivery follows in subsequent PRs. */
+          drops it; a retained re-entry's first visit may jump. */
       ScrollViewProps &scrollTo(scene::Request<ScrollTarget> &value)
       {
         this->scrollTo_ = scene::RequestBinding<ScrollTarget>(this->requestSeat(value));

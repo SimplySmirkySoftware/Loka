@@ -268,7 +268,7 @@ namespace
       body.request.set(ScrollTarget::Origin(37, 12));
       Access::scrollVisit(*ctx, seat);
       webtest::endAdjustment = 1;
-      body.request.set(loka::app::testing::scrollEnd());
+      body.request.set(loka::app::ScrollTarget::End());
       Access::scrollVisit(*ctx, seat);
       const int end = row.extent - body.viewport.get().height + 1;
       LOKA_VERIFY(body.request.get().isNone() && row.originY == end);
@@ -294,12 +294,12 @@ namespace
       // A larger bottom inset grows the document at the same viewport size.
       ctx->owner()->asScrollViewNode()->props.contentInsets(ScrollViewContentInsets::of(7, 45));
       webtest::endAdjustment = -1;
-      body.request.set(loka::app::testing::scrollEnd());
+      body.request.set(loka::app::ScrollTarget::End());
       Access::scrollVisit(*ctx, seat);
       LOKA_VERIFY(row.originY > end && row.originY == row.extent - body.viewport.get().height - 1);
       LOKA_VERIFY(body.viewport.get().y == row.originY - 7);
       webtest::appliedY = static_cast<int>(row.originY) - 3;
-      body.request.set(loka::app::testing::scrollEnd());
+      body.request.set(loka::app::ScrollTarget::End());
       Access::scrollVisit(*ctx, seat);
       LOKA_VERIFY(body.viewport.get().y == webtest::appliedY - 7);
       webtest::appliedY = -1;
@@ -338,7 +338,7 @@ namespace
     LOKA_VERIFY(row.documentWidth == 167 && body.viewport.get().height == 82);
     {
       loka::core::Operation turn;
-      body.request.set(loka::app::testing::scrollEnd());
+      body.request.set(loka::app::ScrollTarget::End());
     }
     session.wake(IMMEDIATE, 4);
     LOKA_VERIFY(body.request.get().isNone() && row.originX == 0 && row.originY == row.extent - 82);

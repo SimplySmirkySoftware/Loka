@@ -154,7 +154,7 @@ namespace
       f.content->props = Box().width(400).height(700).props;
     const unsigned setters = toolbox_host::controlCalls.values;
     const unsigned writes = f.writes;
-    f.storage.request.set(loka::app::testing::scrollEnd());
+    f.storage.request.set(loka::app::ScrollTarget::End());
     f.visit();
     f.result(SCROLL_OK);
     const short maximum = GetControlMaximum(vertical);
@@ -182,7 +182,7 @@ namespace
     ProjectionClipScopeGuard guard(f.controller.projectionParentScopes_, scope);
     const unsigned setters = toolbox_host::controlCalls.values;
     const unsigned writes = f.writes;
-    f.storage.request.set(loka::app::testing::scrollEnd());
+    f.storage.request.set(loka::app::ScrollTarget::End());
     f.visit();
     LOKA_VERIFY(f.controller.scrollControl(1).control->calls.size() == horizontalCalls);
     if (verticalShown)
@@ -245,7 +245,7 @@ namespace
     LOKA_VERIFY(GetControlValue(controller.scrollControl(2).control) == 90);
     LOKA_VERIFY(GetControlValue(controller.scrollControl(3).control) == 65);
 
-    second.request.set(loka::app::testing::scrollEnd());
+    second.request.set(loka::app::ScrollTarget::End());
     LayoutNode(&root, state, &controller, 0);
     LOKA_VERIFY(second.request.get().isNone());
     const short secondMaximum = GetControlMaximum(controller.scrollControl(2).control);
@@ -278,7 +278,7 @@ namespace
     const unsigned writes = f.writes;
     LOKA_VERIFY(f.controller.scrollControl(0).control->visible && f.controller.scrollControl(0).control->hilite == 255);
     if (end)
-      f.storage.request.set(loka::app::testing::scrollEnd());
+      f.storage.request.set(loka::app::ScrollTarget::End());
     else
       f.post(0, 50);
     f.visit();

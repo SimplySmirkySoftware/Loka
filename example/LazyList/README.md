@@ -58,17 +58,15 @@ Toolbox/MAME, macOS and Win32 runtime checks are completed.
 
 The Scene owns the ScrollView offset fact, written only through the rail result
 door. One immediate binding reports that fact to the model's viewport operation;
-LazyView borrows the resulting viewport. The former Prev/Next buttons are removed:
-ScrollView's programmatic request door is not consumed by the rails yet, and the
-example does not simulate a request by writing a rail fact. Null page/clamp pins
+LazyView borrows the resulting viewport. Null page/clamp pins
 publish through the same result door as native scrolling.
 
 ## VariableList
 
 The companion LokaVariableList target shows user messages, bot replies and day
 headers through three LazyMatch arms. The ScrollView reports its viewport to
-the list. Each row measures its message text through the offer and grows when
-the text wraps. The padded height is clamped to a 28-pixel minimum, so a
+the list. When the chat opens it posts `ScrollTarget::End()` once. Each row
+measures its message text through the offer and grows when the text wraps. The padded height is clamped to a 28-pixel minimum, so a
 256-pixel viewport and one margin row per side fit the 13-row reservation even
 at an unaligned scroll origin. The edit buttons use the same list operations as
 the fixed-grid example. Build
