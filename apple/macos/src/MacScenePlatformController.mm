@@ -1047,10 +1047,7 @@ bool MacScenePlatformController::applyScrollViewRequest(loka::app::ScrollViewNod
                                                         const ScrollViewLayoutResult &,
                                                         const loka::app::ScrollDestination &destination)
 {
-  // 3a-4 macOS implements vertical End.
-  if (destination.isEnd())
-    return false;
-  return static_cast<MacScrollViewContext *>(node.getContext())->applyScrollRequest(destination.extentOrigin());
+  return static_cast<MacScrollViewContext *>(node.getContext())->applyScrollRequest(destination);
 }
 
 MacScenePlatformController::LayoutNodeResult

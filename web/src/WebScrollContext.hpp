@@ -19,10 +19,19 @@ public:
         axes_(axes)
   {
   }
-  /** Cost: layout/request/input once; clamps two coordinates against this value. */
-  loka::core::Frame clamp(int x, int y) const;
+  enum CommitKind
+  {
+    ReplayLayout,
+    ApplyRequest
+  };
+  /** Reports a rounded native sample in representable extent coordinates. */
+  loka::core::Frame reportedOrigin(int x, int y) const;
   /** Cost: successful traversal or request once; one adapter row, one synchronous commit. */
-  int commit(loka::web::Token token, int x, int y, int &appliedX, int &appliedY) const;
+  int commit(loka::web::Token token,
+             const loka::app::ScrollDestination &target,
+             CommitKind kind,
+             int &appliedX,
+             int &appliedY) const;
   int width() const
   {
     return this->viewportWidth_;
@@ -36,6 +45,7 @@ private:
   const loka::core::Frame rect_;
   const int documentWidth_, extent_, viewportWidth_, viewportHeight_;
   const loka::app::ScrollViewVisit axes_;
+  int boundedX(int x) const;
 };
 /** Nestable receiver. Native scroll input reports facts without writing the DOM. */
 class WebScrollContext : public WebResourceContext
@@ -50,7 +60,7 @@ public:
   /** Layout once per successful traversal; one commit, then one publication. */
   bool commit(WebScrollMetrics *candidate);
   /** Request once per taken target; replays only completed geometry. */
-  bool apply(const loka::core::Frame &target);
+  bool apply(const loka::app::ScrollDestination &target);
   /** Input ingress/dispatch once each; own facts plus owning root admission. */
   bool active() const;
   /** One native input; clamps against completed metrics and publishes once. */

@@ -53,7 +53,8 @@ namespace webtest
     uint32_t parent;
     bool hidden, enabled, projected, revoked;
     int width, height;
-    int x, y, documentWidth, extent, originX, originY;
+    int x, y, documentWidth, extent, originX;
+    double originY;
     std::string text;
     std::vector<int> runs;
     std::pair<loka::core::Frame, int> cardBody;
@@ -87,6 +88,7 @@ namespace webtest
   extern int failMetrics, failAdvance, metricAscent, metricDescent;
   extern std::vector<std::vector<int> > metricDescriptors, advanceDescriptors;
   extern std::vector<std::string> measurementOrder, measuredText;
+  extern double endAdjustment;
   extern int scrollStatus, appliedX, appliedY, gutterVertical, gutterHorizontal;
   extern bool geometryMeasurable, textService;
   extern int skinSelection;
