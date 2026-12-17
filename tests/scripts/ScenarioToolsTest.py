@@ -696,6 +696,11 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
         enabled = {name for name in configure
                    if resolve_preset_cache(configure, name).get("LOKA_FIELD_GUIDE") == "ON"}
         self.assertEqual(enabled, {"macos-debug", "macos-standalone-debug", "win32-debug", "win32-standalone-debug"})
+        # The field guide key of mame-dev-disk-app turns the option on in the
+        # ordinary Retro68 tree; a later plain configure there turns it off again.
+        for name in configure:
+            if name.startswith("retro68-") and not configure[name].get("hidden"):
+                self.assertEqual(resolve_preset_cache(configure, name).get("LOKA_FIELD_GUIDE"), "OFF", name)
 
         root = (pathlib.Path(PROJECT_DIR) / "CMakeLists.txt").read_text()
         directory = "add_subdirectory(example/DocumentPage)"

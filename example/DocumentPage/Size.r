@@ -35,8 +35,9 @@ resource 'SIZE' (-1) {
 	704 * 1024	/* minimum */
 #else
 	/* PPC is build-verified only and unmeasured. With virtual memory off the
-	   Process Manager adds the code fragment (899197 B) to this partition,
-	   so the values are the 68K need plus that fragment, rounded up. */
+	   Process Manager adds the code fragment to this partition; the values
+	   are the 68K need plus the whole PEF file (899197 B, an upper bound of
+	   the fragment), rounded up. */
 	2048 * 1024,	/* preferred */
 	1536 * 1024	/* minimum */
 #endif
