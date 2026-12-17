@@ -903,7 +903,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   loka_enable_warnings(LokaToolboxScrollRequestTests)
   set_target_properties(LokaToolboxScrollRequestTests PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
   add_test(NAME testToolboxTextHeight COMMAND LokaToolboxScrollRequestTests text-height)
-  foreach(_scroll_request_case y-clamp-short y-clamp-shrink y-clamp-grow range-row range-frame range-carousel empty-rows own-rows delivery end-unavailable clamp cancel input creation heightless no-horizontal stale clipped borrow render two-visits mount zero-range late-refusal)
+  foreach(_scroll_request_case y-clamp-short y-clamp-shrink y-clamp-grow range-row range-frame range-carousel empty-rows own-rows delivery end end-grow end-clipped end-y-only end-zero-range clamp cancel input creation heightless no-horizontal stale clipped borrow render two-visits mount zero-range late-refusal)
     add_test(NAME testToolboxScrollRequest_${_scroll_request_case}
       COMMAND LokaToolboxScrollRequestTests ${_scroll_request_case})
   endforeach()
