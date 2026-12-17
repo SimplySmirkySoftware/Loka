@@ -277,7 +277,11 @@ uses content coordinates. `End()` requests the vertical end on that visit
 and keeps X from the viewport fact at application. It is unavailable without
 a vertical axis. Validation resolves the destination once and application uses
 that value. The viewport fact is the sole report of the applied position.
-Later content growth does not trigger another End. See [targets](../common/app/nodes/nestable/ScrollViewRequests.hpp)
+Later content growth does not trigger another End.
+Known gap: a variable-height LazyList reports content height 0 on its first
+visit (rows are measured once the width is known), so a request posted before
+that visit is taken against a zero range. Holding requests until the content
+is measured is the next design page. See [targets](../common/app/nodes/nestable/ScrollViewRequests.hpp)
 and [validation and application](../common/app/nodes/nestable/ScrollViewSettlement.hpp).
 
 | Rail | How the visit applies End |

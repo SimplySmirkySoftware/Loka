@@ -45,9 +45,6 @@ namespace lazylist
     {
       assert(p.model);
       this->state(this->viewport_, loka::core::Frame(0, p.model->viewport().get().y, 0, 0));
-#ifdef LAZYLIST_VARIABLE_ROWS
-      this->state(this->scrollTo_, loka::app::ScrollTarget::End());
-#endif
       this->state(this->result_,
                   loka::core::String::Literal(p.model->attachment() != loka::core::ATTACH_OK ? "List allocation refused"
                                               : p.model->cards.capacity() > LOKA_LAZYFLEX_MAX_ITEMS
@@ -89,17 +86,13 @@ namespace lazylist
     void declareList(loka::app::scene::NodeComposition &c, const loka::app::scene::NodeDefinitionBase &cards)
     {
       using namespace loka::app;
-      ScrollView scroll(this->viewport_);
-#ifdef LAZYLIST_VARIABLE_ROWS
-      scroll.scrollTo(this->scrollTo_);
-#endif
       c.declare(Box().padding(kMargin)
                 << (Column() << (Box().size(kCellWidth, 40)
                                  << (Row() << Button("Rename #3", &this->rename_).TEST_ID("LazyList.Rename")
                                            << Button("Remove first", &this->remove_).TEST_ID("LazyList.Remove")
                                            << Button("Insert top", &this->insert_).TEST_ID("LazyList.Insert")
                                            << Button("Move first to end", &this->move_).TEST_ID("LazyList.Move")))
-                             << (Box().size(kCellWidth, kViewportHeight) << (scroll << cards))
+                             << (Box().size(kCellWidth, kViewportHeight) << (ScrollView(this->viewport_) << cards))
                              << Text(this->result_.state()).TEST_ID("LazyList.Result")));
     }
 
@@ -171,9 +164,6 @@ namespace lazylist
 
     loka::app::scene::NodeState<loka::core::String> result_;
     loka::app::scene::NodeState<loka::core::Frame> viewport_;
-#ifdef LAZYLIST_VARIABLE_ROWS
-    loka::app::scene::Request<loka::app::ScrollTarget> scrollTo_;
-#endif
     loka::core::EmitterState rename_, remove_, insert_, move_;
   };
 } // namespace lazylist

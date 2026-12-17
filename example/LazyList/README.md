@@ -65,8 +65,8 @@ publish through the same result door as native scrolling.
 
 The companion LokaVariableList target shows user messages, bot replies and day
 headers through three LazyMatch arms. The ScrollView reports its viewport to
-the list. When the chat opens it posts `ScrollTarget::End()` once. Each row
-measures its message text through the offer and grows when the text wraps. The padded height is clamped to a 28-pixel minimum, so a
+the list. Each row measures its message text through the offer and grows when
+the text wraps. The padded height is clamped to a 28-pixel minimum, so a
 256-pixel viewport and one margin row per side fit the 13-row reservation even
 at an unaligned scroll origin. The edit buttons use the same list operations as
 the fixed-grid example. Build

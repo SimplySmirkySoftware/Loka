@@ -1208,19 +1208,22 @@ Toolbox and Win32 hide their bars and macOS keeps its scroller at zero height. T
 is a horizontal range. The user's bar and wheel input publishes into the same
 `Frame`.
 
-To open a chat at its last message, declare a
-`scene::Request<ScrollTarget> scrollTo_` member, initialise it with
-`this->state(this->scrollTo_, ScrollTarget::End())`, and compose
-`ScrollView(this->viewport_).scrollTo(this->scrollTo_)`. End scrolls to the
-vertical end available when the request is applied and keeps the current
-horizontal position. Later messages leave the position alone. To jump again,
-post `this->scrollTo_.set(ScrollTarget::End())`. A view without a vertical
-axis cannot apply End.
+To jump to the last row, declare a `scene::Request<ScrollTarget> scrollTo_`
+member, initialise it with `this->state(this->scrollTo_, ScrollTarget::None())`,
+compose `ScrollView(this->viewport_).scrollTo(this->scrollTo_)`, and post
+`this->scrollTo_.set(ScrollTarget::End())`. End scrolls to the vertical end
+available when the request is applied and keeps the current horizontal
+position. Later content leaves the position alone; post End again to follow it.
+A view without a vertical axis cannot apply End.
+
+A list of [rows of different heights](#vertical-rows-of-different-heights) has
+no height until it is first shown, so End posted while the view opens lands at
+the top. Opening a chat at its last message is not supported yet.
 
 Use `ScrollTarget::Top()` to expose the top gap or `ScrollTarget::Origin(x, y)`
 for a position in content coordinates. If several requests are pending for the
 same view, the latest wins. Read the viewport to see where the view landed.
-[Chat example](../example/LazyList/src/MainNode.hpp) · [Scroll targets](../common/app/nodes/nestable/ScrollViewRequests.hpp)
+[Scroll targets](../common/app/nodes/nestable/ScrollViewRequests.hpp)
 
 ### Vertical rows of different heights
 
