@@ -7,13 +7,6 @@ namespace loka
 {
   namespace app
   {
-#ifdef TEST_BUILD
-    class ScrollTarget;
-    namespace testing
-    {
-      ScrollTarget scrollEnd();
-    }
-#endif
     /** One coalescable destination, in content coordinates; Top exposes the top gap. */
     class ScrollTarget
     {
@@ -31,6 +24,12 @@ namespace loka
       static ScrollTarget Top()
       {
         return ScrollTarget(TOP, 0, 0);
+      }
+      /** Requests the vertical end the rail reports at application, keeping X from the current viewport fact.
+          This one-shot request does not follow later content growth. A visit without a vertical axis refuses it. */
+      static ScrollTarget End()
+      {
+        return ScrollTarget(END, 0, 0);
       }
       static ScrollTarget Origin(int x, int y)
       {
@@ -63,9 +62,6 @@ namespace loka
       }
 
     private:
-#ifdef TEST_BUILD
-      friend ScrollTarget testing::scrollEnd();
-#endif
       enum Kind
       {
         NONE,

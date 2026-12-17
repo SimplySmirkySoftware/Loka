@@ -58,9 +58,7 @@ Toolbox/MAME, macOS and Win32 runtime checks are completed.
 
 The Scene owns the ScrollView offset fact, written only through the rail result
 door. One immediate binding reports that fact to the model's viewport operation;
-LazyView borrows the resulting viewport. The former Prev/Next buttons are removed:
-ScrollView's programmatic request door is not consumed by the rails yet, and the
-example does not simulate a request by writing a rail fact. Null page/clamp pins
+LazyView borrows the resulting viewport. Null page/clamp pins
 publish through the same result door as native scrolling.
 
 ## VariableList

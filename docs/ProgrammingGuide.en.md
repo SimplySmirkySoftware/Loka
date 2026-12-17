@@ -1169,7 +1169,7 @@ The design goal is that memory and lifecycle are visible from the DSL structure.
 origin into it. `x` and `y` are the **content** point shown at the seat's
 top-left corner, not the seat rect. After the first layout, `width` and
 `height` report the visible content size (seat minus scroll bars), in the same
-content units; insets do not shrink it. The Null, Toolbox, Win32 and macOS rails report it.
+content units; insets do not shrink it. The Null, Toolbox, Win32, macOS and Web rails report it.
 `contentInsets(top, bottom)` also keeps the vertical bar clear of those rows at
 the viewport edges on Toolbox, Win32 and macOS; it does not move the horizontal bar or
 shrink the clip.
@@ -1186,7 +1186,7 @@ The state is the rail's result channel: layout publishes origin and visible size
 on reporting rails; input publishes origin while preserving size. Null has no
 maximum clamp. An unchanged fact publishes nothing, so layout settles after a
 size change.
-The initial value is the only origin the app chooses.
+The app supplies the initial viewport and requests later moves through `scrollTo`.
 
 The vertical range is the content height. The horizontal range exists only when
 content overflows the width it is offered: a declared width (including a
@@ -1206,11 +1206,27 @@ default: Grid rows overlap, an undeclared RectSurface is 0, and TextEditor is
 The vertical bar is normally present. When inset clearance leaves no track,
 Toolbox and Win32 hide their bars and macOS keeps its scroller at zero height. The horizontal bar appears only while there
 is a horizontal range. The user's bar and wheel input publishes into the same
-`Frame`. `ScrollView` does not consume application scroll intent yet
-(`scrollTo`, #537): there is no sanctioned door for an app to move the viewport,
-and writing the fact state yourself makes the app a second writer of a rail
-result channel (a recorded debt in SimpleViewer, not a pattern). The rails'
-ranges, bars and commit rules are in [ScrollViewDesign.md](ScrollViewDesign.md).
+`Frame`.
+
+To jump to the last row, declare a `scene::Request<ScrollTarget> scrollTo_`
+member, initialise it with `this->state(this->scrollTo_, ScrollTarget::None())`,
+compose `ScrollView(this->viewport_).scrollTo(this->scrollTo_)`, and post
+`this->scrollTo_.set(ScrollTarget::End())`. End scrolls to the vertical end
+available when the request is applied and keeps the current horizontal
+position. Later content growth does not trigger another End; post End again
+to move to the new bottom.
+A view without a vertical axis cannot apply End.
+
+A list of [rows of different heights](#vertical-rows-of-different-heights)
+measures its rows only once it knows its width. If the view opens before that
+width is known, an End posted while it opens is used up while the list is still
+empty, and the view stays at the top. Opening such a list at its last row is not
+supported yet.
+
+Use `ScrollTarget::Top()` to expose the top gap or `ScrollTarget::Origin(x, y)`
+for a position in content coordinates. If several requests are pending for the
+same view, the latest wins. Read the viewport to see where the view landed.
+[Scroll targets](../common/app/nodes/nestable/ScrollViewRequests.hpp)
 
 ### Vertical rows of different heights
 
