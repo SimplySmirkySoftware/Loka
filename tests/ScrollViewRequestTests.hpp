@@ -17,7 +17,6 @@ namespace scroll_request_tests
 {
   using namespace loka::app;
   using namespace loka::app::scene;
-  using loka::app::testing::scrollEnd;
   using loka::core::Frame;
   class Storage : private HeadlessStateOwner
   {
@@ -96,7 +95,7 @@ namespace scroll_request_tests
   {
     Request<ScrollTarget> &request = *static_cast<Request<ScrollTarget> *>(data);
     if (request.get().isNone())
-      request.set(scrollEnd());
+      request.set(ScrollTarget::End());
   }
 
   class Presenter : public NullScenePlatformController
@@ -248,14 +247,17 @@ inline void testScrollEndNullGeometry()
   Fixture f;
   const LayoutState state = bounds(41);
   f.node.addChild(new BoxNode(Box().height(8).props));
-  f.storage.request.set(scrollEnd());
+  f.storage.request.set(ScrollTarget::End());
   f.platform.projectLayoutForTesting(&f.node, state);
   LOKA_VERIFY(f.storage.viewport.get() == Frame(0, -12, 80, 30));
 
   f.node.addChild(new BoxNode(Box().height(52).props));
+  f.platform.projectLayoutForTesting(&f.node, state);
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(0, -12, 80, 30)); // Growth alone does not post another End.
+
   f.storage.request.set(ScrollTarget::Top());
-  f.storage.request.set(scrollEnd());
-  f.storage.request.set(scrollEnd());
+  f.storage.request.set(ScrollTarget::End());
+  f.storage.request.set(ScrollTarget::End());
   f.node.publishOrigin(17, 12);
   VisitTrace::instance().clear();
   f.platform.projectLayoutForTesting(&f.node, state);
@@ -263,16 +265,16 @@ inline void testScrollEndNullGeometry()
   verifyVisitTrace(SCROLL_OK, Frame(17, 0, 80, 30), Frame(17, 45, 80, 30));
   LOKA_VERIFY(f.storage.request.get().isNone());
 
-  f.storage.request.state()->bind(&moveOnClear, &f, false);
-  f.storage.request.set(scrollEnd());
-  f.platform.projectLayoutForTesting(&f.node, state);
-  LOKA_VERIFY(f.storage.viewport.get() == Frame(23, 45, 80, 30));
-  f.storage.request.state()->unbind(&moveOnClear, &f);
-
-  f.storage.request.set(scrollEnd());
+  f.storage.request.set(ScrollTarget::End());
   f.storage.request.set(ScrollTarget::Top());
   f.platform.projectLayoutForTesting(&f.node, state);
   LOKA_VERIFY(f.storage.viewport.get() == Frame(0, -12, 80, 30));
+
+  f.storage.request.state()->bind(&moveOnClear, &f, false);
+  f.storage.request.set(ScrollTarget::End());
+  f.platform.projectLayoutForTesting(&f.node, state);
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(23, 45, 80, 30));
+  f.storage.request.state()->unbind(&moveOnClear, &f);
 
   f.storage.request.set(ScrollTarget::Origin(17, 900));
   f.platform.projectLayoutForTesting(&f.node, state);
@@ -280,7 +282,7 @@ inline void testScrollEndNullGeometry()
 
   LayoutState heightless = bounds(-20);
   heightless.height = 0;
-  f.storage.request.set(scrollEnd());
+  f.storage.request.set(ScrollTarget::End());
   f.platform.projectLayoutForTesting(&f.node, heightless);
   LOKA_VERIFY(f.storage.viewport.get() == Frame(17, 75, 80, 0));
 }
@@ -301,7 +303,7 @@ inline void testScrollEndNullRange()
   const Frame before(7, 8, 80, 30);
   LOKA_VERIFY(f.storage.viewport.get() == before);
   VisitTrace::instance().clear();
-  f.storage.request.set(scrollEnd());
+  f.storage.request.set(ScrollTarget::End());
   f.visit();
   verifyVisitTrace(SCROLL_UNAVAILABLE, before, before);
   LOKA_VERIFY(f.storage.request.get().isNone());
@@ -309,7 +311,7 @@ inline void testScrollEndNullRange()
   // A document taller than SHRT_MAX can still have a representable last origin.
   LayoutState state = bounds();
   state.height = 38;
-  f.storage.request.set(scrollEnd());
+  f.storage.request.set(ScrollTarget::End());
   f.platform.projectLayoutForTesting(&f.node, state);
   LOKA_VERIFY(f.storage.viewport.get() == Frame(7, SHRT_MAX - 2, 80, 38));
 }
@@ -339,7 +341,7 @@ inline void testScrollEndUnreachedAndReposted()
   Fixture f;
   f.node.addChild(new BoxNode(Box().height(60).props));
   ScrollViewNode other(ScrollViewProps(f.storage.otherViewport).scrollTo(f.storage.other));
-  f.storage.other.set(scrollEnd());
+  f.storage.other.set(ScrollTarget::End());
   f.storage.request.state()->bind(&postEndOnClear, &f.storage.request, false);
   f.storage.request.set(ScrollTarget::Top());
   VisitTrace::instance().clear();
@@ -348,13 +350,13 @@ inline void testScrollEndUnreachedAndReposted()
   const loka::app::testing::SettleTraceRow<ScrollTarget, Frame> &row = VisitTrace::instance().at(0);
   LOKA_VERIFY(row.count == 2 && row.seam[0] == SCROLL_OK && row.seam[1] == SCROLL_OK);
   LOKA_VERIFY(row.takes[0].requested() == ScrollTarget::Top());
-  LOKA_VERIFY(row.takes[1].requested() == scrollEnd());
+  LOKA_VERIFY(row.takes[1].requested() == ScrollTarget::End());
   LOKA_VERIFY(f.storage.viewport.get() == Frame(0, 33, 80, 30));
-  LOKA_VERIFY(f.storage.request.get() == scrollEnd());
+  LOKA_VERIFY(f.storage.request.get() == ScrollTarget::End());
   f.storage.request.state()->unbind(&postEndOnClear, &f.storage.request);
   f.visit();
   LOKA_VERIFY(f.storage.request.get().isNone());
-  LOKA_VERIFY(f.storage.other.get() == scrollEnd());
+  LOKA_VERIFY(f.storage.other.get() == ScrollTarget::End());
   f.platform.projectLayoutForTesting(&other, bounds());
   LOKA_VERIFY(f.storage.other.get().isNone());
 }
@@ -366,10 +368,10 @@ inline void testScrollEndVisitUnavailable()
   VisitController platform(VisitController::APPLY_ORIGIN);
   const VisitResult noVertical(ScrollViewVisit::succeededWithNativeAxes(true, false));
   ScrollViewVisitSeat<VisitController, VisitResult> seat(platform, noVertical, &VisitController::apply);
-  LOKA_VERIFY(seat.validate(f.node, scrollEnd()) == SCROLL_UNAVAILABLE);
+  LOKA_VERIFY(seat.validate(f.node, ScrollTarget::End()) == SCROLL_UNAVAILABLE);
   LOKA_VERIFY(seat.validate(f.node, ScrollTarget::Origin(0, 0)) == SCROLL_OK);
   const ScrollViewVisit verticalOnly = ScrollViewVisit::succeededWithNativeAxes(false, true);
-  f.storage.request.set(scrollEnd());
+  f.storage.request.set(ScrollTarget::End());
   VisitTrace::instance().clear();
   SettleScrollViewVisit(platform, &VisitController::layoutWithAxes, &VisitController::apply, &f.node, verticalOnly);
   LOKA_VERIFY(platform.applications() == 1);

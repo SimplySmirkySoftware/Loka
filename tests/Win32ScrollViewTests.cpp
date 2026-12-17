@@ -1708,7 +1708,7 @@ namespace
     {
       this->observed.values.clear();
       ScrollTrace::instance().clear();
-      this->storage.request.set(loka::app::testing::scrollEnd());
+      this->storage.request.set(loka::app::ScrollTarget::End());
     }
     void result(ScrollRequestResult expected)
     {
