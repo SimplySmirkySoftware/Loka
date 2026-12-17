@@ -214,6 +214,15 @@
       "preLaunchTask": "Build: Win32 Tutorial"
     },
     {
+      "name": "Run (Windows FieldGuide)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/win32/Debug/example/DocumentPage/LokaFieldGuideWin32.exe",
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "preLaunchTask": "Build: Win32 FieldGuide"
+    },
+    {
       "name": "Run (Windows SmirkyCard)",
       "type": "cppvsdbg",
       "request": "launch",
