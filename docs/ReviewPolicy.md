@@ -1,7 +1,7 @@
 # Review Policy
 
-`AGENTS.md` states when each review step is required. This document holds the
-procedure, the catalogs, and the worked examples behind those lines: the review
+`AGENTS.md` carries a short summary of these steps. This document states when
+each one is required and holds the procedure, the catalogs, and the worked examples behind those lines: the review
 classes, the two shape review gates, the lifecycle review questions, the
 complexity gate, and the verification policy. It is itself a class C source.
 

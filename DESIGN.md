@@ -20,7 +20,7 @@ home instead of restating it.
 | Kind of information | Authoritative source |
 |---|---|
 | Design values and reasons for choosing between plausible shapes | [PHILOSOPHY.md](PHILOSOPHY.md) |
-| Repository-wide implementation and review constraints | [AGENTS.md](AGENTS.md) |
+| Repository-wide implementation and review constraints | [AGENTS.md](AGENTS.md), with the full text in [Design rules](docs/DesignRules.md), [Platform rules](docs/PlatformRules.md), and [docs/ReviewPolicy.md](docs/ReviewPolicy.md) |
 | App-facing naming and authoring conventions | [docs/API_STYLE.md](docs/API_STYLE.md) |
 | Exact types, signatures, defaults, and compile-time constraints | Public headers under [`common/`](common/) |
 | Current runtime behavior and failure boundaries | Implementation plus discriminating tests under [`tests/`](tests/) |
@@ -79,9 +79,9 @@ facts into native behavior.
 | How does the Toolbox TextEditor own, size and synchronize its scroll bar? | [docs/ToolboxTextEditorScrollBar.md](docs/ToolboxTextEditorScrollBar.md) | [`ToolboxTextEditorGeometry.hpp`](apple/toolbox/src/ToolboxTextEditorGeometry.hpp), [`ToolboxEditorScrollBar.cpp`](apple/toolbox/src/ToolboxEditorScrollBar.cpp), and [`ToolboxEditorScrollBarPins.hpp`](tests/toolbox/host/ToolboxEditorScrollBarPins.hpp) |
 | What applies to Classic Mac and Retro68? | [docs/retro68.md](docs/retro68.md) | [`apple/toolbox/`](apple/toolbox/), Retro68 presets, and Toolbox CI |
 | Where do the Toolbox Unicode flavor's MLTE declarations and lifecycle live? | [docs/retro68.md](docs/retro68.md#unicode-flavor) | [`MacTextEditorSubset.h`](apple/toolbox/src/unicode/MacTextEditorSubset.h), [`tests/toolbox/unicode-abi/`](tests/toolbox/unicode-abi/), [`ToolboxUnicodeEditorLedger.hpp`](apple/toolbox/src/ToolboxUnicodeEditorLedger.hpp), [`tests/toolbox/unicode-lifecycle/`](tests/toolbox/unicode-lifecycle/) |
-| What applies to macOS native code? | [AGENTS.md](AGENTS.md) and [docs/environments.md](docs/environments.md) | [`apple/macos/`](apple/macos/) and macOS CI |
+| What applies to macOS native code? | [Platform rules: macOS](docs/PlatformRules.md#macos) and [docs/environments.md](docs/environments.md) | [`apple/macos/`](apple/macos/) and macOS CI |
 | Who owns Web DOM resources, browser completion and shutdown? | [Web rail design](docs/WebRailDesign.md) | [`web/`](web/) and [`tests/web/`](tests/web/) |
-| What applies to Win32 text, paths, and native windows? | The Win32 rules in [AGENTS.md](AGENTS.md) | [`win32/`](win32/) and the Win32 bridge/path tests |
+| What applies to Win32 text, paths, and native windows? | [Platform rules: Win32](docs/PlatformRules.md#win32) | [`win32/`](win32/) and the Win32 bridge/path tests |
 | What must a PR claim and verify? | [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ReviewPolicy.md](docs/ReviewPolicy.md) | Presets, CI workflows, and the PR's exact diff |
 
 The [Programming Guide](docs/ProgrammingGuide.en.md) is the broad tutorial
