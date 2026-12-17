@@ -53,9 +53,14 @@ namespace loka
     }
 
     /** Clip translation is applied by AppKit, never repeated for child frames. */
+    inline void ScrollMacDocument(NSView *documentView, NSPoint origin)
+    {
+      [documentView scrollPoint:origin];
+    }
+
     inline void ScrollMacDocument(NSView *documentView, const MacEdge &x, const MacEdge &y)
     {
-      [documentView scrollPoint:NSMakePoint(x.pt, y.pt)];
+      ScrollMacDocument(documentView, NSMakePoint(x.pt, y.pt));
     }
 
     /** Shortens a scroller's frame, fresh from AppKit tiling, by native clearance

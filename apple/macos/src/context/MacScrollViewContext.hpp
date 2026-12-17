@@ -44,7 +44,8 @@ public:
   int visibleWidth() const;
   void relayout(int x, int y, int width, int height);
 
-  /** Commits both native axes after successful traversal, returning clamped Y.
+  /** Commits both native axes after successful traversal, returning the settled clip Y
+      in extent units (the logical clamp when the document is missing).
       The caller publishes the completed origin after this commit. */
   int commitScrollMetrics(int contentWidth,
                           int contentHeight,
@@ -54,7 +55,7 @@ public:
                           bool horizontalBar,
                           const loka::app::ScrollViewContentInsets &contentInsets);
   /** Request side of the same report that bounds notifications use. */
-  bool applyScrollRequest(const loka::core::Frame &target);
+  bool applyScrollRequest(const loka::app::ScrollDestination &destination);
   int clampOffset(int value, int maximum) const;
   /** The horizontal range a content width would give this viewport: the
       projected content width minus the native clip width, converted once,
@@ -69,7 +70,7 @@ private:
   void handleScrollerStyleChange();
   void applyAttachedPresentation();
   void applyDetachedPresentation();
-  int maximumOffset(bool horizontal) const;
+  int reportedClipOffset(bool horizontal) const;
 
   MacGroundMoveSubscription *groundMove_;
   loka::app::ScrollViewNode *node_;
