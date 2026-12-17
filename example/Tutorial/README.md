@@ -30,6 +30,10 @@ Edit `src/DoItYourselfNode.hpp`, save, and run **Loka: Build** again; the previe
 reloads after a successful build. Switching the `TutorialNode` typedef in
 `src/MyAppConfig.hpp` to a step works the same way.
 
+Each of the six steps also has its own preview. Open a step header such as
+`src/Step2Node.hpp` and run **Loka: Preview This File** to see that step
+without changing the active typedef.
+
 `EditText` and other refused nodes do not appear on Web; see the
 [Web rail design](../../docs/WebRailDesign.md) for the supported projection.
 

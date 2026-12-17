@@ -2250,6 +2250,28 @@ MyApp/
   previews/assets/        preview-only files (optional)
 ```
 
+If `Counter.hpp` declares a Boundary named `Counter` that accepts default props,
+write `previews/Counter.cpp` in three lines.
+
+```cpp
+#include "WebPreviewEntry.hpp"
+#include "Counter.hpp"
+LOKA_WEB_PREVIEW(Counter)
+```
+
+To pass sample props or choose a window size, define `PreviewWindow` yourself.
+For example, MineSweeper previews a numbered cell with these props.
+
+```cpp
+#include "WebPreviewEntry.hpp"
+#include "MainNode.hpp"
+
+WindowProps loka::web::PreviewWindow(PlatformContext *)
+{
+  return WindowProps().size(96, 64).scene(loka::app::scene::Component(minesweeper::MineCellProps(false, 2, 0)));
+}
+```
+
 In `CMakeLists.txt`, add the Loka checkout and declare the app and its previews.
 
 ```cmake
