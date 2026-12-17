@@ -1213,12 +1213,15 @@ member, initialise it with `this->state(this->scrollTo_, ScrollTarget::None())`,
 compose `ScrollView(this->viewport_).scrollTo(this->scrollTo_)`, and post
 `this->scrollTo_.set(ScrollTarget::End())`. End scrolls to the vertical end
 available when the request is applied and keeps the current horizontal
-position. Later content leaves the position alone; post End again to follow it.
+position. Later content growth does not trigger another End; post End again
+to move to the new bottom.
 A view without a vertical axis cannot apply End.
 
-A list of [rows of different heights](#vertical-rows-of-different-heights) has
-no height until it is first shown, so End posted while the view opens lands at
-the top. Opening a chat at its last message is not supported yet.
+A list of [rows of different heights](#vertical-rows-of-different-heights)
+measures its rows only once it knows its width. If the view opens before that
+width is known, an End posted while it opens is used up while the list is still
+empty, and the view stays at the top. Opening such a list at its last row is not
+supported yet.
 
 Use `ScrollTarget::Top()` to expose the top gap or `ScrollTarget::Origin(x, y)`
 for a position in content coordinates. If several requests are pending for the
