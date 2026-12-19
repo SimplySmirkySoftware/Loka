@@ -5,6 +5,7 @@
 #include "app/nodes/nestable/ScrollView.hpp"
 #include "app/nodes/nestable/ScrollViewSettlement.hpp"
 #include "app/nodes/Text.hpp"
+#include "app/nodes/nestable/Box.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
 #include "app/scene/Scene.hpp"
 #include "support/Headless.hpp"
@@ -83,6 +84,20 @@ namespace scroll_request_tests
       }
     }
   };
+  inline void moveOnClear(void *data)
+  {
+    Fixture &fixture = *static_cast<Fixture *>(data);
+    if (fixture.storage.request.get().isNone())
+      fixture.node.publishOrigin(23, 12);
+  }
+
+  inline void postEndOnClear(void *data)
+  {
+    Request<ScrollTarget> &request = *static_cast<Request<ScrollTarget> *>(data);
+    if (request.get().isNone())
+      request.set(ScrollTarget::End());
+  }
+
   class Presenter : public NullScenePlatformController
   {
   public:
@@ -129,8 +144,8 @@ namespace scroll_request_tests
   struct VisitResult
   {
     const ScrollViewVisit visit;
-    VisitResult()
-        : visit(ScrollViewVisit::succeededUnclamped())
+    explicit VisitResult(const ScrollViewVisit &outcome = ScrollViewVisit::succeededUnclamped())
+        : visit(outcome)
     {
     }
   };
@@ -141,7 +156,8 @@ namespace scroll_request_tests
     {
       REFUSE,
       CREATE_CONTEXT,
-      CHANGE_FACT
+      CHANGE_FACT,
+      APPLY_ORIGIN
     };
     explicit VisitController(Mode mode)
         : mode_(mode),
@@ -157,11 +173,21 @@ namespace scroll_request_tests
         node->publishOrigin(9, 10);
       return VisitResult();
     }
-    bool apply(ScrollViewNode &node, const VisitResult &, const Frame &)
+    VisitResult layoutWithAxes(ScrollViewNode *, const ScrollViewVisit &visit)
+    {
+      return VisitResult(visit);
+    }
+    bool apply(ScrollViewNode &node, const VisitResult &, const ScrollDestination &destination)
     {
       ++this->applications_;
-      if (this->mode_ == REFUSE)
+      if (destination.isEnd() || this->mode_ == REFUSE)
         return false;
+      if (this->mode_ == APPLY_ORIGIN)
+      {
+        const Frame &origin = destination.extentOrigin();
+        node.publishOrigin(origin.x, origin.y);
+        return true;
+      }
       // Deliberately reports a fact different from the requested target.
       node.publishOrigin(21, 22);
       return true;
@@ -215,6 +241,144 @@ inline void testScrollRequestNormalizedTargets()
   LOKA_VERIFY(ScrollTarget::None() != ScrollTarget::Top());
   LOKA_VERIFY(ScrollTarget::Origin(1, 2) != ScrollTarget::Origin(2, 2));
 }
+inline void testScrollEndNullGeometry()
+{
+  using namespace scroll_request_tests;
+  Fixture f;
+  const LayoutState state = bounds(41);
+  f.node.addChild(new BoxNode(Box().height(8).props));
+  f.storage.request.set(ScrollTarget::End());
+  f.platform.projectLayoutForTesting(&f.node, state);
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(0, -12, 80, 30));
+
+  f.node.addChild(new BoxNode(Box().height(52).props));
+  f.platform.projectLayoutForTesting(&f.node, state);
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(0, -12, 80, 30)); // Growth alone does not post another End.
+
+  f.storage.request.set(ScrollTarget::Top());
+  f.storage.request.set(ScrollTarget::End());
+  f.storage.request.set(ScrollTarget::End());
+  f.node.publishOrigin(17, 12);
+  VisitTrace::instance().clear();
+  f.platform.projectLayoutForTesting(&f.node, state);
+  // Null inserts its 12-unit vertical gap. H = 8 + 12 + 52 and content Y = H + 3 - 30.
+  verifyVisitTrace(SCROLL_OK, Frame(17, 0, 80, 30), Frame(17, 45, 80, 30));
+  LOKA_VERIFY(f.storage.request.get().isNone());
+
+  f.storage.request.set(ScrollTarget::End());
+  f.storage.request.set(ScrollTarget::Top());
+  f.platform.projectLayoutForTesting(&f.node, state);
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(0, -12, 80, 30));
+
+  f.storage.request.state()->bind(&moveOnClear, &f, false);
+  f.storage.request.set(ScrollTarget::End());
+  f.platform.projectLayoutForTesting(&f.node, state);
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(23, 45, 80, 30));
+  f.storage.request.state()->unbind(&moveOnClear, &f);
+
+  f.storage.request.set(ScrollTarget::Origin(17, 900));
+  f.platform.projectLayoutForTesting(&f.node, state);
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(17, 900, 80, 30));
+
+  LayoutState heightless = bounds(-20);
+  heightless.height = 0;
+  f.storage.request.set(ScrollTarget::End());
+  f.platform.projectLayoutForTesting(&f.node, heightless);
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(17, 75, 80, 0));
+}
+
+inline void testScrollEndNullRange()
+{
+  using namespace scroll_request_tests;
+  Fixture f;
+  f.node.addChild(new BoxNode(Box().height(36).props));
+  // The same completed layout permits an ordinary origin even when End cannot fit.
+  LOKA_VERIFY((NodePropsApplier<ScrollViewNode, ScrollViewProps>::apply(
+      &f.node,
+      ScrollViewProps(f.storage.viewport)
+          .scrollTo(f.storage.request)
+          .contentInsets(ScrollViewContentInsets::of(2, SHRT_MAX)))));
+  f.storage.request.set(ScrollTarget::Origin(7, 8));
+  f.visit();
+  const Frame before(7, 8, 80, 30);
+  LOKA_VERIFY(f.storage.viewport.get() == before);
+  VisitTrace::instance().clear();
+  f.storage.request.set(ScrollTarget::End());
+  f.visit();
+  verifyVisitTrace(SCROLL_UNAVAILABLE, before, before);
+  LOKA_VERIFY(f.storage.request.get().isNone());
+
+  // A document taller than SHRT_MAX can still have a representable last origin.
+  LayoutState state = bounds();
+  state.height = 38;
+  f.storage.request.set(ScrollTarget::End());
+  f.platform.projectLayoutForTesting(&f.node, state);
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(7, SHRT_MAX - 2, 80, 38));
+}
+
+inline void testScrollRequestUsesValidatedDestination()
+{
+  using namespace scroll_request_tests;
+  Fixture f;
+  VisitController platform(VisitController::APPLY_ORIGIN);
+  const VisitResult result;
+  ScrollViewVisitSeat<VisitController, VisitResult> seat(platform, result, &VisitController::apply);
+  const ScrollTarget pending = ScrollTarget::Origin(7, 8);
+  LOKA_VERIFY(seat.validate(f.node, pending) == SCROLL_OK);
+  // The validated extent Y is 20. Re-converting after this inset change gives 11.
+  LOKA_VERIFY((
+      NodePropsApplier<ScrollViewNode, ScrollViewProps>::apply(&f.node,
+                                                               ScrollViewProps(f.storage.viewport)
+                                                                   .scrollTo(f.storage.request)
+                                                                   .contentInsets(ScrollViewContentInsets::of(3, 0)))));
+  LOKA_VERIFY(seat.apply(f.node, pending).result() == SCROLL_OK);
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(7, 17, 80, 30));
+}
+
+inline void testScrollEndUnreachedAndReposted()
+{
+  using namespace scroll_request_tests;
+  Fixture f;
+  f.node.addChild(new BoxNode(Box().height(60).props));
+  ScrollViewNode other(ScrollViewProps(f.storage.otherViewport).scrollTo(f.storage.other));
+  f.storage.other.set(ScrollTarget::End());
+  f.storage.request.state()->bind(&postEndOnClear, &f.storage.request, false);
+  f.storage.request.set(ScrollTarget::Top());
+  VisitTrace::instance().clear();
+  f.visit();
+  LOKA_VERIFY(VisitTrace::instance().size() == 1);
+  const loka::app::testing::SettleTraceRow<ScrollTarget, Frame> &row = VisitTrace::instance().at(0);
+  LOKA_VERIFY(row.count == 2 && row.seam[0] == SCROLL_OK && row.seam[1] == SCROLL_OK);
+  LOKA_VERIFY(row.takes[0].requested() == ScrollTarget::Top());
+  LOKA_VERIFY(row.takes[1].requested() == ScrollTarget::End());
+  LOKA_VERIFY(f.storage.viewport.get() == Frame(0, 33, 80, 30));
+  LOKA_VERIFY(f.storage.request.get() == ScrollTarget::End());
+  f.storage.request.state()->unbind(&postEndOnClear, &f.storage.request);
+  f.visit();
+  LOKA_VERIFY(f.storage.request.get().isNone());
+  LOKA_VERIFY(f.storage.other.get() == ScrollTarget::End());
+  f.platform.projectLayoutForTesting(&other, bounds());
+  LOKA_VERIFY(f.storage.other.get().isNone());
+}
+
+inline void testScrollEndVisitUnavailable()
+{
+  using namespace scroll_request_tests;
+  Fixture f;
+  VisitController platform(VisitController::APPLY_ORIGIN);
+  const VisitResult noVertical(ScrollViewVisit::succeededWithNativeAxes(true, false));
+  ScrollViewVisitSeat<VisitController, VisitResult> seat(platform, noVertical, &VisitController::apply);
+  LOKA_VERIFY(seat.validate(f.node, ScrollTarget::End()) == SCROLL_UNAVAILABLE);
+  LOKA_VERIFY(seat.validate(f.node, ScrollTarget::Origin(0, 0)) == SCROLL_OK);
+  const ScrollViewVisit verticalOnly = ScrollViewVisit::succeededWithNativeAxes(false, true);
+  f.storage.request.set(ScrollTarget::End());
+  VisitTrace::instance().clear();
+  SettleScrollViewVisit(platform, &VisitController::layoutWithAxes, &VisitController::apply, &f.node, verticalOnly);
+  LOKA_VERIFY(platform.applications() == 1);
+  LOKA_VERIFY(f.storage.request.get().isNone());
+  verifyVisitTrace(SCROLL_UNAVAILABLE, Frame(0, 0, 80, 30), Frame(0, 0, 80, 30));
+}
+
 inline void testScrollRequestSamePosition()
 {
   using namespace scroll_request_tests;
@@ -437,6 +601,7 @@ inline void testScrollRequestVisitDestinationFact()
   ScrollViewNode node((ScrollViewProps(storage.viewport)));
   const VisitResult result;
   ScrollViewVisitSeat<VisitController, VisitResult> seat(platform, result, &VisitController::apply);
+  LOKA_VERIFY(seat.validate(node, ScrollTarget::Origin(7, 8)) == SCROLL_OK);
   const RequestApplication<Frame, ScrollRequestResult> applied = seat.apply(node, ScrollTarget::Origin(7, 8));
   LOKA_VERIFY(applied.value() == Frame(21, 22, 80, 30));
   LOKA_VERIFY(applied.result() == SCROLL_OK);

@@ -115,8 +115,7 @@ namespace loka
       }
 
       /** Takes one post at its first eligible visit. A refused visit takes and
-          drops it; a retained re-entry's first visit may jump. Null delivers
-          requests; native rail delivery follows in subsequent PRs. */
+          drops it; a retained re-entry's first visit may jump. */
       ScrollViewProps &scrollTo(scene::Request<ScrollTarget> &value)
       {
         this->scrollTo_ = scene::RequestBinding<ScrollTarget>(this->requestSeat(value));
@@ -190,9 +189,12 @@ namespace loka
       }
 
       /** Shared request conversion, including the top gap destination. */
-      loka::core::Frame normalizedOrigin(const ScrollTarget &target) const
+      ScrollDestination destination(const ScrollTarget &target) const
       {
-        return this->normalizedOrigin(target.x(), target.contentY(this->props.contentInsets_.top()));
+        if (target.isEnd())
+          return ScrollDestination::verticalEnd(this->requestedOrigin().x);
+        return ScrollDestination::origin(
+            this->normalizedOrigin(target.x(), target.contentY(this->props.contentInsets_.top())));
       }
 
       /** Translation subtracted from content coordinates by projection rails. */

@@ -36,6 +36,7 @@ class SelectionTest(unittest.TestCase):
                 for key, target, location in (
                     ("HelloWorld", "LokaHello" + suffix, "Release/example/HelloWorld"),
                     ("SimpleText", "LokaSimpleText" + suffix, "Release/example/SimpleText"),
+                    ("FieldGuide", "LokaFieldGuide" + suffix, "Release/example/DocumentPage"),
                     ("SmirkyCard", "LokaSmirkyCard" + suffix, "Release/example/SmirkyCard"),
                     ("ScrapbookUI", "ScrapbookUI" + suffix, "Release/example/ScrapbookUI"),
                     ("FloppyBirdStandaloneLoop", "LokaFloppyStandaloneLoop" + suffix,
@@ -48,7 +49,15 @@ class SelectionTest(unittest.TestCase):
                     self.assertIn("--target " + target + "_APPL", calls)
                     self.assertIn("build/retro68/" + cpu + "/" + location + "/" + target + ".bin", calls)
                     self.assertIn("mame-dev-disk.sh|" + cpu + "|", calls)
-                    if key == "SmirkyCard":
+                    self.assertEqual("-DLOKA_FIELD_GUIDE=ON" in calls, key == "FieldGuide")
+                    self.assertEqual("-DLOKA_BUILD_SMIRKYCARD=ON" in calls, key == "SmirkyCard")
+                    if key == "FieldGuide":
+                        pack = root / "build/retro68" / cpu / location / "PICTURES.LRP"
+                        self.assertIn(str(pack.with_name(target + ".bin")) + " " + str(pack) + "\n", calls)
+                        selected = subprocess.check_output([scripts / "mame-dev-disk-app.sh", "--target", key],
+                                                           env=env, text=True)
+                        self.assertEqual(selected, target + "_APPL\n")
+                    elif key == "SmirkyCard":
                         for line in (cards / "disk-pictures.txt").read_text().splitlines():
                             stem = line.strip()
                             if not stem or stem.startswith("#"):
@@ -116,8 +125,11 @@ hfs_copy_data "$2" : "$1/example/SmirkyCard/assets/A.PICT" \
                                 env=dict(os.environ, LOKA_RETRO68_SELECTED_PRESET="win32-debug"),
                                 capture_output=True)
         self.assertEqual(result.returncode, 2)
-        tasks = json.loads((ROOT / ".vscode/tasks.json").read_text())["tasks"]
-        for task in tasks:
+        document = json.loads((ROOT / ".vscode/tasks.json").read_text())
+        inputs = {entry["id"]: entry["options"] for entry in document["inputs"]}
+        for picker in ("lokaRetro68Build", "lokaScsiApp"):
+            self.assertIn("FieldGuide", inputs[picker])
+        for task in document["tasks"]:
             if task.get("command") == "${workspaceFolder}/scripts/mame-dev-disk-app.sh":
                 self.assertEqual(task["options"]["env"]["LOKA_RETRO68_SELECTED_PRESET"],
                                  "${command:cmake.activeConfigurePresetName}")

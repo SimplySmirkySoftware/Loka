@@ -87,6 +87,8 @@ namespace loka
     namespace testing
     {
       void failNativeChildWindowCreations(unsigned count, unsigned skip = 0);
+      void recordScrollPositionArgument(int position);
+      int lastScrollPositionArgument();
       void failScrollInfoReads(unsigned count, unsigned skip = 0);
       bool refuseScrollInfoRead();
       bool refuseNativeChildWindowCreation();
@@ -456,7 +458,7 @@ private:
   ScrollViewLayoutResult layoutScrollViewNode(loka::app::ScrollViewNode *scrollView, const LayoutState &state);
   bool applyScrollViewRequest(loka::app::ScrollViewNode &node,
                               const ScrollViewLayoutResult &result,
-                              const loka::core::Frame &target);
+                              const loka::app::ScrollDestination &destination);
   int applyBoundaryLayoutResult(loka::app::scene::BoundaryNode *boundary, int x, int y, const LayoutNodeResult &result);
   LayoutNodeResult layoutRectSurfaceNode(loka::app::RectSurfaceNode *surface, const LayoutState &state);
   bool narrowLayoutState(const LayoutState &state,

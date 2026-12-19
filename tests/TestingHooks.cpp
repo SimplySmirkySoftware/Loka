@@ -310,6 +310,7 @@ namespace loka
         unsigned g_textEditorSetFailures = 0;
         unsigned g_nativeChildWindowFailures = 0;
         unsigned g_nativeChildWindowSkips = 0;
+        int g_lastScrollPositionArgument = -1;
         unsigned g_scrollInfoReadFailures = 0;
         unsigned g_scrollInfoReadSkips = 0;
       } // namespace
@@ -331,6 +332,16 @@ namespace loka
           return false;
         --g_nativeChildWindowFailures;
         return true;
+      }
+
+      void recordScrollPositionArgument(int position)
+      {
+        g_lastScrollPositionArgument = position;
+      }
+
+      int lastScrollPositionArgument()
+      {
+        return g_lastScrollPositionArgument;
       }
 
       void failScrollInfoReads(unsigned count, unsigned skip)

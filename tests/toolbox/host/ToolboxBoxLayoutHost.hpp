@@ -118,8 +118,9 @@ public:
     LOKA_VERIFY(false);
     return ToolboxScrollViewLayoutResult();
   }
-  bool
-  applyScrollViewRequest(loka::app::ScrollViewNode &, const ToolboxScrollViewLayoutResult &, const loka::core::Frame &)
+  bool applyScrollViewRequest(loka::app::ScrollViewNode &,
+                              const ToolboxScrollViewLayoutResult &,
+                              const loka::app::ScrollDestination &)
   {
     LOKA_VERIFY(false);
     return false;

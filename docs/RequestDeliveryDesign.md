@@ -684,10 +684,8 @@ helpers are not additional delivery sites.
 The ScrollView arm's borrow, helper, post-helper identity, seat and single settle
 order lives in `SettleScrollViewVisit` in
 [`ScrollViewSettlement.hpp`](../common/app/nodes/nestable/ScrollViewSettlement.hpp).
-All four rails (Null, Toolbox, Win32, macOS) call it with their helpers and native
-steps; Null publishes the origin, Toolbox applies the result's own viewport rows,
-Win32 applies through the node's context, and macOS applies through the node's
-context.
+All five rails call it. Null publishes the origin. Toolbox applies the result's
+own viewport rows. Win32, macOS and Web apply through their scroll contexts.
 
 Null ScrollView consumes once after the reached `layoutScrollView` helper returns
 at the ScrollView branch of `layoutNode`, including refused visits. Its request
@@ -722,7 +720,12 @@ layout retain the input door's outer borrow after the visit closes.
 `publishClipViewBoundsOrigin` report inside the request's bounds-notification
 mute. A deferred bounds notification after restore re-reads the same clip
 bounds: unchanged geometry publishes nothing further, while the ground
-subscription still receives. All four rails now deliver ScrollView requests.
+subscription still receives.
+
+Web settles a reached ScrollView after projection, including a refused visit.
+A parked root defers projection and leaves its request pending. The shared
+bound is two takes. See [Web projection](../web/src/WebScenePlatformController.cpp)
+and [Web ScrollView delivery](WebRailDesign.md#scrollview-projection).
 
 ## Focus requests (#960, common + Null)
 

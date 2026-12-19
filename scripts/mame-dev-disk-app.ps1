@@ -20,6 +20,7 @@ if ($selectedPreset -like "retro68-68k-*") {
 $env:LOKA_MAME_CPU = $cpu
 $preset = "retro68-${cpu}-release"
 $data = $null
+$configureOptions = @()
 
 switch ($Key) {
     { $_ -in @("AllStandaloneLoops", "AllStandaloneFlows") } {
@@ -70,7 +71,14 @@ switch ($Key) {
         exit $LASTEXITCODE
     }
     "HelloWorld" { $cmakeTarget = "LokaHello${suffix}_APPL"; $bin = "build/retro68/${cpu}/Release/example/HelloWorld/LokaHello${suffix}.bin" }
+    "FieldGuide" {
+        $cmakeTarget = "LokaFieldGuide${suffix}_APPL"
+        $bin = "build/retro68/${cpu}/Release/example/DocumentPage/LokaFieldGuide${suffix}.bin"
+        $data = Join-Path (Split-Path -Parent $bin) "PICTURES.LRP"
+        $configureOptions = @("-DLOKA_FIELD_GUIDE=ON")
+    }
     "SmirkyCard" {
+        $configureOptions = @("-DLOKA_BUILD_SMIRKYCARD=ON")
         $cmakeTarget = "LokaSmirkyCard${suffix}_APPL"
         $bin = "build/retro68/${cpu}/Release/example/SmirkyCard/LokaSmirkyCard${suffix}.bin"
         # Manifest readers in mame-*-disk* and SmirkyCard/CMakeLists.txt stay parallel.
@@ -110,11 +118,7 @@ function Build-App {
     if ($Key -eq "ScrapbookStandaloneFlow") {
         & bash "$PSScriptRoot/toolbox-standalone-flow.sh" Stage $cpu
     } else {
-        if ($Key -eq "SmirkyCard") {
-            & bash "$PSScriptRoot/retro68-cmake.sh" --preset $preset -DLOKA_BUILD_SMIRKYCARD=ON
-        } else {
-            & bash "$PSScriptRoot/retro68-cmake.sh" --preset $preset
-        }
+        & bash "$PSScriptRoot/retro68-cmake.sh" --preset $preset @configureOptions
         if ($LASTEXITCODE -eq 0) {
             & bash "$PSScriptRoot/retro68-cmake.sh" --build --preset $preset --target $cmakeTarget
         }

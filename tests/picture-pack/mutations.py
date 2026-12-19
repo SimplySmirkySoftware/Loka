@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Run each page 27 mutation against a baseline-green worktree and restore it."""
+"""Run each picture pack mutation against a baseline-green worktree and restore it."""
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -40,11 +41,34 @@ MUTATIONS = [
 ]
 
 
+# Each Web mutation keeps the producer and the loose PNGs in place.
+WEB_MUTATIONS = [
+    ("drop pack embed", 'target_link_options("${target}" PRIVATE "${mapping}")', "",
+     "Web module omitted the picture pack"),
+    ("drop pack link dependency", 'target_link_options("${target}" PRIVATE "${mapping}")',
+     '''target_link_options("${target}" PRIVATE "${mapping}")
+    get_property(deps TARGET "${target}" PROPERTY LINK_DEPENDS)
+    list(REMOVE_ITEM deps "${pack}")
+    set_property(TARGET "${target}" PROPERTY LINK_DEPENDS "${deps}")''',
+     "pack alone did not relink the Web module"),
+    ("skip pack collision check", '_loka_web_embed_mapping("${target}" "${pack}" "${pic_PACK}" file mapping)',
+     '''string(REPLACE "@" "@@" source "${pack}")
+    set(mapping "--embed-file=${source}@/app/${pic_PACK}")
+    set_property(TARGET "${target}" APPEND PROPERTY LINK_DEPENDS "${pack}")''',
+     "configure accepted 'conflicting destination'"),
+]
+
+
 def main():
     root = Path(sys.argv[1]).resolve()
     module = root / "cmake/LokaPictures.cmake"
     original = module.read_bytes()
-    for name, old, _, _ in MUTATIONS:
+    mutations = MUTATIONS
+    if shutil.which("emcmake"):
+        mutations = mutations + WEB_MUTATIONS
+    else:
+        print("[skip] Web picture pack mutations require emcmake", flush=True)
+    for name, old, _, _ in mutations:
         if original.count(old.encode()) != 1:
             raise ValueError(f"{name}: expected exactly one mutation site before starting")
     env = dict(os.environ, LC_ALL="C")
@@ -52,7 +76,7 @@ def main():
                str(root), str(root / "build/picture-pack-mutations")]
     subprocess.run(command, check=True, env=env)
     failed = []
-    for name, old, new, evidence in MUTATIONS:
+    for name, old, new, evidence in mutations:
         mutated = original.replace(old.encode(), new.encode())
         try:
             module.write_bytes(mutated)

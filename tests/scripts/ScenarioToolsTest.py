@@ -691,6 +691,35 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
         self.assertEqual(build["macos-tests"]["configurePreset"], "macos-debug")
         self.assertIn("LokaTestsMacOS", build["macos-tests"]["targets"])
 
+    def test_field_guide_presets_and_directory(self):
+        configure, _, _ = self.load_documents()
+        enabled = {name for name in configure
+                   if resolve_preset_cache(configure, name).get("LOKA_FIELD_GUIDE") == "ON"}
+        self.assertEqual(enabled, {"macos-debug", "macos-standalone-debug", "win32-debug", "win32-standalone-debug"})
+        # The field guide key of mame-dev-disk-app turns the option on in the
+        # ordinary Retro68 tree; a later plain configure there turns it off again.
+        for name in configure:
+            if name.startswith("retro68-") and not configure[name].get("hidden"):
+                self.assertEqual(resolve_preset_cache(configure, name).get("LOKA_FIELD_GUIDE"), "OFF", name)
+
+        root = (pathlib.Path(PROJECT_DIR) / "CMakeLists.txt").read_text()
+        directory = "add_subdirectory(example/DocumentPage)"
+        self.assertEqual(root.count(directory), 1)
+        self.assertRegex(root, r'option\(LOKA_FIELD_GUIDE\s+"[^"]+"\s+OFF\)')
+        classic = 'CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$"'
+        native = "(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR (LOKA_MACOS AND LOKA_ENABLE_APPLE)))"
+        self.assertIn(f"if(LOKA_FIELD_GUIDE AND ({classic} OR {native})) {directory} endif()",
+                      " ".join(root.split()))
+        example = (pathlib.Path(PROJECT_DIR) / "example/DocumentPage/CMakeLists.txt").read_text()
+        self.assertIn(f"if({classic})", example)
+        self.assertIn('set(guide "LokaFieldGuide${LOKA_CLASSIC_TARGET_SUFFIX}")', example)
+        self.assertIn("add_application(${guide} ToolboxMain.cpp Size.r)", example)
+        self.assertIn("loka_add_pictures(${guide} FILES map.png)", example)
+        self.assertIn("add_executable(LokaFieldGuideMacOS MACOSX_BUNDLE", example)
+        self.assertIn("loka_add_pictures(LokaFieldGuideMacOS FILES map.png)", example)
+        self.assertIn("add_executable(LokaFieldGuideWin32 WIN32", example)
+        self.assertIn("loka_add_pictures(LokaFieldGuideWin32 FILES map.png)", example)
+
     def test_win32_picture_pin_presets(self):
         configure, build, _ = self.load_documents()
         enabled = {name for name in configure if name.startswith("win32-")
@@ -1033,6 +1062,7 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
                 "Run (macOS FloppyBird)",
                 "Run (macOS Tutorial)",
                 "Run (macOS SmirkyCard)",
+                "Run (macOS FieldGuide)",
                 "Run (Windows HelloWorld)",
                 "Run (Windows MineSweeper)",
                 "Run (Windows SimpleViewer)",
@@ -1043,6 +1073,7 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
                 "Run (Windows ScrapbookUI)",
                 "Run (Windows FloppyBird)",
                 "Run (Windows Tutorial)",
+                "Run (Windows FieldGuide)",
                 "Run (Windows SmirkyCard)",
             },
         )

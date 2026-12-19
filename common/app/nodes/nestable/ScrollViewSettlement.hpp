@@ -11,7 +11,8 @@ namespace loka
     {
     public:
       explicit ScrollViewSeat(const ScrollViewVisit &visit)
-          : visit_(visit)
+          : visit_(visit),
+            destination_(ScrollDestination::origin(core::Frame()))
       {
       }
       virtual scene::Admission admit(scene::Node &base, scene::RequestBinding<ScrollTarget> &binding)
@@ -37,7 +38,10 @@ namespace loka
       virtual ScrollRequestResult validate(scene::Node &base, const ScrollTarget &pending)
       {
         ScrollViewNode &node = static_cast<ScrollViewNode &>(base);
-        const core::Frame target = node.normalizedOrigin(pending);
+        this->destination_ = node.destination(pending);
+        if (this->destination_.isEnd())
+          return this->visit_.canMove(ScrollViewVisit::Y) ? SCROLL_OK : SCROLL_UNAVAILABLE;
+        const core::Frame &target = this->destination_.extentOrigin();
         const core::Frame current = node.requestedOrigin();
         return (target.x != current.x && !this->visit_.canMove(ScrollViewVisit::X))
                        || (target.y != current.y && !this->visit_.canMove(ScrollViewVisit::Y))
@@ -55,8 +59,15 @@ namespace loka
         return scene::FOLLOW_NONE;
       }
 
+    protected:
+      const ScrollDestination &validatedDestination() const
+      {
+        return this->destination_;
+      }
+
     private:
       const ScrollViewVisit visit_;
+      ScrollDestination destination_;
     };
     /** The ScrollView visit's completion owner. It captures the node's context
         identity when constructed; SettleScrollViewVisit constructs it after the
@@ -88,19 +99,17 @@ namespace loka
     public:
       ScrollViewVisitSeat(C &controller,
                           const Result &result,
-                          bool (C::*apply)(ScrollViewNode &, const Result &, const core::Frame &))
+                          bool (C::*apply)(ScrollViewNode &, const Result &, const ScrollDestination &))
           : ScrollViewSeat(result.visit),
             controller_(controller),
             result_(result),
             apply_(apply)
       {
       }
-      virtual scene::RequestApplication<core::Frame, ScrollRequestResult> apply(scene::Node &base,
-                                                                                const ScrollTarget &pending)
+      virtual scene::RequestApplication<core::Frame, ScrollRequestResult> apply(scene::Node &base, const ScrollTarget &)
       {
         ScrollViewNode &node = static_cast<ScrollViewNode &>(base);
-        const core::Frame target = node.normalizedOrigin(pending);
-        const bool ok = (this->controller_.*this->apply_)(node, this->result_, target);
+        const bool ok = (this->controller_.*this->apply_)(node, this->result_, this->validatedDestination());
         return scene::RequestApplication<core::Frame, ScrollRequestResult>(node.props.viewport_.state()->get(),
                                                                            ok ? SCROLL_OK : SCROLL_UNAVAILABLE);
       }
@@ -108,7 +117,7 @@ namespace loka
     private:
       C &controller_;
       const Result &result_;
-      bool (C::*const apply_)(ScrollViewNode &, const Result &, const core::Frame &);
+      bool (C::*const apply_)(ScrollViewNode &, const Result &, const ScrollDestination &);
     };
 
     namespace detail
@@ -121,7 +130,7 @@ namespace loka
       /** Completion body called only by the adjacent visit runner overloads below. */
       template <class C, class Result>
       void SettleScrollViewResult(C &controller,
-                                  bool (C::*apply)(ScrollViewNode &, const Result &, const core::Frame &),
+                                  bool (C::*apply)(ScrollViewNode &, const Result &, const ScrollDestination &),
                                   ScrollViewNode &node,
                                   const Result &result)
       {
@@ -145,7 +154,7 @@ namespace loka
     template <class C, class Result, class A>
     Result SettleScrollViewVisit(C &controller,
                                  Result (C::*layout)(ScrollViewNode *, A),
-                                 bool (C::*apply)(ScrollViewNode &, const Result &, const core::Frame &),
+                                 bool (C::*apply)(ScrollViewNode &, const Result &, const ScrollDestination &),
                                  ScrollViewNode *node,
                                  typename detail::Identity<A>::type a)
     {
@@ -157,7 +166,7 @@ namespace loka
     template <class C, class Result, class A, class B>
     Result SettleScrollViewVisit(C &controller,
                                  Result (C::*layout)(ScrollViewNode *, A, B),
-                                 bool (C::*apply)(ScrollViewNode &, const Result &, const core::Frame &),
+                                 bool (C::*apply)(ScrollViewNode &, const Result &, const ScrollDestination &),
                                  ScrollViewNode *node,
                                  typename detail::Identity<A>::type a,
                                  typename detail::Identity<B>::type b)
@@ -170,7 +179,7 @@ namespace loka
     template <class C, class Result, class A, class B, class D>
     Result SettleScrollViewVisit(C &controller,
                                  Result (C::*layout)(scene::Node *, A, B, D),
-                                 bool (C::*apply)(ScrollViewNode &, const Result &, const core::Frame &),
+                                 bool (C::*apply)(ScrollViewNode &, const Result &, const ScrollDestination &),
                                  ScrollViewNode *node,
                                  typename detail::Identity<A>::type a,
                                  typename detail::Identity<B>::type b,

@@ -19,6 +19,7 @@ option(LOKA_MACOS_EXPLICIT_NO_ARC_FLAGS "Add explicit -fno-objc-arc flags to mac
 option(LOKA_MACOS_SUPPRESS_ARCLITE_LINK "Remove libarclite from generated macOS link settings" OFF)
 option(TEST_BUILD "Enable test build mode" OFF)
 option(LOKA_COMPILE_PINS "Register compile-refusal tests (Linux CI gate)" OFF)
+option(LOKA_FIELD_GUIDE "Build the field guide document example, which needs lrpc (and LokaPictGen on Classic)" OFF)
 option(LOKA_PICTURE_PINS "Register the picture-pack pins, which need the host tools (lrpc, LokaPictGen)" OFF)
 option(LOKA_MAME_SCENARIOS "Register the MAME-backed scenario tests" OFF)
 option(LOKA_WIN32_SCENARIOS "Register the rig-local Win32 scenario tests" OFF)
@@ -183,6 +184,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
   if(TEST_BUILD)
     add_subdirectory(tests/web/FileAssets)
   endif()
+  option(LOKA_WEB_PICTURE_FIXTURE "Build the packed document picture browser fixture" OFF)
+  if(LOKA_WEB_PICTURE_FIXTURE)
+    add_subdirectory(tests/web/PackedPictures)
+  endif()
   add_subdirectory(example/HelloWorld)
   add_subdirectory(example/MineSweeper)
   add_subdirectory(example/Tutorial)
@@ -202,6 +207,11 @@ endif()
 if(LOKA_CLASSIC_MAC)
   add_subdirectory(apple/common/carbon)
   add_subdirectory(apple/toolbox)
+endif()
+
+if(LOKA_FIELD_GUIDE AND (CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$" OR
+    (NOT CMAKE_CROSSCOMPILING AND (WIN32 OR (LOKA_MACOS AND LOKA_ENABLE_APPLE)))))
+  add_subdirectory(example/DocumentPage)
 endif()
 
 if(WIN32 OR (LOKA_MACOS AND LOKA_ENABLE_APPLE) OR LOKA_CLASSIC_MAC)
@@ -285,6 +295,8 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       "import pathlib, subprocess, sys; sys.exit(subprocess.check_output([sys.argv[1], '--html']) != pathlib.Path(sys.argv[2]).read_bytes())"
       $<TARGET_FILE:DocumentPage> ${PROJECT_SOURCE_DIR}/example/DocumentPage/FieldGuide.html)
 
+    add_test(NAME testDocumentPageMap COMMAND python3
+      ${PROJECT_SOURCE_DIR}/tests/scripts/DocumentPageMap.py ${PROJECT_SOURCE_DIR}/example/DocumentPage)
     add_test(NAME testDocumentImageParseBack COMMAND python3
       ${PROJECT_SOURCE_DIR}/tests/scripts/DocumentImageParseBack.py $<TARGET_FILE:DocumentPage>)
     set_tests_properties(testDocumentImageParseBack PROPERTIES SKIP_RETURN_CODE 77)
@@ -897,7 +909,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   loka_enable_warnings(LokaToolboxScrollRequestTests)
   set_target_properties(LokaToolboxScrollRequestTests PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
   add_test(NAME testToolboxTextHeight COMMAND LokaToolboxScrollRequestTests text-height)
-  foreach(_scroll_request_case y-clamp-short y-clamp-shrink y-clamp-grow range-row range-frame range-carousel empty-rows own-rows delivery clamp cancel input creation heightless no-horizontal stale clipped borrow render two-visits mount zero-range late-refusal)
+  foreach(_scroll_request_case y-clamp-short y-clamp-shrink y-clamp-grow range-row range-frame range-carousel empty-rows own-rows delivery end end-grow end-clipped end-y-only end-zero-range clamp cancel input creation heightless no-horizontal stale clipped borrow render two-visits mount zero-range late-refusal)
     add_test(NAME testToolboxScrollRequest_${_scroll_request_case}
       COMMAND LokaToolboxScrollRequestTests ${_scroll_request_case})
   endforeach()

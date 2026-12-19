@@ -33,6 +33,7 @@ namespace loka
 {
   namespace app
   {
+    class ScrollDestination;
     class TextDocumentEditorNode;
   }
 } // namespace loka
@@ -509,7 +510,7 @@ private:
                                           loka::app::layout::StackSpans *spans = 0);
   bool applyScrollViewRequest(loka::app::ScrollViewNode &node,
                               const ScrollViewLayoutResult &result,
-                              const loka::core::Frame &target);
+                              const loka::app::ScrollDestination &destination);
   int projectLayout(loka::app::scene::Node *node,
                     const loka::app::scene::LayoutState &state,
                     const loka::app::layout::LazyWindow *range = 0,

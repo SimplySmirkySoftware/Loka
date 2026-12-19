@@ -1664,8 +1664,8 @@ namespace
     ScrollViewNode node;
     ScrollObservations observed;
     LokaScrollRequestObserver *observer;
-    ScrollRequestFixture(int width = 600, int height = 700, int top = 0)
-        : controller(host, RailMetrics()),
+    ScrollRequestFixture(int width = 600, int height = 700, int top = 0, const RailMetrics &metrics = RailMetrics())
+        : controller(host, metrics),
           node(ScrollViewProps(storage.viewport)
                    .scrollTo(storage.request)
                    .contentInsets(ScrollViewContentInsets::of(top, 0))),
@@ -1704,6 +1704,16 @@ namespace
       this->observed.events.clear();
       ScrollTrace::instance().clear();
       this->storage.request.set(ScrollTarget::Origin(x, y));
+    }
+    void postEnd()
+    {
+      this->observed.events.clear();
+      ScrollTrace::instance().clear();
+      this->storage.request.set(loka::app::ScrollTarget::End());
+    }
+    CGFloat nativeEnd() const
+    {
+      return [[this->native() documentView] frame].size.height - [[this->native() contentView] bounds].size.height;
     }
     void result(ScrollRequestResult expected)
     {
@@ -1800,6 +1810,288 @@ void testMacScrollRefusedViewport()
   LOKA_VERIFY(NSEqualPoints([f.observed.clip bounds].origin, NSZeroPoint));
   LOKA_VERIFY(f.observed.count(ScrollObservation::PUBLICATION) == 0);
   LOKA_VERIFY(!seat.viewport.isValid());
+}
+
+void testMacScrollRequestEnd()
+{
+  ScrollRequestFixture f;
+  f.visit();
+  f.observe();
+  NSScrollView *native = f.native();
+  const bool styles = [native respondsToSelector:NSSelectorFromString(@"setScrollerStyle:")];
+  if (!styles)
+    std::printf("[skip] scroller style switching needs 10.7\n");
+  for (int style = 0; style < (styles ? 2 : 1); ++style)
+  {
+    if (styles)
+    {
+      setTestScrollerStyle(native, style);
+      [native tile];
+      LOKA_VERIFY([native scrollerStyle] == style);
+    }
+    f.post(25, 40);
+    f.visit();
+    f.result(SCROLL_OK);
+    LOKA_VERIFY([native hasHorizontalScroller]);
+    LOKA_VERIFY(f.storage.viewport.get().x == 25 && f.storage.viewport.get().y == 40);
+    f.postEnd();
+    f.visit();
+    f.result(SCROLL_OK);
+    const NSRect clip = [[native contentView] bounds];
+    LOKA_VERIFY(clip.origin.x == 25 && clip.origin.y == f.nativeEnd() && clip.origin.y > 40);
+    f.checkPublication(25, f.controller.projection().scrollPositionToLu(clip.origin.y), 0);
+  }
+}
+
+void testMacScrollRequestEndAfterGrowth()
+{
+  ScrollRequestFixture f;
+  f.visit();
+  const CGFloat previousEnd = f.nativeEnd();
+  f.postEnd();
+  f.node.addChild(new BoxNode(Box().width(600).height(120).props));
+  f.visit();
+  f.result(SCROLL_OK);
+  const CGFloat end = f.nativeEnd();
+  LOKA_VERIFY(end > previousEnd && [[f.native() contentView] bounds].origin.y == end);
+  const Frame settled = f.storage.viewport.get();
+  LOKA_VERIFY(settled.y == f.controller.projection().scrollPositionToLu(end));
+  f.node.addChild(new BoxNode(Box().width(600).height(120).props));
+  f.visit();
+  LOKA_VERIFY(f.nativeEnd() > end && [[f.native() contentView] bounds].origin.y == end);
+  LOKA_VERIFY(f.storage.viewport.get() == settled);
+}
+
+void testMacScrollRequestEndVerticalOnly()
+{
+  // As in the Origin heightless pin, the wide document keeps its nonzero X
+  // when this visit has no room for a horizontal scroller.
+  ScrollRequestFixture f;
+  f.visit();
+  f.post(25, 40);
+  f.visit();
+  f.result(SCROLL_OK);
+  f.visit(0);
+  LOKA_VERIFY(![f.native() hasHorizontalScroller] && f.storage.viewport.get().x == 25);
+  f.observe();
+  f.postEnd();
+  f.visit(0);
+  f.result(SCROLL_OK);
+  const CGFloat end = f.nativeEnd();
+  LOKA_VERIFY(end > 40 && [[f.native() contentView] bounds].origin.y == end);
+  f.checkPublication(25, f.controller.projection().scrollPositionToLu(end), 0);
+}
+
+/** Records the point before AppKit clamps it. A test can also restrict the
+    accepted move to distinguish a native readback from a computed reply. */
+@interface LokaEndProbeDocument : NSView
+{
+  CGFloat requestedY_;
+  CGFloat limitY_;
+}
+- (void)resetRequestedY;
+- (CGFloat)requestedY;
+- (void)setLimitY:(CGFloat)value;
+@end
+
+@implementation LokaEndProbeDocument
+- (BOOL)isFlipped
+{
+  return YES;
+}
+- (void)resetRequestedY
+{
+  // A zero request must overwrite this sentinel after the take.
+  requestedY_ = -1;
+}
+- (CGFloat)requestedY
+{
+  return requestedY_;
+}
+- (void)setLimitY:(CGFloat)value
+{
+  limitY_ = value;
+}
+- (void)scrollPoint:(NSPoint)point
+{
+  requestedY_ = point.y;
+  if (limitY_ > 0 && point.y > limitY_)
+    point.y = limitY_;
+  [super scrollPoint:point];
+}
+@end
+
+void testMacScrollRequestEndFractionalReadback()
+{
+  const int top = 12;
+  ScrollRequestFixture f(600, 700, top, RailMetrics(Ratio(), Ratio(5, 4)));
+  f.visit();
+  NSScrollView *native = f.native();
+  NSView *original = [[native documentView] retain];
+  LokaEndProbeDocument *probe = [[LokaEndProbeDocument alloc] initWithFrame:[original frame]];
+  [native setDocumentView:probe];
+  const loka::macos::MacProjection &projection = f.controller.projection();
+  // Four adjacent logical heights cover one 5/4 rounding period. Vary the
+  // document as well: native chrome affects the clip's residue in that period.
+  int height = 160;
+  bool mismatch = false;
+  BoxNode *extra = new BoxNode(Box().width(40).height(20).props);
+  f.node.addChild(extra);
+  for (int row = 20; row < 24 && !mismatch; ++row)
+  {
+    extra->props.height = row;
+    for (height = 160; height < 164; ++height)
+    {
+      f.visit(height);
+      const CGFloat end = f.nativeEnd();
+      mismatch = projection.scrollOffsetToNative(projection.scrollPositionToLu(end)).pt == end + 1;
+      if (mismatch)
+        break;
+    }
+  }
+  LOKA_VERIFY(mismatch);
+  f.post(25, 40);
+  f.visit(height);
+  f.result(SCROLL_OK);
+  f.observe();
+  f.postEnd();
+  f.visit(height);
+  f.result(SCROLL_OK);
+  const CGFloat end = f.nativeEnd();
+  const NSPoint settled = [[native contentView] bounds].origin;
+  const Frame fact = f.storage.viewport.get();
+  LOKA_VERIFY([probe requestedY] == end && settled.y == end);
+  LOKA_VERIFY(fact.x == 25 && settled.x == projection.scrollOffsetToNative(25).pt);
+  LOKA_VERIFY(fact.y == projection.scrollPositionToLu(settled.y) - top);
+  [[NSNotificationCenter defaultCenter] postNotificationName:NSViewBoundsDidChangeNotification
+                                                      object:[native contentView]];
+  LOKA_VERIFY(f.storage.viewport.get() == fact);
+  for (int i = 0; i < 2; ++i)
+  {
+    f.visit(height);
+    LOKA_VERIFY(NSEqualPoints([[native contentView] bounds].origin, settled));
+    LOKA_VERIFY(f.storage.viewport.get() == fact);
+  }
+
+  // Start below the limit so only the request hits it, after layout has finished.
+  f.post(25, 0);
+  f.visit(height);
+  f.result(SCROLL_OK);
+  LOKA_VERIFY(f.storage.viewport.get().y == 0);
+  [probe setLimitY:50];
+  f.postEnd();
+  f.visit(height);
+  f.result(SCROLL_OK);
+  LOKA_VERIFY([probe requestedY] == end && [[native contentView] bounds].origin.y == 50);
+  f.checkPublication(25, projection.scrollPositionToLu(50) - top, top);
+  [native setDocumentView:original];
+  [probe release];
+  [original release];
+}
+
+namespace
+{
+  void checkNarrowBottomReplay(bool postEnd)
+  {
+    ScrollRequestFixture f(40, 702, 0, RailMetrics(Ratio(), Ratio(5, 4)));
+    f.visit(161);
+    f.observe();
+    LOKA_VERIFY(![f.native() hasHorizontalScroller]);
+    LOKA_VERIFY([[f.native() documentView] frame].size.height == 878);
+    LOKA_VERIFY([f.observed.clip bounds].size.height == 161 && f.nativeEnd() == 717);
+    if (postEnd)
+    {
+      f.postEnd();
+      f.visit(161);
+      f.result(SCROLL_OK);
+    }
+    else
+    {
+      [f.observed.clip setBoundsOrigin:NSMakePoint(0, f.nativeEnd())];
+      [[NSNotificationCenter defaultCenter] postNotificationName:NSViewBoundsDidChangeNotification
+                                                          object:f.observed.clip];
+      LOKA_VERIFY(f.observed.count(ScrollObservation::TAKE) == 0);
+    }
+    LOKA_VERIFY([f.observed.clip bounds].origin.y == 717 && f.storage.viewport.get().y == 574);
+    [[NSNotificationCenter defaultCenter] postNotificationName:NSViewBoundsDidChangeNotification
+                                                        object:f.observed.clip];
+    LOKA_VERIFY([f.observed.clip bounds].origin.y == 717 && f.storage.viewport.get().y == 574);
+    for (int i = 0; i < 2; ++i)
+    {
+      f.visit(161);
+      LOKA_VERIFY([f.observed.clip bounds].origin.y == 717 && f.storage.viewport.get().y == 574);
+    }
+  }
+
+  void resetProbeOnRequestTake(void *data)
+  {
+    ScrollRequestFixture &f = *static_cast<ScrollRequestFixture *>(data);
+    if (f.storage.request.get().isNone())
+      [(LokaEndProbeDocument *)[f.native() documentView] resetRequestedY];
+  }
+} // namespace
+
+void testMacScrollRequestEndNarrowReplay()
+{
+  checkNarrowBottomReplay(true);
+}
+
+void testMacScrollNativeDragNarrowReplay()
+{
+  checkNarrowBottomReplay(false);
+}
+
+void testMacScrollRequestEndNarrowResize()
+{
+  ScrollRequestFixture f(40, 701, 0, RailMetrics(Ratio(), Ratio(5, 4)));
+  f.visit(160);
+  f.observe();
+  f.postEnd();
+  f.visit(160);
+  f.result(SCROLL_OK);
+  LOKA_VERIFY(f.nativeEnd() == 716 && [f.observed.clip bounds].origin.y == 716);
+  LOKA_VERIFY(f.storage.viewport.get().y == 573);
+
+  f.observed.events.clear();
+  f.visit(162);
+  LOKA_VERIFY(f.nativeEnd() == 713);
+  LOKA_VERIFY(f.observed.count(ScrollObservation::PUBLICATION) == 1);
+  for (std::size_t i = 0; i != f.observed.events.size(); ++i)
+  {
+    const ScrollObservation &event = f.observed.events[i];
+    if (event.kind == ScrollObservation::PUBLICATION)
+    {
+      LOKA_VERIFY(event.posts == NO && event.origin.y == 713);
+      LOKA_VERIFY(event.fact.y == 570 && event.fact.height == 130);
+    }
+  }
+  LOKA_VERIFY([f.observed.clip postsBoundsChangedNotifications] == YES);
+  [[NSNotificationCenter defaultCenter] postNotificationName:NSViewBoundsDidChangeNotification object:f.observed.clip];
+  LOKA_VERIFY(f.observed.count(ScrollObservation::PUBLICATION) == 1);
+}
+
+void testMacScrollRequestEndZeroRange()
+{
+  ScrollRequestFixture f(40, 30);
+  f.visit();
+  NSScrollView *native = f.native();
+  NSView *original = [[native documentView] retain];
+  LokaEndProbeDocument *probe = [[LokaEndProbeDocument alloc] initWithFrame:[original frame]];
+  [native setDocumentView:probe];
+  f.visit();
+  f.observe();
+  LOKA_VERIFY(f.nativeEnd() < 0);
+  f.postEnd();
+  f.storage.request.state()->bind(&resetProbeOnRequestTake, &f, false);
+  f.visit();
+  f.storage.request.state()->unbind(&resetProbeOnRequestTake, &f);
+  f.result(SCROLL_OK);
+  LOKA_VERIFY(f.observed.count(ScrollObservation::TAKE) == 1 && f.nativeEnd() < 0);
+  LOKA_VERIFY([probe requestedY] == 0 && [f.observed.clip bounds].origin.y == 0);
+  LOKA_VERIFY(f.storage.viewport.get().y == 0 && f.observed.count(ScrollObservation::PUBLICATION) == 0);
+  [native setDocumentView:original];
+  [probe release];
+  [original release];
 }
 
 void testMacScrollRequestBothAxesAndStoppedEcho()

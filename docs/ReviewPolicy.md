@@ -1,7 +1,7 @@
 # Review Policy
 
-`AGENTS.md` states when each review step is required. This document holds the
-procedure, the catalogs, and the worked examples behind those lines: the review
+`AGENTS.md` carries a short summary of these steps. This document states when
+each one is required and holds the procedure, the catalogs, and the worked examples behind those lines: the review
 classes, the two shape review gates, the lifecycle review questions, the
 complexity gate, and the verification policy. It is itself a class C source.
 
@@ -26,7 +26,7 @@ complexity gate, and the verification policy. It is itself a class C source.
 ## Complexity Gate
 - Before opening, committing, or reviewing a non-trivial change, run a lightweight complexity gate. Count risk flags rather than trying to compute a perfect metric: new owner/lifecycle/cleanup paths; memory not clearly owned by a Boundary/owner scope or explicit higher-level owner; multiple new member fields or mutable flags; changes spanning two or more of State/Flow/Boundary/Platform; new cross-boundary state/callback/pointer sharing; raw callback/thunk lifetime that is not visible from the owner type; State update chains that can bounce between owners without a Flow/gate/interaction-group/owner-apply control point; dirty/layout/attach/detach/teardown behavior changes; ambiguous public API names; new fallback/default/implicit behavior; platform-specific workarounds leaking into common/app-facing code; or lifecycle/state-routing/layout/dirty behavior changes without tests.
 - Complexity gate guideline: 0-1 flags is normal; 2-3 flags needs careful review and usually tests or explanatory comments; 4+ flags should be split or explicitly documented as provisional/follow-up work in a symptom-named GitHub issue or a narrow design note; 6+ flags should be rejected unless there is a strong design note and explicit owner approval. Unexplained complexity is a review failure even when the code works. Record the result in the PR body's `Review risk profile`: enumerate every triggered flag and the total (or explicitly say none), then map the flags to the review lenses and evidence they require. Forecast the profile at Gate 1 and reconcile it against the final diff at Gate 2. These flags route review; they are not a quality score, and this catalog remains their single named home.
-- The hard stops that apply whatever the flag count are listed in `AGENTS.md` (Review And Verification).
+- The [hard stops](../AGENTS.md#stop-first) apply whatever the flag count.
 
 ## Verification Policy For Bug Fixes And Refactoring
 - Bug fixes must demonstrate red->green: add or extend a test that fails (or hard-fails under ASan) on the pre-fix code, confirm that failure, then land the fix that turns it green. Record the pre-fix failure evidence in the PR.

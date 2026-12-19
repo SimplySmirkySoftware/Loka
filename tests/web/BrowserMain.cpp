@@ -299,6 +299,16 @@ extern "C"
       }
       if (command == 4)
         body.text.set(loka::core::String::FromInt(value));
+      if (command == 5)
+        body.request.set(loka::app::ScrollTarget::End());
+      if (command == 7)
+        body.request.set(loka::app::ScrollTarget::Origin(body.viewport.get().x, value));
+      if (command == 6)
+      {
+        WebResource *row = session->routes().find(root);
+        if (row && row->root)
+          row->root->requestSceneRelayout();
+      }
     }
     web_wake(loka::web::IMMEDIATE, emscripten_get_now());
   }

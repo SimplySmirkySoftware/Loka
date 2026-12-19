@@ -1704,6 +1704,12 @@ namespace
       ScrollTrace::instance().clear();
       this->storage.request.set(ScrollTarget::Origin(x, y));
     }
+    void postEnd()
+    {
+      this->observed.values.clear();
+      ScrollTrace::instance().clear();
+      this->storage.request.set(loka::app::ScrollTarget::End());
+    }
     void result(ScrollRequestResult expected)
     {
       LOKA_VERIFY(this->storage.request.get().isNone());
@@ -1728,6 +1734,107 @@ void testWin32ScrollRefusedViewport()
   LOKA_VERIFY(scrollInfo(f.viewport()).nPos == 0);
   LOKA_VERIFY(f.observed.values.empty());
   LOKA_VERIFY(!seat.viewport.isValid());
+}
+
+void testWin32ScrollRequestEnd()
+{
+  const int top = 12;
+  ScrollRequestFixture f(600, 700, 0, top);
+  f.visit();
+  f.post(25, 40);
+  f.visit();
+  f.result(SCROLL_OK);
+  LOKA_VERIFY(f.storage.viewport.get().x == 25 && f.storage.viewport.get().y == 40);
+  LOKA_VERIFY(scrollInfo(f.viewport(), SB_HORZ).nPos == 25);
+  const SCROLLINFO before = scrollInfo(f.viewport());
+  LOKA_VERIFY(before.nPage > 0 && before.nPos == 40 + top && maximumOffset(before) > before.nPos);
+  LOKA_VERIFY(before.nMax > maximumOffset(before));
+  f.postEnd();
+  f.visit();
+  LOKA_VERIFY(loka::win32::testing::lastScrollPositionArgument() == maximumOffset(before));
+  f.result(SCROLL_OK);
+  LOKA_VERIFY(scrollInfo(f.viewport()).nPos == maximumOffset(before));
+  LOKA_VERIFY(scrollInfo(f.viewport(), SB_HORZ).nPos == 25);
+  LOKA_VERIFY(f.observed.values.size() == 1);
+  LOKA_VERIFY(f.observed.values[0].x == 25 && f.observed.values[0].y == maximumOffset(before) - top);
+}
+
+void testWin32ScrollRequestEndAfterGrowth()
+{
+  ScrollRequestFixture f;
+  f.visit();
+  f.postEnd();
+  f.visit();
+  f.result(SCROLL_OK);
+  const int oldEnd = maximumOffset(scrollInfo(f.viewport()));
+  LOKA_VERIFY(f.storage.viewport.get().y == oldEnd);
+  f.content->props.setHeight(900);
+  f.postEnd();
+  f.visit();
+  f.result(SCROLL_OK);
+  const SCROLLINFO grown = scrollInfo(f.viewport());
+  LOKA_VERIFY(maximumOffset(grown) == oldEnd + 200);
+  LOKA_VERIFY(grown.nPos == maximumOffset(grown) && f.storage.viewport.get().y == grown.nPos);
+  f.content->props.setHeight(1100);
+  f.visit();
+  const SCROLLINFO grownAgain = scrollInfo(f.viewport());
+  LOKA_VERIFY(maximumOffset(grownAgain) == maximumOffset(grown) + 200);
+  LOKA_VERIFY(grownAgain.nPos == grown.nPos && f.storage.viewport.get().y == grown.nPos);
+}
+
+void testWin32ScrollRequestEndZeroPageKeepsX()
+{
+  // Heightless layout keeps the logical X although the viewport has no horizontal bar.
+  ScrollRequestFixture f(600, 700, 20);
+  f.visit(0);
+  f.post(20, 40);
+  f.visit(0);
+  f.result(SCROLL_OK);
+  LOKA_VERIFY(loka::win32::testing::lastScrollPositionArgument() == 40);
+  LOKA_VERIFY((GetWindowLongPtrW(f.viewport(), GWL_STYLE) & WS_HSCROLL) == 0);
+  const SCROLLINFO before = scrollInfo(f.viewport());
+  LOKA_VERIFY(before.nPage == 0 && before.nMax == 699 && before.nPos == 40);
+  f.postEnd();
+  f.visit(0);
+  f.result(SCROLL_OK);
+  // SetScrollInfo clamps 700 to 699. Also check the argument before that clamp.
+  LOKA_VERIFY(loka::win32::testing::lastScrollPositionArgument() == maximumOffset(before));
+  LOKA_VERIFY(scrollInfo(f.viewport()).nPos == maximumOffset(before));
+  LOKA_VERIFY(f.observed.values.size() == 1);
+  LOKA_VERIFY(f.observed.values[0].x == 20 && f.observed.values[0].y == maximumOffset(before));
+}
+
+void testWin32ScrollRequestEndWithoutVerticalControl()
+{
+  ScrollRequestFixture f;
+  const Frame before = f.storage.viewport.get();
+  f.postEnd();
+  // Admit the frame and viewport, then refuse the SCROLLBAR child.
+  loka::win32::testing::failNativeChildWindowCreations(1, 2);
+  f.visit();
+  f.result(SCROLL_UNAVAILABLE);
+  LOKA_VERIFY(!f.node.getContext());
+  LOKA_VERIFY(f.observed.values.empty() && f.storage.viewport.get() == before);
+}
+
+void testWin32ScrollRequestEndReadFailures()
+{
+  for (unsigned skip = 0; skip != 2; ++skip)
+  {
+    ScrollRequestFixture f;
+    f.visit();
+    const Frame before = f.storage.viewport.get();
+    const SCROLLINFO bar = scrollInfo(f.viewport());
+    LOKA_VERIFY(maximumOffset(bar) > bar.nPos);
+    f.postEnd();
+    loka::win32::testing::failScrollInfoReads(1, skip);
+    f.visit();
+    f.result(SCROLL_UNAVAILABLE);
+    LOKA_VERIFY(f.observed.values.empty() && f.storage.viewport.get() == before);
+    LOKA_VERIFY(scrollInfo(f.viewport()).nPos == (skip == 0 ? bar.nPos : maximumOffset(bar)));
+    f.visit();
+    LOKA_VERIFY(scrollInfo(f.viewport()).nPos == bar.nPos && f.observed.values.empty());
+  }
 }
 
 void testWin32ScrollRequestBothAxesAndNoEcho()

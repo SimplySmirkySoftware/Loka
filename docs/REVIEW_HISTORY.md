@@ -56,7 +56,7 @@ An explicitly ANSI-registered class converts the payload through the code page h
 The #518 ruling of 2026-09-13 (context-owned damage, counted fallback) supersedes
 the dirty-rect guidance below; it is preserved verbatim as history. The 68k
 hot-path, triage, quantized-gating and previous-state-caching rules stay
-normative in `AGENTS.md`.
+normative in [Platform rules](PlatformRules.md#classic-and-performance).
 
 - Redraw/performance triage: first identify whether cost comes from scene/update routing, boundary-local apply, or platform-specific fallback invalidation. Prefer measuring real redraw triggers before attempting dirty-rect shrinking.
 

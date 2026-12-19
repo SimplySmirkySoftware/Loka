@@ -53,8 +53,10 @@ rebuild
 read_byte App 'Dir/a @ b' -1
 mkdir -p "$src/assets/Dir"
 printf A >"$src/assets/Dir/a @ b"
+printf I >"$src/assets/icon-NOTFOUND"
 rebuild
 read_byte App 'Dir/a @ b' 65
+read_byte App icon-NOTFOUND 73
 read_byte Preview_Cell 'Dir/a @ b' 65
 mkdir -p "$src/previews/assets/Dir"
 printf P >"$src/previews/assets/Dir/extra"
@@ -83,6 +85,10 @@ refusal() {
     cat "$scratch/error" >&2; exit 1;
   }
 }
+# The previous label owner is a path ending in CMake's false suffix.
+touch "$src/assets/icon_NOTFOUND"
+refusal 'assembler symbols conflict'
+rm "$src/assets/icon_NOTFOUND" "$src/assets/icon-NOTFOUND"
 # Name membership stays identical when a regular file becomes a symlink.
 printf A >"$src/assets/Dir/kind"
 rebuild

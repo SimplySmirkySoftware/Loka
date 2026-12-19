@@ -17,3 +17,8 @@ foreach(case Pixels Pack Refusals Limits FileBudget Largest Publication Rig)
   add_test(NAME testPictGen${case} COMMAND PictGenTests $<TARGET_FILE:LokaPictGen> ${case})
   set_tests_properties(testPictGen${case} PROPERTIES WORKING_DIRECTORY "${work}")
 endforeach()
+
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/FieldGuide")
+add_test(NAME testPictGenFieldGuide COMMAND PictGenTests $<TARGET_FILE:LokaPictGen> FieldGuide
+  "${PROJECT_SOURCE_DIR}/example/DocumentPage/assets/map.png")
+set_tests_properties(testPictGenFieldGuide PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/FieldGuide")

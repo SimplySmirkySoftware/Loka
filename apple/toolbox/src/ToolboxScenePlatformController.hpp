@@ -331,7 +331,7 @@ public:
       Public so the free LayoutNode dispatch can form its member pointer. */
   bool applyScrollViewRequest(loka::app::ScrollViewNode &node,
                               const ToolboxScrollViewLayoutResult &result,
-                              const loka::core::Frame &target);
+                              const loka::app::ScrollDestination &destination);
   void recordRectSurfaceExtent(loka::app::RectSurfaceNode *surface,
                                const loka::core::Frame &extent)
   {

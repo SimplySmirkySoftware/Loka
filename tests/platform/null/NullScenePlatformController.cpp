@@ -838,17 +838,53 @@ struct NullScenePlatformController::ScrollViewLayoutResult
 {
   const int bottom;
   const loka::app::ScrollViewVisit visit;
-  ScrollViewLayoutResult(int value, const loka::app::ScrollViewVisit &outcome)
+  explicit ScrollViewLayoutResult(int value)
       : bottom(value),
-        visit(outcome)
+        visit(loka::app::ScrollViewVisit::refused()),
+        contentHeight_(0),
+        insetMinusViewport_(0)
   {
   }
+
+  ScrollViewLayoutResult(int value,
+                         int contentHeight,
+                         const loka::app::ScrollViewContentInsets &insets,
+                         int viewportHeight)
+      : bottom(value),
+        visit(loka::app::ScrollViewVisit::succeededUnclamped()),
+        contentHeight_(contentHeight),
+        insetMinusViewport_(insets.extentExtra() - (viewportHeight > 0 ? viewportHeight : 0))
+  {
+  }
+
+  /** Resolves the measured end only when its extent ordinate fits the rail. */
+  bool endY(int &y) const
+  {
+    // The measurement and each inset fit short, so their sum fits long.
+    const long end = static_cast<long>(this->contentHeight_) + this->insetMinusViewport_;
+    if (end > SHRT_MAX)
+      return false;
+    y = end > 0 ? static_cast<int>(end) : 0;
+    return true;
+  }
+
+private:
+  const int contentHeight_;
+  const int insetMinusViewport_;
 };
 bool NullScenePlatformController::applyScrollViewRequest(loka::app::ScrollViewNode &node,
-                                                         const ScrollViewLayoutResult &,
-                                                         const loka::core::Frame &target)
+                                                         const ScrollViewLayoutResult &result,
+                                                         const loka::app::ScrollDestination &destination)
 {
-  node.publishOrigin(target.x, target.y);
+  int y;
+  if (destination.isEnd())
+  {
+    if (!result.endY(y))
+      return false;
+  }
+  else
+    y = destination.extentOrigin().y;
+  node.publishOrigin(destination.x(), y);
   return true;
 }
 
@@ -1015,14 +1051,14 @@ NullScenePlatformController::layoutScrollView(loka::app::scene::Node *node,
   {
     if (spans)
       spans->invalidate();
-    return ScrollViewLayoutResult(state.y, loka::app::ScrollViewVisit::refused());
+    return ScrollViewLayoutResult(state.y);
   }
   if (this->projectionParentScopes_.insideViewport() || this->projectionParentScopes_.insideUnit())
   {
     this->refuseNestedScrollView();
     if (spans)
       spans->invalidate();
-    return ScrollViewLayoutResult(state.y, loka::app::ScrollViewVisit::refused());
+    return ScrollViewLayoutResult(state.y);
   }
   if (state.height > 0 && state.y + state.height > SHRT_MAX)
   {
@@ -1032,7 +1068,7 @@ NullScenePlatformController::layoutScrollView(loka::app::scene::Node *node,
     this->refuseScrollViewShortRange();
     if (spans)
       spans->invalidate();
-    return ScrollViewLayoutResult(state.y, loka::app::ScrollViewVisit::refused());
+    return ScrollViewLayoutResult(state.y);
   }
 
   const loka::core::Frame translation = scrollView->contentTranslation();
@@ -1046,7 +1082,7 @@ NullScenePlatformController::layoutScrollView(loka::app::scene::Node *node,
     this->refuseScrollViewShortRange();
     if (spans)
       spans->invalidate();
-    return ScrollViewLayoutResult(state.y, loka::app::ScrollViewVisit::refused());
+    return ScrollViewLayoutResult(state.y);
   }
 
   loka::app::scene::ProjectionViewportScopeGuard scopeGuard(this->projectionParentScopes_, childScope);
@@ -1055,7 +1091,7 @@ NullScenePlatformController::layoutScrollView(loka::app::scene::Node *node,
     this->refuseNestedScrollView();
     if (spans)
       spans->invalidate();
-    return ScrollViewLayoutResult(state.y, loka::app::ScrollViewVisit::refused());
+    return ScrollViewLayoutResult(state.y);
   }
 
   int currentY = state.y;
@@ -1107,25 +1143,18 @@ NullScenePlatformController::layoutScrollView(loka::app::scene::Node *node,
     this->rectSurfaceExtentLedger_.discardSince(ledgerMark);
     if (spans)
       spans->invalidate();
+    return ScrollViewLayoutResult(state.height > 0 ? state.y + state.height : state.y);
   }
 
-  if (!refused)
-    scrollView->publishViewport(
-        translation.x, translation.y + scrollView->props.contentInsets_.top(), state.width, state.height);
-
-  if (!refused && spans && spans->valid())
+  const ScrollViewLayoutResult result(state.height > 0 ? state.y + state.height : extentBottom,
+                                      this->projectionParentScopes_.current().contentHeight(),
+                                      scrollView->props.contentInsets_,
+                                      state.height);
+  scrollView->publishViewport(
+      translation.x, translation.y + scrollView->props.contentInsets_.top(), state.width, state.height);
+  if (spans && spans->valid())
     spans->placed(loka::core::Frame(translation.x, translation.y, state.width, state.height));
-  if (state.height > 0)
-  {
-    return ScrollViewLayoutResult(state.y + state.height,
-                                  refused ? loka::app::ScrollViewVisit::refused()
-                                          : loka::app::ScrollViewVisit::succeededUnclamped());
-  }
-  if (refused)
-  {
-    return ScrollViewLayoutResult(state.y, loka::app::ScrollViewVisit::refused());
-  }
-  return ScrollViewLayoutResult(extentBottom, loka::app::ScrollViewVisit::succeededUnclamped());
+  return result;
 }
 
 int NullScenePlatformController::projectLayout(loka::app::scene::Node *node,

@@ -634,10 +634,10 @@ WebScenePlatformController::ScrollResult WebScenePlatformController::layoutScrol
 }
 bool WebScenePlatformController::applyScroll(ScrollViewNode &node,
                                              const ScrollResult &,
-                                             const loka::core::Frame &target)
+                                             const loka::app::ScrollDestination &destination)
 {
   WebScrollContext *ctx = static_cast<WebScrollContext *>(node.getContext());
-  return ctx && ctx->apply(target);
+  return ctx && ctx->apply(destination);
 }
 
 const loka::app::layout::RailSpacing &WebScenePlatformController::spacing() const

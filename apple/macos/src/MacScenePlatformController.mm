@@ -1045,9 +1045,9 @@ MacScenePlatformController::layoutClipBox(loka::app::scene::Node *node, const La
 
 bool MacScenePlatformController::applyScrollViewRequest(loka::app::ScrollViewNode &node,
                                                         const ScrollViewLayoutResult &,
-                                                        const loka::core::Frame &target)
+                                                        const loka::app::ScrollDestination &destination)
 {
-  return static_cast<MacScrollViewContext *>(node.getContext())->applyScrollRequest(target);
+  return static_cast<MacScrollViewContext *>(node.getContext())->applyScrollRequest(destination);
 }
 
 MacScenePlatformController::LayoutNodeResult

@@ -101,3 +101,24 @@ compact/diagnostic split — see #135/#136/#137) identical on every host.
 - Keep commits small and scoped.
 - Do not amend commits except immediate tiny follow-up fixes.
 - Prefer compile-time guarantees over runtime checks where practical.
+
+## Test And Example Conventions
+
+- Test-only introspection/access APIs should not expand normal prod-facing surfaces; prefer isolating them under a dedicated `testing` namespace/access layer (or equivalent backdoor) rather than adding general-purpose getters for tests.
+- Failure-injection convention: simulate OOM/clone failure through `TEST_BUILD`-only hooks in a `testing` namespace (fail-count style, e.g. `failMenuBarDefinitionClones(n)`), or through probe definitions with failing `clone()` overrides. Prefer fail-count hooks over one-shot hooks when the code under test retries within one flush, so the red stays deterministic.
+- Failure-injection placement: implement `TEST_BUILD`-only hooks in a test translation unit (`tests/TestingHooks.cpp`, wired through `LOKA_SHARED_TEST_SOURCES`), never inside production translation units, for the same reason test-only access stays out of prod-facing surfaces (two bullets above). The test executables that use `LOKA_SHARED_TEST_SOURCES` compile that translation unit together with the common sources under `TEST_BUILD` (their CMake targets record how), so the production cores (`LokaWin32Core`, `LokaMacOSCore`) never carry a hook. [History](docs/REVIEW_HISTORY.md#117-and-118--common-sources-under-test_build)
+- When adding a native example target, add its run configuration to `.vscode/launch.json` and the matching build task to `.vscode/tasks.json` for its `preLaunchTask`; register a Web example through `loka_add_web_app` in an example directory included by the Emscripten build so that it appears in the generated preview catalog and is selectable through the `SimplySmirkySoftware/loka-vscode` preview extension, without per-example launch configurations or build tasks.
+
+### Compile-Time Contract Pins
+
+Register each pair in `tests/compile/CMakeLists.txt` with
+`loka_compile_pin(<name> REFUSES <tu> ACCEPTS <tu>)`. The refusing TU must fail
+to compile; its accepting twin shares the same includes and pins that the
+failure is the one expression, not a broken environment, and it is part of ALL
+in every configuration that builds `tests/compile`. Diagnostics are not matched
+because compiler wording differs; keep twins aligned by hand (a typo confined to
+the refusing TU is not detected). Which configurations build `tests/compile` and
+which register the refusal tests (`LOKA_COMPILE_PINS`) is recorded in the
+top-level `CMakeLists.txt` and `CMakePresets.json`; check there before claiming
+that a pin holds on a toolchain
+([history](docs/REVIEW_HISTORY.md#172--compile-pins-outside-linux)).

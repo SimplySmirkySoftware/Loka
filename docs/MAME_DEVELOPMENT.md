@@ -72,7 +72,9 @@ including SmirkyCard, together with Scrapbook's `ASSETS.LRP` and SmirkyCard's
 `MAIN.JS`. The disk is replaced only after every copy succeeds. The disk-only
 CLI equivalent is `scripts/mame-dev-disk.sh --all` (PowerShell:
 `scripts/mame-dev-disk.ps1 -MacBinaryPath "--all"`); it requires the apps to
-have been built already.
+have been built already. The field guide (`FieldGuide`) is a separate choice and
+is not part of `All`: it needs the host picture tools (`cmake -S tools -B
+build/host-tools && cmake --build build/host-tools`).
 
 The development-disk scripts keep their original one-argument form and accept
 additional plain data files after the app. For example, ScrapbookUI ships its

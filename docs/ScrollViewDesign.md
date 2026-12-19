@@ -40,7 +40,7 @@ The viewport is one `Frame` in **content coordinates**, not the seat rect.
 top-left corner. `width` and `height` report the visible content area (the seat
 minus scroll bars), in the same content units as the origin. Insets do not
 shrink this size. Zero width and height mean "not reported yet", before the
-first layout. The Null, Toolbox, Win32 and macOS rails report it. Apps initialise
+first layout. The Null, Toolbox, Win32, macOS and Web rails report it. Apps initialise
 the state with
 `Frame(0, 0, 0, 0)`, or with `ScrollViewProps::topOrigin()` to start with the
 top inset visible (see [Content insets](#content-insets)).
@@ -270,12 +270,29 @@ decides.
 
 ## Scroll requests (#1591)
 
-`scrollTo(Request<ScrollTarget>&)` borrows an app-owned coalescable request.
-All four rails take a post at the first eligible projection visit after posting,
-after layout completes. `Top()` exposes the top gap; `Origin(x, y)` uses content
-coordinates and shares `requestedOrigin()` normalization. Null has no native
-range and does not clamp to a viewport range. The viewport publication is the
-report; there is no reply door.
+On Null, Toolbox, Win32, macOS and Web, `scrollTo(Request<ScrollTarget>&)`
+borrows an app-owned request. The latest post wins until the view takes it
+after layout on a reached visit. `Top()` exposes the top gap. `Origin(x, y)`
+uses content coordinates. `End()` requests the vertical end on that visit
+and keeps X from the viewport fact at application. It is unavailable without
+a vertical axis. Validation resolves the destination once and application uses
+that value. The viewport fact is the sole report of the applied position.
+Later content growth does not trigger another End.
+Known gap: a variable-height LazyList measures its rows only once a usable
+width is known. When the viewport starts without one (the chat example seeds
+`Frame(0, y, 0, 0)`), the first visit reports content height 0, an opening End
+is taken against that zero range, and the view stays at the top after the rows
+are measured (observed on macOS). Keeping requests pending until the content is
+measured is the next design page. See [targets](../common/app/nodes/nestable/ScrollViewRequests.hpp)
+and [validation and application](../common/app/nodes/nestable/ScrollViewSettlement.hpp).
+
+| Rail | How the visit applies End |
+| --- | --- |
+| Null | Uses measured content height plus both insets minus nonnegative viewport height, floored at zero. An extent origin above SHRT_MAX is unavailable. Ordinary Origin still permits values beyond the viewport range. [Null layout](../tests/platform/null/NullScenePlatformController.cpp) |
+| Toolbox | Reads the maximum of the reached vertical control, including zero, and commits its selected value. [Toolbox layout](../apple/toolbox/src/ToolboxScrollViewLayout.cpp) |
+| Win32 | Reads the vertical scrollbar range and page size, sets its last reachable position, then reads back the applied position. [Win32 scroll context](../win32/src/context/Win32ScrollViewContext.cpp) |
+| macOS | Moves to the native document edge relative to the clip in points. Reports the resulting bounds in logical coordinates. [macOS scroll context](../apple/macos/src/context/MacScrollViewContext.mm) |
+| Web | Sets the outer scroller one CSS pixel past the integer dimension difference so the browser reaches its physical edge. Reports the rounded native readback, including at fractional zoom. [Web scroll context](../web/src/WebScrollContext.cpp) and [DOM setter](../web/js/library.js) |
 
 Toolbox shares `commitViewportScrollBarValue` between input and request: it
 reads selected native values, updates `appliedValue` before one origin
@@ -288,7 +305,7 @@ clamps. The visit stores presence and indices, not a second native maximum.
 
 Win32 input and requests share `commitSettledPosition`: pre-read every selected
 axis, set moving axes, read them back, then publish the pair once. Read-back is
-the reported value; a failed pre-read or read-back reports nothing. Requests
+the reported value; a failed pre-read or read-back reports nothing. Explicit-origin requests
 set only axes whose normalized target differs from the current fact; unchosen
 axes keep that fact. A read-back failure may leave native positions moved;
 the next layout restores them from the fact. `SB_ENDSCROLL` only reads, thumb

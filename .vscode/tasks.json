@@ -225,6 +225,24 @@
       "problemMatcher": "$gcc"
     },
     {
+      "label": "Build: macOS FieldGuide",
+      "hide": true,
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "macos-debug",
+        "--target",
+        "LokaFieldGuideMacOS"
+      ],
+      "dependsOn": [
+        "Configure: macOS Native"
+      ],
+      "group": "build",
+      "problemMatcher": "$gcc"
+    },
+    {
       "label": "Configure: macOS SmirkyCard",
       "type": "shell",
       "command": "cmake",
@@ -494,6 +512,21 @@
         "win32-debug",
         "--target",
         "LokaTutorialWin32"
+      ],
+      "group": "build",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Build: Win32 FieldGuide",
+      "hide": true,
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "win32-debug",
+        "--target",
+        "LokaFieldGuideWin32"
       ],
       "group": "build",
       "problemMatcher": "$msCompile"
@@ -1420,14 +1453,14 @@
       "type": "pickString",
       "description": "Select the macOS target to build",
       "default": "All",
-      "options": ["All", "HelloWorld", "MineSweeper", "SimpleViewer", "CardShowcase", "SimpleText", "ScrapbookUI", "FloppyBird", "SmirkBench", "LazyList", "Tutorial", "SmirkyCard", "Tests"]
+      "options": ["All", "HelloWorld", "MineSweeper", "SimpleViewer", "CardShowcase", "SimpleText", "ScrapbookUI", "FloppyBird", "SmirkBench", "LazyList", "Tutorial", "FieldGuide", "SmirkyCard", "Tests"]
     },
     {
       "id": "lokaWin32Build",
       "type": "pickString",
       "description": "Select the Win32 target to build",
       "default": "All",
-      "options": ["All", "HelloWorld", "MineSweeper", "SimpleViewer", "SimpleText", "ScrapbookUI", "FloppyBird", "SmirkBench", "LazyList", "Tutorial", "SmirkyCard", "Tests"]
+      "options": ["All", "HelloWorld", "MineSweeper", "SimpleViewer", "SimpleText", "ScrapbookUI", "FloppyBird", "SmirkBench", "LazyList", "Tutorial", "FieldGuide", "SmirkyCard", "Tests"]
     },
     {
       "id": "lokaScenarioLoop",
@@ -1448,7 +1481,7 @@
       "type": "pickString",
       "description": "Select the Retro68 68K target to build",
       "default": "All",
-      "options": ["All", "HelloWorld", "SmirkyCard", "MineSweeper", "SimpleViewer", "SimpleText", "FloppyBird", "SmirkBench", "LazyList", "Tutorial", "ScrapbookUI"]
+      "options": ["All", "HelloWorld", "SmirkyCard", "MineSweeper", "SimpleViewer", "SimpleText", "FloppyBird", "SmirkBench", "LazyList", "Tutorial", "FieldGuide", "ScrapbookUI"]
     },
     {
       "id": "lokaScsiApp",
@@ -1466,6 +1499,7 @@
         "SmirkBench",
         "LazyList",
         "Tutorial",
+        "FieldGuide",
         "ScrapbookUI"
       ]
     },

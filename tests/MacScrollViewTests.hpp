@@ -32,6 +32,14 @@ void testMacScrollViewInsetsGrowTheHeightlessExtent();
 void testMacScrollViewInsetsRefuseAnExtentAboveShort();
 
 void testMacScrollRefusedViewport();
+void testMacScrollRequestEnd();
+void testMacScrollRequestEndAfterGrowth();
+void testMacScrollRequestEndVerticalOnly();
+void testMacScrollRequestEndFractionalReadback();
+void testMacScrollRequestEndNarrowReplay();
+void testMacScrollNativeDragNarrowReplay();
+void testMacScrollRequestEndNarrowResize();
+void testMacScrollRequestEndZeroRange();
 void testMacScrollRequestBothAxesAndStoppedEcho();
 void testMacScrollRequestMissingDocumentAtApply();
 void testMacScrollRequestSmallDocument();

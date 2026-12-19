@@ -453,7 +453,7 @@ public:
 #endif
   bool applyScrollViewRequest(loka::app::ScrollViewNode &node,
                               const ToolboxScrollViewLayoutResult &result,
-                              const loka::core::Frame &target);
+                              const loka::app::ScrollDestination &destination);
   void applyViewportScrollRequest(loka::app::ScrollViewNode &node,
                                   const ToolboxViewportRows &rows,
                                   const loka::core::Frame &target);
