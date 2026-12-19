@@ -380,6 +380,14 @@
         "LOKA_COMPILE_PINS": "OFF",
         "LOKA_WARNINGS_AS_ERRORS": "ON"
       }
+    },
+    {
+      "name": "web-documents",
+      "inherits": "web",
+      "binaryDir": "${sourceDir}/build/wasm/web-documents",
+      "cacheVariables": {
+        "LOKA_FIELD_GUIDE": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -726,6 +734,10 @@
     {
       "name": "web",
       "configurePreset": "web"
+    },
+    {
+      "name": "web-documents",
+      "configurePreset": "web-documents"
     }
   ],
   "testPresets": [

@@ -692,10 +692,15 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
         self.assertIn("LokaTestsMacOS", build["macos-tests"]["targets"])
 
     def test_field_guide_presets_and_directory(self):
-        configure, _, _ = self.load_documents()
+        configure, build, _ = self.load_documents()
         enabled = {name for name in configure
                    if resolve_preset_cache(configure, name).get("LOKA_FIELD_GUIDE") == "ON"}
-        self.assertEqual(enabled, {"macos-debug", "macos-standalone-debug", "win32-debug", "win32-standalone-debug"})
+        self.assertEqual(enabled, {"macos-debug", "macos-standalone-debug", "win32-debug", "win32-standalone-debug",
+                                   "web-documents"})
+        for name in ("web", "testing-web"):
+            self.assertNotEqual(resolve_preset_cache(configure, name).get("LOKA_FIELD_GUIDE"), "ON")
+        self.assertEqual(configure["web-documents"]["binaryDir"], "${sourceDir}/build/wasm/web-documents")
+        self.assertEqual(build["web-documents"]["configurePreset"], "web-documents")
         # The field guide key of mame-dev-disk-app turns the option on in the
         # ordinary Retro68 tree; a later plain configure there turns it off again.
         for name in configure:
@@ -704,14 +709,18 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
 
         root = (pathlib.Path(PROJECT_DIR) / "CMakeLists.txt").read_text()
         directory = "add_subdirectory(example/DocumentPage)"
-        self.assertEqual(root.count(directory), 1)
+        self.assertEqual(root.count(directory), 2)
         self.assertRegex(root, r'option\(LOKA_FIELD_GUIDE\s+"[^"]+"\s+OFF\)')
+        web = root.split('if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")', 1)[1].split("return()", 1)[0]
+        self.assertIn(f"if(LOKA_FIELD_GUIDE) {directory} endif() loka_finalize_web_apps()", " ".join(web.split()))
         classic = 'CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$"'
         native = "(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR (LOKA_MACOS AND LOKA_ENABLE_APPLE)))"
         self.assertIn(f"if(LOKA_FIELD_GUIDE AND ({classic} OR {native})) {directory} endif()",
                       " ".join(root.split()))
         example = (pathlib.Path(PROJECT_DIR) / "example/DocumentPage/CMakeLists.txt").read_text()
-        self.assertIn(f"if({classic})", example)
+        self.assertIn(f"elseif({classic})", example)
+        self.assertIn("loka_add_web_app(LokaFieldGuideWeb LokaFieldGuideWeb WebMain.cpp)", example)
+        self.assertIn("loka_add_pictures(LokaFieldGuideWeb FILES map.png)", example)
         self.assertIn('set(guide "LokaFieldGuide${LOKA_CLASSIC_TARGET_SUFFIX}")', example)
         self.assertIn("add_application(${guide} ToolboxMain.cpp Size.r)", example)
         self.assertIn("loka_add_pictures(${guide} FILES map.png)", example)

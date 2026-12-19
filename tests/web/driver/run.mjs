@@ -14,6 +14,7 @@ import {runDocumentCells} from './document-cells.mjs';
 import {runAttributedCells} from './attributed-cells.mjs';
 import {runFileAssetCells, runPackedPictureCells} from './file-asset-cells.mjs';
 import {packedPictureFixtureEnabled} from './packed-picture-fixture.mjs';
+import {fieldGuideEnabled, runFieldGuideCells} from './field-guide-cells.mjs';
 import {runImageCells} from './image-cells.mjs';
 import {runRectSurfaceCells} from './rect-surface-cells.mjs';
 import {runPopupCells} from './popup-cells.mjs';
@@ -26,6 +27,8 @@ const mineBuild=resolve('build/wasm/web/example/MineSweeper');
 const tutorialBuild=resolve('build/wasm/web/example/Tutorial');
 const helloBuild=resolve('build/wasm/web/example/HelloWorld');
 const catalogRoot=resolve('build/wasm/web');
+const documentsBuild=resolve('build/wasm/web-documents');
+const guideEnabled=await fieldGuideEnabled(documentsBuild);
 const packedDir=join(build,'../tests/web/PackedPictures');
 const packedPicturesEnabled=await packedPictureFixtureEnabled(join(build,'..'));
 const chromium=process.env.CHROMIUM || ['chromium','chromium-browser','google-chrome']
@@ -33,7 +36,7 @@ const chromium=process.env.CHROMIUM || ['chromium','chromium-browser','google-ch
 if(!chromium) {
   // CI sets LOKA_REQUIRE_CHROMIUM=1 so a missing browser fails instead of skipping.
   // A CHROMIUM value that cannot be spawned already fails at launch.
-  if(process.env.LOKA_REQUIRE_CHROMIUM==='1' || process.env.LOKA_REQUIRE_PICTURE_FIXTURE==='1') {
+  if(process.env.LOKA_REQUIRE_CHROMIUM==='1' || process.env.LOKA_REQUIRE_PICTURE_FIXTURE==='1' || process.env.LOKA_REQUIRE_FIELD_GUIDE==='1') {
     console.error('browser driver: Chromium is required but unavailable');
     process.exit(1);
   }
@@ -93,6 +96,13 @@ const server=createServer(async(req,res)=>{
     const file=basename(new URL(req.url,'http://localhost').pathname) || 'index.html';
     let data;
     const mode = new URL(req.url, 'http://localhost').searchParams.get('cell');
+    const preview = mode === 'preview';
+    const assetModule = {
+      'field-guide.html': 'LokaFieldGuideWeb',
+      'packed-pictures.html': preview ? 'LokaPackedPreview_Pictures' : 'LokaPackedPictures',
+      'file-assets.html': preview ? 'LokaFilePreview_FileAssets' : 'LokaFileAssets',
+      __proto__: null,
+    }[file];
     const artifact=previews.find(row=>file===basename(row.js) || file===basename(row.js,'.js')+'.wasm');
     if(artifact) {
       data=await readFile(join(catalogRoot,artifact.js.slice(0,-3)+extname(file)));
@@ -103,18 +113,16 @@ const server=createServer(async(req,res)=>{
         <script nonce="X">LokaHelloWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{
           window.fixture=m;window.web=m.web;window.ready=true;
         }).catch(error=>{window.loadError=String(error)});</script>`;
-    } else if(file === 'file-assets.html' || file === 'packed-pictures.html') {
-      const preview = mode === 'preview';
-      const name = file === 'packed-pictures.html'
-        ? (preview ? 'LokaPackedPreview_Pictures' : 'LokaPackedPictures')
-        : (preview ? 'LokaFilePreview_FileAssets' : 'LokaFileAssets');
-      data = `<!doctype html><body><script src="${name}.js"></script><script>
-        ${name}().then(m=>{window.fixture=m;window.web=m.web;window.ready=true})
+    } else if(assetModule) {
+      data = `<!doctype html><body><script src="${assetModule}.js"></script><script>
+        ${assetModule}().then(m=>{window.fixture=m;window.web=m.web;window.ready=true})
           .catch(error=>window.loadError=String(error));</script>`;
     } else if(/^(LokaFileAssets|LokaFilePreview_FileAssets)\.(js|wasm)$/.test(file)) {
       data = await readFile(join(build,'../tests/web/FileAssets',file));
     } else if(/^(LokaPackedPictures|LokaPackedPreview_Pictures)\.(js|wasm)$/.test(file)) {
       data = await readFile(join(packedDir,file));
+    } else if(file === 'LokaFieldGuideWeb.js' || file === 'LokaFieldGuideWeb.wasm') {
+      data = await readFile(join(documentsBuild,'example/DocumentPage',file));
     } else if(file === 'mine.html') {
       data=`<!doctype html><body><script src="LokaMineWeb.js"></script><script>
         LokaMineWeb({locateFile:name=>name,lokaSkin:new URLSearchParams(location.search).get('skin')}).then(m=>{window.fixture=m;window.web=m.web;window.ready=true});
@@ -190,6 +198,7 @@ try {
     }
     assert.equal(await client.evaluate(expression), expected, expression);
   }
+  if (guideEnabled) await runFieldGuideCells(client, navigate);
   await runComponentPreviewCells(client, navigate, previews, previewWait);
   await navigate('index.html');
   await client.evaluate('document.body.style.direction="rtl";fixture._fixture_configure(-1,0);web.start()');
