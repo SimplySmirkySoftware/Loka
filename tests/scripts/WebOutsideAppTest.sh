@@ -72,6 +72,7 @@ node - "$build" "$src" "$repo/tools/style-vocab.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const build = process.argv[2];
 const message = fs.readFileSync(path.join(process.argv[3], 'assets/message.txt'));
 const picture = fs.readFileSync(path.join(process.argv[3], 'previews/assets/picture.png'));
@@ -88,9 +89,11 @@ async function run() {
   for (const row of apps) {
     const js = path.join(build, row.js);
     const wasm = fs.readFileSync(js.replace(/\.js$/, '.wasm'));
-    // A page finds the factory by the catalog's name, not through CommonJS.
-    const factory = new Function(fs.readFileSync(js, 'utf8') + '\nreturn typeof ' + row.exportName
-      + ' === "function" ? ' + row.exportName + ' : undefined;')();
+    // A page finds the factory by the catalog's name, not through CommonJS:
+    // the module runs in the global scope, wrapped so its top-level names stay local.
+    const factory = vm.runInThisContext('(function () {\n' + fs.readFileSync(js, 'utf8')
+      + '\nreturn typeof ' + row.exportName + ' === "function" ? ' + row.exportName + ' : undefined;\n})',
+      {filename: js})();
     assert.equal(typeof factory, 'function', row.exportName);
     const module = await factory({locateFile: () => 'data:application/wasm;base64,' + wasm.toString('base64')});
     assert.equal(typeof module._web_start, 'function', row.target);
