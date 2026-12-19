@@ -102,6 +102,30 @@ namespace
     result.resize(length);
     return result;
   }
+  void pumpFor(DWORD ms)
+  {
+    const DWORD start = GetTickCount();
+    do
+    {
+      MSG msg;
+      while (PeekMessageW(&msg, 0, 0, 0, PM_REMOVE))
+      {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+      }
+      Sleep(10);
+    } while (GetTickCount() - start < ms);
+  }
+  void tapKey(WORD vk)
+  {
+    INPUT keys[2] = {};
+    keys[0].type = INPUT_KEYBOARD;
+    keys[0].ki.wVk = vk;
+    keys[1] = keys[0];
+    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    LOKA_VERIFY(SendInput(2, keys, sizeof(INPUT)) == 2);
+    pumpFor(150);
+  }
   struct Fixture
   {
     NullPlatformContext platform;
@@ -838,36 +862,54 @@ void testWin32TextViewIme()
 {
   Fixture f;
   HWND edit = f.view().hwnd();
-  if (!f.activate())
+  const std::wstring before = native(edit);
+  SetForegroundWindow(f.window.hwnd());
+  SetFocus(edit);
+  pumpFor(200);
+  if (GetForegroundWindow() != f.window.hwnd() || GetFocus() != edit)
   {
-    std::printf(
-        "[skip] 4w-2b Gate-1 section 5.8 IME: desktop activation unavailable; VM handoff must run positive case\n");
+    std::printf("[skip] 4w-2b Gate-1 section 5.8 IME: no foreground desktop; run in the VM's interactive session\n");
     return;
   }
-  SetFocus(edit);
   HIMC context = ImmGetContext(edit);
   if (!context)
   {
     std::printf("[skip] 4w-2b Gate-1 section 5.8 IME: no native input context; VM handoff must run positive case\n");
     return;
   }
-  wchar_t composition[] = L"\x304b\x306a";
-  const BOOL set = ImmSetCompositionStringW(context, SCS_SETSTR, composition, 2 * sizeof(wchar_t), 0, 0);
+  ImmSetOpenStatus(context, TRUE);
+  ImmSetConversionStatus(context, IME_CMODE_NATIVE | IME_CMODE_FULLSHAPE, IME_SMODE_PHRASEPREDICT);
+  pumpFor(200);
+  tapKey('K');
+  tapKey('A');
   const LONG length = ImmGetCompositionStringW(context, GCS_COMPSTR, 0, 0);
-  if (!set || length <= 0)
-    std::printf(
-        "[skip] 4w-2b Gate-1 section 5.8 IME: active IME refused synthetic composition; run real MS-IME on VM\n");
+  if (length <= 0)
+    std::printf("[skip] 4w-2b Gate-1 section 5.8 IME: keyboard input started no composition "
+                "(no Japanese IME on this machine)\n");
   else
   {
+    LOKA_VERIFY(native(edit) == before);
     TextStoreReading reading;
     LOKA_VERIFY(f.rail().readTextStore(f.store(), reading) && reading.marked());
     f.app.reconcileAtCompletion();
     unsigned long bodyLength = 0;
     LOKA_VERIFY(!f.root().text.queryLength(bodyLength));
+    // Page 1d: Win32 commit is a no-op while the IME owns the composition.
     f.rail().commitMarkedText(f.store());
     LOKA_VERIFY(f.rail().readTextStore(f.store(), reading) && reading.marked());
+    LOKA_VERIFY(native(edit) == before);
+
+    tapKey(VK_RETURN);
+    pumpFor(300);
+    LOKA_VERIFY(ImmGetCompositionStringW(context, GCS_COMPSTR, 0, 0) == 0);
+    LOKA_VERIFY(native(edit) == before + L"\x304b");
+    LOKA_VERIFY(f.rail().readTextStore(f.store(), reading) && !reading.marked());
+    f.app.reconcileAtCompletion();
+    LOKA_VERIFY(f.root().text.queryLength(bodyLength) && bodyLength == 3);
+    std::printf("[ran] 4w-2b Gate-1 section 5.8 IME: real composition, MARKED while composing, body after confirm\n");
   }
   ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+  ImmSetOpenStatus(context, FALSE);
   ImmReleaseContext(edit, context);
 }
 void testWin32TextViewRetirement()
