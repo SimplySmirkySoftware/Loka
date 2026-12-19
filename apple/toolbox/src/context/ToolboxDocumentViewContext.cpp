@@ -73,7 +73,7 @@ namespace
       long system;
       TXNVersionValue version;
       TXNFeatureBits features;
-    } qualified[] = {{0x0921, 0x01308000UL, 1}};
+    } qualified[] = {{0x0921, 0x01308000UL, 1}, {0x0922, 0x01308000UL, 1}};
     long system;
     if (Gestalt(gestaltSystemVersion, &system) != noErr)
       return false;

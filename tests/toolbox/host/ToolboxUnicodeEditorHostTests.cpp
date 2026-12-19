@@ -1934,10 +1934,11 @@ namespace
   void testToolboxDocumentViewQualified()
   {
     publicDocumentView(0x0921, noErr, 0x01308000UL, 1, true, true);
+    publicDocumentView(0x0922, noErr, 0x01308000UL, 1, true, true);
   }
   void testToolboxDocumentViewOtherSystem()
   {
-    publicDocumentView(0x0922, noErr, 0x01308000UL, 1, true, false);
+    publicDocumentView(0x0910, noErr, 0x01308000UL, 1, true, false);
   }
   void testToolboxDocumentViewOtherBuild()
   {
