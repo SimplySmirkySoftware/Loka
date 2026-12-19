@@ -1481,7 +1481,7 @@
       "type": "pickString",
       "description": "Select the Retro68 68K target to build",
       "default": "All",
-      "options": ["All", "HelloWorld", "SmirkyCard", "MineSweeper", "SimpleViewer", "SimpleText", "FloppyBird", "SmirkBench", "LazyList", "Tutorial", "ScrapbookUI"]
+      "options": ["All", "HelloWorld", "SmirkyCard", "MineSweeper", "SimpleViewer", "SimpleText", "FloppyBird", "SmirkBench", "LazyList", "Tutorial", "FieldGuide", "ScrapbookUI"]
     },
     {
       "id": "lokaScsiApp",
@@ -1499,6 +1499,7 @@
         "SmirkBench",
         "LazyList",
         "Tutorial",
+        "FieldGuide",
         "ScrapbookUI"
       ]
     },

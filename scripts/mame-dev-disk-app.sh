@@ -30,6 +30,7 @@ target=
 preset=retro68-${cpu}-release
 bin=
 data=()
+configure_args=()
 
 case "$key" in
     AllStandaloneLoops|AllStandaloneFlows)
@@ -98,7 +99,14 @@ case "$key" in
         target=LokaHello${suffix}_APPL
         bin=build/retro68/${cpu}/Release/example/HelloWorld/LokaHello${suffix}.bin
         ;;
+    FieldGuide)
+        target=LokaFieldGuide${suffix}_APPL
+        bin=build/retro68/${cpu}/Release/example/DocumentPage/LokaFieldGuide${suffix}.bin
+        data=("${bin%/*}/PICTURES.LRP")
+        configure_args=(-DLOKA_FIELD_GUIDE=ON)
+        ;;
     SmirkyCard)
+        configure_args=(-DLOKA_BUILD_SMIRKYCARD=ON)
         target=LokaSmirkyCard${suffix}_APPL
         bin=build/retro68/${cpu}/Release/example/SmirkyCard/LokaSmirkyCard${suffix}.bin
         # Manifest readers in mame-*-disk* and SmirkyCard/CMakeLists.txt stay parallel.
@@ -189,11 +197,7 @@ build_app() {
         "$script_dir/toolbox-standalone-flow.sh" Stage "$cpu"
         return
     fi
-    if [ "$key" = "SmirkyCard" ]; then
-        "$script_dir/retro68-cmake.sh" --preset "$preset" -DLOKA_BUILD_SMIRKYCARD=ON
-    else
-        "$script_dir/retro68-cmake.sh" --preset "$preset"
-    fi
+    "$script_dir/retro68-cmake.sh" --preset "$preset" ${configure_args[@]+"${configure_args[@]}"}
     "$script_dir/retro68-cmake.sh" --build --preset "$preset" --target "$target"
 }
 

@@ -80,13 +80,14 @@ jobs:
               cmake --build --preset retro68-68k-release --target LokaPaintDamage68K_APPL
               cmake --build --preset retro68-68k-release --target LokaPicturePack68K_APPL
 
-              # Keep the optional example outside the shipping size inventory.
-              # Check only the real consumer here; Linux CI owns host fixtures.
+              # Keep SmirkyCard and Field Guide outside the shipping size inventory.
+              # Both trees use the picture tools from build/host-tools.
               build_dir="build/retro68/68k/SmirkyCardCI"
               cmake --preset retro68-68k-release -G "Unix Makefiles" \
                 -B "$build_dir" -DLOKA_TOOLBOX_MULTIVERSAL_INTERFACES=ON \
-                -DLOKA_BUILD_SMIRKYCARD=ON
+                -DLOKA_BUILD_SMIRKYCARD=ON -DLOKA_FIELD_GUIDE=ON
               cmake --build "$build_dir" --target LokaSmirkyCard68K_APPL
+              cmake --build "$build_dir" --target LokaFieldGuide68K_APPL
               # The smirkycard scenario vehicle builds only with SmirkyCard on;
               # build it here so a source change that breaks it fails in CI
               # instead of on the MAME rig, as the PaintDamage standalone above.
@@ -252,13 +253,14 @@ jobs:
               cmake --build --preset retro68-ppc-release
               cmake --build --preset retro68-ppc-release --target LokaPicturePackPPC_APPL
 
-              # Keep the optional example outside the shipping size inventory.
-              # Check only the real consumer here; Linux CI owns host fixtures.
+              # Keep SmirkyCard and Field Guide outside the shipping size inventory.
+              # Both trees use the picture tools from build/host-tools.
               build_dir="build/retro68/ppc/SmirkyCardCI"
               cmake --preset retro68-ppc-release -G "Unix Makefiles" \
                 -B "$build_dir" -DLOKA_TOOLBOX_MULTIVERSAL_INTERFACES=ON \
-                -DLOKA_BUILD_SMIRKYCARD=ON
+                -DLOKA_BUILD_SMIRKYCARD=ON -DLOKA_FIELD_GUIDE=ON
               cmake --build "$build_dir" --target LokaSmirkyCardPPC_APPL
+              cmake --build "$build_dir" --target LokaFieldGuidePPC_APPL
               python3 tests/scripts/ClassicInttypesTest.py --build-dir "$build_dir" \
                 ClassicQuickjsHeadersTest
               python3 tests/scripts/ClassicQuickjsStackTest.py --build-dir "$build_dir"

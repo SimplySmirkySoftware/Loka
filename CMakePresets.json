@@ -218,7 +218,8 @@
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/Retro68.cmake",
         "CMAKE_CXX_FLAGS_RELEASE": "-Os -DNDEBUG -ffunction-sections -fdata-sections -fno-exceptions",
         "CMAKE_EXE_LINKER_FLAGS_RELEASE": "-Wl,--gc-sections",
-        "LOKA_WARNINGS_AS_ERRORS": "ON"
+        "LOKA_WARNINGS_AS_ERRORS": "ON",
+        "LOKA_FIELD_GUIDE": "OFF"
       }
     },
     {
