@@ -219,7 +219,7 @@ try {
     s.dispatchEvent(new Event('scroll'));
     fixture._fixture_scroll_command(7,10000,0);
     const origin=s.scrollTop;
-    fixture._fixture_scroll_command(5,0,Number(s.dataset.lokaToken));
+    fixture._fixture_scroll_command(5,0,0);
     const fact=fixture._fixture_scroll_fact(1)+7, y=s.scrollTop;
     s.dispatchEvent(new Event('scroll'));
     const result={x:s.scrollLeft,origin,y,fact,input:fixture._fixture_scroll_fact(1)+7,
@@ -293,20 +293,25 @@ try {
     const input=fixture._fixture_scroll_fact(1);
     s.scrollTop=0;
     s.dispatchEvent(new Event('scroll'));
-    fixture._fixture_scroll_command(5,0,Number(s.dataset.lokaToken));
+    fixture._fixture_scroll_command(5,0,0);
     const end=s.scrollTop, fact=fixture._fixture_scroll_fact(1);
     s.dispatchEvent(new Event('scroll'));
+    const x=s.scrollLeft;
+    s.scrollLeft=x<16 ? 32 : 0;
+    const perturbedX=s.scrollLeft;
     fixture._fixture_scroll_command(6,0,root);
-    const replay=s.scrollTop;
+    const replay=s.scrollTop, replayX=s.scrollLeft;
     c.style.top='';
     geometry.remove();
     s.style.zoom='1';
-    return {native,difference,input,end,fact,replay};
+    return {native,difference,input,end,fact,replay,x,perturbedX,replayX};
   })()`);
   assert(Math.round(zoomEnd.native)>zoomEnd.difference,'fractional edge exceeds integer dimension difference');
   assert.equal(zoomEnd.fact+7,Math.round(zoomEnd.native));
   assert.equal(zoomEnd.end,zoomEnd.native,'zoomed End reaches the native bottom');
   assert.equal(zoomEnd.fact,zoomEnd.input,'zoomed End agrees with scroll input');
+  assert.notEqual(zoomEnd.perturbedX,zoomEnd.x,'horizontal perturbation reached the native scroller');
+  assert.equal(zoomEnd.replayX,zoomEnd.x,'relayout restored X before the queued scroll event');
   assert.equal(zoomEnd.replay,zoomEnd.native,'geometry replay retains the native bottom');
   await client.evaluate('web.dispose();web.completed.then(()=>true)');
   assert.equal(await client.evaluate('fixture.textTest.resources()'),0,'scroll release subtree rows');

@@ -658,12 +658,13 @@ letters, digits and underscores for the filename stem. For example,
 ```cpp
 #include "WebPreviewEntry.hpp"
 #include "Step3Node.hpp"
-
-WindowProps loka::web::PreviewWindow(PlatformContext *)
-{
-  return WindowProps().scene(loka::app::scene::Boundary<tutorial::Step3Node>());
-}
+LOKA_WEB_PREVIEW(tutorial::Step3Node)
 ```
+
+Use the macro for a Boundary that accepts default props. To supply sample props,
+size the window or compose several views, define
+`WindowProps loka::web::PreviewWindow(PlatformContext *)` yourself and return
+the window with its scene. See the [MineCell preview](../example/MineSweeper/previews/MineCell.cpp).
 
 Add this line once inside the example's Emscripten branch, before its `return()`:
 
