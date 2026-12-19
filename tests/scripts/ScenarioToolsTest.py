@@ -698,7 +698,7 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
         self.assertEqual(enabled, {"macos-debug", "macos-standalone-debug", "win32-debug", "win32-standalone-debug",
                                    "web-documents"})
         for name in ("web", "testing-web"):
-            self.assertNotEqual(resolve_preset_cache(configure, name).get("LOKA_FIELD_GUIDE"), "ON")
+            self.assertEqual(resolve_preset_cache(configure, name).get("LOKA_FIELD_GUIDE"), "OFF", name)
         self.assertEqual(configure["web-documents"]["binaryDir"], "${sourceDir}/build/wasm/web-documents")
         self.assertEqual(build["web-documents"]["configurePreset"], "web-documents")
         # The field guide key of mame-dev-disk-app turns the option on in the
