@@ -56,16 +56,18 @@ namespace
   std::vector<TextensionFake::Creation> creationRecords;
   std::vector<TextensionFake::Control> controlRecords;
   OSStatus counterStatus = noErr;
+  TXNFeatureBits engineFeatures = 0;
   TXNVersionValue engineVersionValue = 0x01100000UL;
   std::string failure;
   OSStatus failureStatus;
   unsigned failureOrdinal = 1;
   unsigned objects, deleted, initialized, terminated, controlOrdinal, controlFailure;
   int depth;
-  OSStatus record(const char *name, TXNObject object = 0, long argument = 0, const Rect &frame = Rect())
+  OSStatus record(
+      const char *name, TXNObject object = 0, long argument = 0, const Rect &frame = Rect(), WindowRef destination = 0)
   {
     sequence.push_back(name);
-    const TextensionFake::Call call = {name, object, argument, frame};
+    const TextensionFake::Call call = {name, object, argument, frame, destination};
     eventRecords.push_back(call);
     if (failure == name && --failureOrdinal == 0)
     {
@@ -367,13 +369,15 @@ namespace TextensionFake
   {
     counterStatus = status;
   }
-  void engineVersion(TXNVersionValue version)
+  void engineVersion(TXNVersionValue version, TXNFeatureBits features)
   {
+    engineFeatures = features;
     engineVersionValue = version;
   }
   void reset()
   {
     LOKA_VERIFY(objects == 0);
+    engineFeatures = 0;
     engineVersionValue = 0x01100000UL;
     counterStatus = noErr;
     eventRecords.clear();
@@ -457,7 +461,7 @@ void TXNTerminateTextension()
 }
 TXNVersionValue TXNVersionInformation(TXNFeatureBits *bits)
 {
-  *bits = engineVersionValue == 0x01308000UL ? 1 : 0;
+  *bits = engineFeatures;
   record("version");
   return engineVersionValue;
 }
@@ -490,7 +494,7 @@ OSStatus TXNNewObject(const FSSpec *file,
 OSStatus TXNAttachObjectToWindow(TXNObject object, GWorldPtr window, Boolean isWindow)
 {
   LOKA_VERIFY(isWindow && window);
-  return record("attach-window", object);
+  return record("attach-window", object, 0, Rect(), window);
 }
 void TXNGetViewRect(TXNObject object, Rect *rect)
 {

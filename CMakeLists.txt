@@ -993,6 +993,11 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   foreach(_unicode_body_pin
     testToolboxStoreTypingRun
     testToolboxStoreWitnessError
+    testToolboxDocumentViewQualified
+    testToolboxDocumentViewOtherSystem
+    testToolboxDocumentViewOtherBuild
+    testToolboxDocumentViewOtherFeatures
+    testToolboxDocumentViewGestaltFailure
     testToolboxStoreFailedLookupRefusesView
     testToolboxStoreSameCountRecovery
     testToolboxStoreMovedCountRecovery

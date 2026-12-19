@@ -19,9 +19,7 @@ namespace
   public:
     static TextDocumentEditorNode *cast(scene::Node *node)
     {
-      return node && node->nodeTypeKey() == scene::NodeTypeToken<TextDocumentEditorNode>()
-                 ? static_cast<TextDocumentEditorNode *>(node)
-                 : 0;
+      return node && IsToolboxDocumentViewType(node->nodeTypeKey()) ? static_cast<TextDocumentEditorNode *>(node) : 0;
     }
     static ToolboxDocumentViewContext *
     create(TextDocumentEditorNode *node, scene::IPlatformController *controller, const scene::LayoutState &state)
@@ -66,6 +64,35 @@ short ToolboxDocumentViewContext::layout(scene::IPlatformController *, scene::La
   return state.width;
 }
 #ifdef LOKA_TOOLBOX_UNICODE
+namespace
+{
+  bool admitsDocumentSystem()
+  {
+    static const struct
+    {
+      long system;
+      TXNVersionValue version;
+      TXNFeatureBits features;
+    } qualified[] = {{0x0921, 0x01308000UL, 1}, {0x0922, 0x01308000UL, 1}};
+    long system;
+    if (Gestalt(gestaltSystemVersion, &system) != noErr)
+      return false;
+    TXNFeatureBits features;
+    const TXNVersionValue version = TXNVersionInformation(&features);
+    for (std::size_t i = 0; i < sizeof(qualified) / sizeof(qualified[0]); ++i)
+    {
+      if (system == qualified[i].system && version == qualified[i].version && features == qualified[i].features)
+        return true;
+    }
+    return false;
+  }
+} // namespace
+bool ToolboxScenePlatformController::attachTextView(scene::TextStoreRow &row,
+                                                    scene::NodeContext &context,
+                                                    const TextViewPresentation &presentation)
+{
+  return this->prepareDocumentView(row, context, presentation);
+}
 bool ToolboxScenePlatformController::admitsDocumentFrame(const Rect &rect) const
 {
   Rect port, clip;
@@ -78,10 +105,9 @@ bool ToolboxScenePlatformController::prepareDocumentView(scene::TextStoreRow &ro
 {
   ToolboxDocumentViewContext &view = static_cast<ToolboxDocumentViewContext &>(context);
   const Rect rect = view.chromeRect();
-  long version = 0;
   if (&row.controller() != this || !this->textParking_.window() || !this->paintSuppressClipRgn_
-      || Gestalt(gestaltSystemVersion, &version) != noErr || version != 0x0921
-      || !TextensionAdmitsDocumentView(this->textParking_.editWitness()) || !this->admitsDocumentFrame(rect))
+      || !admitsDocumentSystem() || !this->textParking_.editWitness().countsEveryEdit()
+      || !this->admitsDocumentFrame(rect))
     return false;
   std::size_t index;
   const bool existing = this->editControls_.find(&view, index);

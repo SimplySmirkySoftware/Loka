@@ -19,11 +19,23 @@ BINARY = Path("build/retro68/ppc/Release/tests/toolbox/text-store/LokaToolboxTex
 
 # Old text must identify exactly one edit site. Keep each mutated MacBinary in
 # its own directory so the HFS application name and resource fork stay intact.
+VIEW = Path("apple/toolbox/src/context/ToolboxDocumentViewContext.cpp")
+SYSTEM = "system == qualified[i].system"
+BUILD = "version == qualified[i].version"
+FEATURES = "features == qualified[i].features"
+COMPARISON = " && ".join((SYSTEM, BUILD, FEATURES))
 MUTATIONS = {
-    "admit-view-without-witness": (Path("apple/toolbox/src/context/ToolboxDocumentViewContext.cpp"),
-        "  long version = 0;", "  TXNFeatureBits features;\n  long version = 0;",
-        ("!TextensionAdmitsDocumentView(this->textParking_.editWitness())",
-         "TXNVersionInformation(&features) != 0x01308000UL || features != 1")),
+    "replace-document-handler": (Path("apple/toolbox/src/ToolboxBuiltInSupport.cpp"),
+        " || IsToolboxDocumentViewType(key)", ""),
+    "attach-view-to-parking": (TEXT / "ToolboxTextStoreView.cpp",
+        "attachToWindow(this->object_, window) == noErr", "attachToWindow(this->object_, parking.window()) == noErr"),
+    "admit-view-without-witness": (VIEW, "!this->textParking_.editWitness().countsEveryEdit()", "false"),
+    "close-public-view": (VIEW, "return this->prepareDocumentView(row, context, presentation);",
+        "(void)row; (void)context; (void)presentation; return false;"),
+    "ignore-view-triple": (VIEW, COMPARISON, "true || (" + COMPARISON + ")"),
+    "ignore-view-system": (VIEW, SYSTEM, "(true || " + SYSTEM + ")"),
+    "ignore-view-build": (VIEW, BUILD, "(true || " + BUILD + ")"),
+    "ignore-view-features": (VIEW, FEATURES, "(true || " + FEATURES + ")"),
     "unreadable-resets-baseline": (MARK, "  void unreadable()\n  {",
         "  void unreadable()\n  {\n    this->baseline_ = 0;"),
     "witness-is-change-count": (TEXT / "ToolboxEditWitness.cpp",
@@ -113,7 +125,19 @@ MUTATIONS = {
     "capacity-refusal-class": (STORE, "return TEXT_STORE_REFUSED_CAPACITY;", "return TEXT_STORE_REFUSED_ALLOCATION;"),
     "scalar-refusal-class": (STORE, "return TEXT_STORE_REFUSED_NOT_REPRESENTABLE;", "return TEXT_STORE_REFUSED_CAPACITY;"),
 }
+REFUSAL = "root.result.get().value() == TextViewAttachment::VIEW_REFUSED_UNSUPPORTED"
+SYSTEM_PIN = ("testToolboxDocumentViewOtherSystem", REFUSAL)
+BUILD_PIN = ("testToolboxDocumentViewOtherBuild", REFUSAL)
+FEATURES_PIN = ("testToolboxDocumentViewOtherFeatures", REFUSAL)
 HOST = {
+    "replace-document-handler": [("testToolboxDocumentViewQualified", "!controller.registerNodeHandler(&external)")],
+    "attach-view-to-parking": [("testToolboxDocumentViewQualified", "destination == native.window()")],
+    "close-public-view": [("testToolboxDocumentViewQualified",
+        "root.result.get().value() == TextViewAttachment::VIEW_ATTACHED")],
+    "ignore-view-triple": [SYSTEM_PIN, BUILD_PIN, FEATURES_PIN],
+    "ignore-view-system": [SYSTEM_PIN],
+    "ignore-view-build": [BUILD_PIN],
+    "ignore-view-features": [FEATURES_PIN],
     "admit-view-without-witness": [("testToolboxStoreFailedLookupRefusesView",
         "root.result.get().value() == TextViewAttachment::VIEW_REFUSED_UNSUPPORTED")],
     "unreadable-resets-baseline": [("testToolboxStoreSameCountRecovery",

@@ -30,10 +30,4 @@ private:
   const ActionCount actionCount_;
 };
 
-/** Textension qualification for prepareDocumentView on the supported system. */
-inline bool TextensionAdmitsDocumentView(const ToolboxEditWitness &witness)
-{
-  TXNFeatureBits features;
-  return TXNVersionInformation(&features) == 0x01308000UL && features == 1 && witness.countsEveryEdit();
-}
 #endif
