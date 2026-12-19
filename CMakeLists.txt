@@ -191,6 +191,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
   add_subdirectory(example/HelloWorld)
   add_subdirectory(example/MineSweeper)
   add_subdirectory(example/Tutorial)
+  # The native field guide gate below runs after this Web-only early return.
+  if(LOKA_FIELD_GUIDE)
+    add_subdirectory(example/DocumentPage)
+  endif()
   loka_finalize_web_apps()
   loka_verify_warning_floor()
   return()
@@ -209,6 +213,7 @@ if(LOKA_CLASSIC_MAC)
   add_subdirectory(apple/toolbox)
 endif()
 
+# Web registers the field guide before catalog finalization above.
 if(LOKA_FIELD_GUIDE AND (CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$" OR
     (NOT CMAKE_CROSSCOMPILING AND (WIN32 OR (LOKA_MACOS AND LOKA_ENABLE_APPLE)))))
   add_subdirectory(example/DocumentPage)

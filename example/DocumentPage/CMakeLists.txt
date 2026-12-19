@@ -1,4 +1,7 @@
-if(CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$")
+if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+  loka_add_web_app(LokaFieldGuideWeb LokaFieldGuideWeb WebMain.cpp)
+  loka_add_pictures(LokaFieldGuideWeb FILES map.png)
+elseif(CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$")
   set(guide "LokaFieldGuide${LOKA_CLASSIC_TARGET_SUFFIX}")
   add_application(${guide} ToolboxMain.cpp Size.r)
   set_target_properties(${guide} PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
