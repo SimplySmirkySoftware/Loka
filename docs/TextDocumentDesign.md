@@ -646,9 +646,10 @@ NOT_REPRESENTABLE. Textension 1.0 and the TextEdit rail report UNSUPPORTED.
 The TextEdit document view remains unavailable and has no input seat.
 Birth with Option held was fixed in #1977.
 
-The Toolbox Unicode view attaches on the qualified configuration, runtime-verified
-on Mac OS 9.2.1 J under QEMU (system `0x0921`, Textension 1.3 build
-`0x01308000`, feature bits `1`). Initial attachment and linked replacement use
+The Toolbox Unicode view attaches on the qualified configurations, each
+runtime-verified: Mac OS 9.2.1 J under QEMU (system `0x0921`) and Mac OS 9.2.2 J
+on a PowerBook G3 (Pismo) (system `0x0922`), both with Textension 1.3 build
+`0x01308000` and feature bits `1`. Initial attachment and linked replacement use
 the same exact comparison. Any machine reporting those three values passes the
 version check. A different Textension build or feature set fails it even on a
 tested model. Attachment also requires a resolved per-edit action counter and
