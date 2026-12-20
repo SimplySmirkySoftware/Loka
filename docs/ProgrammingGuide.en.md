@@ -2729,6 +2729,13 @@ application, so the same config serves every target. A Web component preview
 has its own config with no registered pack. It reads the files under `assets`
 directly and can show a picture missing from the application's list.
 
+The field guide in [`example/DocumentPage`](../example/DocumentPage/) is an
+optional example application built this way. Its
+[`CMakeLists.txt`](../example/DocumentPage/CMakeLists.txt) lists `map.png` for
+each target. The Classic, macOS, Windows, and Web entry points all use the same
+[`FieldGuideConfig`](../example/DocumentPage/FieldGuideConfig.hpp) to register
+the pack and open the guide in a window.
+
 A Classic application draws PICT files, not PNG. The host tool
 `LokaPictGen map.png map.pict --size 480 320` turns a PNG into a 1-bit PICT
 that `ImageView().file("map.pict")` can show. At 480 x 320 the picture is at
