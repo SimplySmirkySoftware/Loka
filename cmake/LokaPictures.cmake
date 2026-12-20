@@ -14,12 +14,23 @@ set(LOKA_PICTGEN "${_loka_root}/build/host-tools/bin/LokaPictGen${_loka_host_suf
 unset(_loka_root)
 unset(_loka_host_suffix)
 
-function(_loka_picture_check_tool variable expected)
+# Reports whether the host tool named by <variable> runs here: called with the
+# given arguments it must exit with <expected>.
+function(loka_picture_tool_usable variable expected usable)
   set(result "missing")
   if(EXISTS "${${variable}}")
     execute_process(COMMAND "${${variable}}" ${ARGN} RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
   endif()
-  if(NOT result STREQUAL expected)
+  if(result STREQUAL expected)
+    set(${usable} TRUE PARENT_SCOPE)
+  else()
+    set(${usable} FALSE PARENT_SCOPE)
+  endif()
+endfunction()
+
+function(_loka_picture_check_tool variable expected)
+  loka_picture_tool_usable(${variable} ${expected} usable ${ARGN})
+  if(NOT usable)
     message(FATAL_ERROR "${variable} '${${variable}}' cannot run on this host. Build the host tools for this machine's own architecture:\n"
       "cmake -S tools -B build/host-tools\n"
       "cmake --build build/host-tools")

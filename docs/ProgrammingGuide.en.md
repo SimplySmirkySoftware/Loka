@@ -2795,6 +2795,7 @@ standalone tool's `main`. Call it on the main thread, outside any app transactio
 and before entering an app's event loop.
 
 ```cpp
+using fieldguide::FieldGuide;
 std::string markdown;
 if (!doc::RenderMarkdown(scene::Boundary<FieldGuide>(FieldGuide::PropsType()), markdown))
   return 1;
