@@ -94,13 +94,57 @@ namespace
     LOKA_VERIFY(TextReplacement::FromUtf8(bytes, TextPlacement::Start(), result) == TEXT_DOCUMENT_OK);
     return result;
   }
-  std::wstring native(HWND edit)
+  bool readNative(HWND edit, std::wstring &result)
   {
     const int length = GetWindowTextLengthW(edit);
-    std::wstring result(length + 1, L'\0');
-    LOKA_VERIFY(GetWindowTextW(edit, &result[0], length + 1) == length);
+    result.resize(length + 1);
+    if (GetWindowTextW(edit, &result[0], length + 1) != length)
+      return false;
     result.resize(length);
+    return true;
+  }
+  std::wstring native(HWND edit)
+  {
+    std::wstring result;
+    LOKA_VERIFY(readNative(edit, result));
     return result;
+  }
+  // A null confirmedBody waits for marked text; otherwise wait for the posted character too.
+  bool waitForIme(HIMC context, HWND edit, const std::wstring *confirmedBody)
+  {
+    const DWORD start = GetTickCount();
+    const DWORD timeout = 3000;
+    std::wstring body;
+    while (GetTickCount() - start < timeout)
+    {
+      MSG msg;
+      while (PeekMessageW(&msg, 0, 0, 0, PM_REMOVE))
+      {
+        if (msg.message == WM_QUIT)
+        {
+          PostQuitMessage(static_cast<int>(msg.wParam));
+          return false;
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+        if (GetTickCount() - start >= timeout)
+          return false;
+      }
+      const LONG length = ImmGetCompositionStringW(context, GCS_COMPSTR, 0, 0);
+      if (confirmedBody ? length == 0 && readNative(edit, body) && body == *confirmedBody : length > 0)
+        return true;
+      MsgWaitForMultipleObjects(0, 0, FALSE, 10, QS_ALLINPUT);
+    }
+    return false;
+  }
+  bool tapKey(HWND window, HWND edit, WORD vk)
+  {
+    INPUT keys[2] = {};
+    keys[0].type = INPUT_KEYBOARD;
+    keys[0].ki.wVk = vk;
+    keys[1] = keys[0];
+    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    return GetForegroundWindow() == window && GetFocus() == edit && SendInput(2, keys, sizeof(INPUT)) == 2;
   }
   struct Fixture
   {
@@ -834,41 +878,153 @@ void testWin32TextViewWrapRefusal()
   LOKA_VERIFY(f.node().props.presentation_.wrap() && f.view().hwnd() == f.store().edit());
   LOKA_VERIFY(native(f.view().hwnd()) == L"body survives refusal");
 }
+namespace
+{
+  struct ImeObservation
+  {
+    bool tappedK, tappedA, composing;
+    LONG compositionBytes;
+    bool bodyUnchanged, marked, factMarked, lengthRefused;
+    unsigned long markedRevision;
+    bool markedAfterCommit, bodyUnchangedAfterCommit;
+    bool tappedReturn, confirmed;
+    LONG confirmationBytes;
+    bool factReady;
+    unsigned long readyRevision;
+    bool hasLength;
+    unsigned long bodyLength;
+    bool unmarked;
+  };
+
+  void observeIme(
+      Fixture &f, Win32TextStore &store, HWND edit, HIMC context, const std::wstring &before, ImeObservation &out)
+  {
+    HWND window = f.window.hwnd();
+    TextDocument &document = f.root().text;
+    std::wstring body;
+    ImmSetOpenStatus(context, TRUE);
+    ImmSetConversionStatus(context, IME_CMODE_NATIVE | IME_CMODE_FULLSHAPE, IME_SMODE_PHRASEPREDICT);
+
+    out.tappedK = tapKey(window, edit, 'K');
+    if (!out.tappedK)
+      return;
+    out.tappedA = tapKey(window, edit, 'A');
+    if (!out.tappedA)
+      return;
+    out.composing = waitForIme(context, edit, 0);
+    if (!out.composing)
+    {
+      out.compositionBytes = ImmGetCompositionStringW(context, GCS_COMPSTR, 0, 0);
+      return;
+    }
+    out.bodyUnchanged = readNative(edit, body) && body == before;
+    if (!out.bodyUnchanged)
+      return;
+    TextStoreReading reading;
+    out.marked = f.rail().readTextStore(store, reading) && reading.marked();
+    if (!out.marked)
+      return;
+    f.app.reconcileAtCompletion();
+    const TextDocumentFact &markedFact = document.fact()->get();
+    out.factMarked = markedFact.state() == TEXT_DOCUMENT_MARKED;
+    if (!out.factMarked)
+      return;
+    out.markedRevision = markedFact.textRevision();
+    unsigned long length = 0;
+    out.lengthRefused = !document.queryLength(length);
+    if (!out.lengthRefused)
+      return;
+
+    // Page 1d: Win32 commit is a no-op while the IME owns the composition.
+    f.rail().commitMarkedText(store);
+    out.markedAfterCommit = f.rail().readTextStore(store, reading) && reading.marked();
+    if (!out.markedAfterCommit)
+      return;
+    out.bodyUnchangedAfterCommit = readNative(edit, body) && body == before;
+    if (!out.bodyUnchangedAfterCommit)
+      return;
+
+    out.tappedReturn = tapKey(window, edit, VK_RETURN);
+    if (!out.tappedReturn)
+      return;
+    const std::wstring confirmedBody = before + L"\x304b";
+    out.confirmed = waitForIme(context, edit, &confirmedBody);
+    if (!out.confirmed)
+    {
+      out.confirmationBytes = ImmGetCompositionStringW(context, GCS_COMPSTR, 0, 0);
+      return;
+    }
+    // Let the publisher consume the native change note before the direct store read.
+    f.app.reconcileAtCompletion();
+    const TextDocumentFact &readyFact = document.fact()->get();
+    out.factReady = readyFact.state() == TEXT_DOCUMENT_READY;
+    if (!out.factReady)
+      return;
+    out.readyRevision = readyFact.textRevision();
+    if (out.readyRevision <= out.markedRevision)
+      return;
+    out.hasLength = document.queryLength(out.bodyLength);
+    if (!out.hasLength || out.bodyLength != 3)
+      return;
+    out.unmarked = f.rail().readTextStore(store, reading) && !reading.marked();
+  }
+} // namespace
 void testWin32TextViewIme()
 {
+  // SendInput targets the foreground desktop, so only inject keys on an explicitly enabled rig.
+  wchar_t enabled[2] = {};
+  if (GetEnvironmentVariableW(L"LOKA_WIN32_LIVE_IME", enabled, 2) != 1 || enabled[0] != L'1')
+  {
+    std::printf("[skip] 4w-2b Gate-1 section 5.8 IME: live Microsoft IME input is opt-in; set LOKA_WIN32_LIVE_IME=1 "
+                "in the VM's interactive session (Microsoft Japanese IME, romaji input)\n");
+    return;
+  }
+
   Fixture f;
+  HWND window = f.window.hwnd();
   HWND edit = f.view().hwnd();
-  if (!f.activate())
-  {
-    std::printf(
-        "[skip] 4w-2b Gate-1 section 5.8 IME: desktop activation unavailable; VM handoff must run positive case\n");
-    return;
-  }
+  const std::wstring before = native(edit);
+  Win32TextStore &store = f.store();
+  SetForegroundWindow(window);
   SetFocus(edit);
+  LOKA_VERIFY(GetForegroundWindow() == window && GetFocus() == edit);
   HIMC context = ImmGetContext(edit);
-  if (!context)
-  {
-    std::printf("[skip] 4w-2b Gate-1 section 5.8 IME: no native input context; VM handoff must run positive case\n");
-    return;
-  }
-  wchar_t composition[] = L"\x304b\x306a";
-  const BOOL set = ImmSetCompositionStringW(context, SCS_SETSTR, composition, 2 * sizeof(wchar_t), 0, 0);
-  const LONG length = ImmGetCompositionStringW(context, GCS_COMPSTR, 0, 0);
-  if (!set || length <= 0)
-    std::printf(
-        "[skip] 4w-2b Gate-1 section 5.8 IME: active IME refused synthetic composition; run real MS-IME on VM\n");
-  else
-  {
-    TextStoreReading reading;
-    LOKA_VERIFY(f.rail().readTextStore(f.store(), reading) && reading.marked());
-    f.app.reconcileAtCompletion();
-    unsigned long bodyLength = 0;
-    LOKA_VERIFY(!f.root().text.queryLength(bodyLength));
-    f.rail().commitMarkedText(f.store());
-    LOKA_VERIFY(f.rail().readTextStore(f.store(), reading) && reading.marked());
-  }
+  LOKA_VERIFY(context);
+  const BOOL wasOpen = ImmGetOpenStatus(context);
+  DWORD conversion = 0, sentence = 0;
+  const BOOL savedConversion = ImmGetConversionStatus(context, &conversion, &sentence);
+  if (!savedConversion)
+    ImmReleaseContext(edit, context);
+  LOKA_VERIFY(savedConversion);
+
+  ImeObservation observed = {};
+  observeIme(f, store, edit, context, before, observed);
   ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
-  ImmReleaseContext(edit, context);
+  const BOOL restoredConversion = ImmSetConversionStatus(context, conversion, sentence);
+  const BOOL restoredOpen = ImmSetOpenStatus(context, wasOpen);
+  const BOOL released = ImmReleaseContext(edit, context);
+  if (observed.tappedA && !observed.composing)
+    std::printf("IME: expected composition after K and A, GCS_COMPSTR = %ld\n", observed.compositionBytes);
+  if (observed.tappedReturn && !observed.confirmed)
+    std::printf("IME: expected confirmed body after Return, GCS_COMPSTR = %ld\n", observed.confirmationBytes);
+  std::fflush(stdout);
+  LOKA_VERIFY(observed.tappedK);
+  LOKA_VERIFY(observed.tappedA);
+  LOKA_VERIFY(observed.composing);
+  LOKA_VERIFY(observed.bodyUnchanged);
+  LOKA_VERIFY(observed.marked);
+  LOKA_VERIFY(observed.factMarked);
+  LOKA_VERIFY(observed.lengthRefused);
+  LOKA_VERIFY(observed.markedAfterCommit);
+  LOKA_VERIFY(observed.bodyUnchangedAfterCommit);
+  LOKA_VERIFY(observed.tappedReturn);
+  LOKA_VERIFY(observed.confirmed);
+  LOKA_VERIFY(observed.factReady);
+  LOKA_VERIFY(observed.readyRevision > observed.markedRevision);
+  LOKA_VERIFY(observed.hasLength && observed.bodyLength == 3);
+  LOKA_VERIFY(observed.unmarked);
+  LOKA_VERIFY(restoredConversion && restoredOpen && released);
+  std::printf("[ran] 4w-2b Gate-1 section 5.8 IME: real composition, MARKED while composing, body after confirm\n");
 }
 void testWin32TextViewRetirement()
 {
