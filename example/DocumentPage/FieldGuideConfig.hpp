@@ -14,6 +14,7 @@ namespace fieldguide
   class FieldGuideConfig : public AppConfigurable
   {
     doc::PicturePack pictures_;
+    URLOpener<1> opener_;
 
   public:
     /** Bootstrap constructs one pack from the generated catalog. */
@@ -23,15 +24,17 @@ namespace fieldguide
     {
     }
 
-    /** App bootstrap registers the pack and declares one window. */
+    /** App bootstrap registers the pack and opener and declares one window. */
     virtual void compose(AppComposition &composition)
     {
+      composition << OpenURLs(this->opener_);
       composition << doc::Pictures(this->pictures_);
-      composition << WindowDef(WindowProps()
-                                   .frame(60, 60, 560, 360)
-                                   .scene(scene::Boundary<FieldGuideWindow>())
-                                   .title("Field guide")
-                                   .visible(true));
+      composition << WindowDef(
+          WindowProps()
+              .frame(60, 60, 560, 360)
+              .scene(scene::Boundary<FieldGuideWindow>(GuideProps<FieldGuideWindow>(&this->opener_)))
+              .title("Field guide")
+              .visible(true));
     }
   };
 } // namespace fieldguide
