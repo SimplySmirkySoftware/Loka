@@ -363,6 +363,7 @@
       "generator": "Ninja",
       "binaryDir": "build/wasm/testing",
       "cacheVariables": {
+        "LOKA_FIELD_GUIDE": "OFF",
         "TEST_BUILD": "ON",
         "LOKA_COMPILE_PINS": "OFF",
         "LOKA_LIFECYCLE_AUDIT": "ON",
@@ -375,10 +376,19 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/wasm/web",
       "cacheVariables": {
+        "LOKA_FIELD_GUIDE": "OFF",
         "CMAKE_BUILD_TYPE": "Release",
         "TEST_BUILD": "OFF",
         "LOKA_COMPILE_PINS": "OFF",
         "LOKA_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "web-documents",
+      "inherits": "web",
+      "binaryDir": "${sourceDir}/build/wasm/web-documents",
+      "cacheVariables": {
+        "LOKA_FIELD_GUIDE": "ON"
       }
     }
   ],
@@ -726,6 +736,10 @@
     {
       "name": "web",
       "configurePreset": "web"
+    },
+    {
+      "name": "web-documents",
+      "configurePreset": "web-documents"
     }
   ],
   "testPresets": [
