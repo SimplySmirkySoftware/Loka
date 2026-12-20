@@ -210,6 +210,9 @@ jobs:
           cmake --build build/wasm/testing
           emcmake cmake --preset web
           cmake --build build/wasm/web
+          emcmake cmake --preset web-documents
+          cmake --build --preset web-documents
+          python3 tests/scripts/WebAppCatalogIntegrationTest.py --check-built
       - name: Run node fixture
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         run: ctest --preset testing-web --output-on-failure
@@ -238,4 +241,5 @@ jobs:
           CHROMIUM: ${{ runner.temp }}/chromium/chrome-linux64/chrome
           LOKA_REQUIRE_CHROMIUM: '1'
           LOKA_REQUIRE_PICTURE_FIXTURE: '1'
+          LOKA_REQUIRE_FIELD_GUIDE: '1'
         run: node tests/web/driver/run.mjs build/wasm/testing/web
