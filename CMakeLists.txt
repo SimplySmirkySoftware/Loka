@@ -303,21 +303,6 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       "import pathlib, subprocess, sys; sys.exit(subprocess.check_output([sys.argv[1], '--html']) != pathlib.Path(sys.argv[2]).read_bytes())"
       $<TARGET_FILE:DocumentPage> ${PROJECT_SOURCE_DIR}/example/DocumentPage/FieldGuide.html)
 
-    # Boots the example's own config on the Null rail. The checked-in catalog
-    # stands in for the generated Pictures.hpp, so no host tool is involved.
-    add_executable(DocumentPageMapActivation
-      ${PROJECT_SOURCE_DIR}/tests/DocumentPageMapActivation.cpp
-      ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
-      ${LOKA_NULL_TEST_SOURCES})
-    target_include_directories(DocumentPageMapActivation PRIVATE
-      ${PROJECT_SOURCE_DIR}/example/DocumentPage
-      ${PROJECT_SOURCE_DIR}/tests/picture-pack/modern)
-    target_link_libraries(DocumentPageMapActivation PRIVATE LokaCommonTesting)
-    set_target_properties(DocumentPageMapActivation PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
-    target_compile_options(DocumentPageMapActivation PRIVATE -fno-exceptions -fno-rtti)
-    loka_enable_warnings(DocumentPageMapActivation)
-    add_test(NAME testDocumentPageMapActivation COMMAND DocumentPageMapActivation)
-
     add_test(NAME testDocumentPageMap COMMAND python3
       ${PROJECT_SOURCE_DIR}/tests/scripts/DocumentPageMap.py ${PROJECT_SOURCE_DIR}/example/DocumentPage)
     add_test(NAME testDocumentImageParseBack COMMAND python3
@@ -325,6 +310,21 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     set_tests_properties(testDocumentImageParseBack PROPERTIES SKIP_RETURN_CODE 77)
 
     if(NOT CMAKE_CROSSCOMPILING)
+      # Boots the example's own config on the Null rail. The checked-in catalog
+      # stands in for the generated Pictures.hpp, so no host tool is involved.
+      add_executable(DocumentPageMapActivation
+        ${PROJECT_SOURCE_DIR}/tests/DocumentPageMapActivation.cpp
+        ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
+        ${LOKA_NULL_TEST_SOURCES})
+      target_include_directories(DocumentPageMapActivation PRIVATE
+        ${PROJECT_SOURCE_DIR}/example/DocumentPage
+        ${PROJECT_SOURCE_DIR}/tests/picture-pack/modern)
+      target_link_libraries(DocumentPageMapActivation PRIVATE LokaCommonTesting)
+      set_target_properties(DocumentPageMapActivation PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
+      target_compile_options(DocumentPageMapActivation PRIVATE -fno-exceptions -fno-rtti)
+      loka_enable_warnings(DocumentPageMapActivation)
+      add_test(NAME testDocumentPageMapActivation COMMAND DocumentPageMapActivation)
+
       set(docgen_tests ${PROJECT_SOURCE_DIR}/tests/docgen)
       set(docgen_guide ${PROJECT_SOURCE_DIR}/example/DocumentPage)
       set(docgen_output ${CMAKE_CURRENT_BINARY_DIR}/docgen)
