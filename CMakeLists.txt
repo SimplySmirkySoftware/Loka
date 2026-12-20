@@ -303,6 +303,21 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       "import pathlib, subprocess, sys; sys.exit(subprocess.check_output([sys.argv[1], '--html']) != pathlib.Path(sys.argv[2]).read_bytes())"
       $<TARGET_FILE:DocumentPage> ${PROJECT_SOURCE_DIR}/example/DocumentPage/FieldGuide.html)
 
+    # Boots the example's own config on the Null rail. The checked-in catalog
+    # stands in for the generated Pictures.hpp, so no host tool is involved.
+    add_executable(DocumentPageMapActivation
+      ${PROJECT_SOURCE_DIR}/tests/DocumentPageMapActivation.cpp
+      ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
+      ${LOKA_NULL_TEST_SOURCES})
+    target_include_directories(DocumentPageMapActivation PRIVATE
+      ${PROJECT_SOURCE_DIR}/example/DocumentPage
+      ${PROJECT_SOURCE_DIR}/tests/picture-pack/modern)
+    target_link_libraries(DocumentPageMapActivation PRIVATE LokaCommonTesting)
+    set_target_properties(DocumentPageMapActivation PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
+    target_compile_options(DocumentPageMapActivation PRIVATE -fno-exceptions -fno-rtti)
+    loka_enable_warnings(DocumentPageMapActivation)
+    add_test(NAME testDocumentPageMapActivation COMMAND DocumentPageMapActivation)
+
     add_test(NAME testDocumentPageMap COMMAND python3
       ${PROJECT_SOURCE_DIR}/tests/scripts/DocumentPageMap.py ${PROJECT_SOURCE_DIR}/example/DocumentPage)
     add_test(NAME testDocumentImageParseBack COMMAND python3
@@ -318,13 +333,6 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       add_executable(LokaDocGen tools/docgen/main.cpp)
       add_subdirectory(tools/pictgen)
       add_subdirectory(tests/pictgen)
-      # Optional here: an absent or unusable tool skips the test, never the configure.
-      loka_picture_tool_usable(LOKA_LRPC 2 field_guide_lrpc_usable)
-      if(field_guide_lrpc_usable)
-        add_subdirectory(example/DocumentPage)
-      else()
-        message(STATUS "[skip] testDocumentPageMapActivation requires a usable host lrpc")
-      endif()
       add_executable(DocGenLimitedWrite ${docgen_tests}/LimitedWrite.cpp)
       add_executable(DocGenFieldGuideRender ${docgen_tests}/Render.cpp)
       target_include_directories(DocGenFieldGuideRender PRIVATE ${docgen_guide})

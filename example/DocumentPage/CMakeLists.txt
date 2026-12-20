@@ -14,18 +14,6 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$")
   endif()
   loka_enable_warnings(${guide})
   loka_add_pictures(${guide} FILES map.png)
-elseif(TEST_BUILD AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  add_executable(DocumentPageMapActivation
-    ${PROJECT_SOURCE_DIR}/tests/DocumentPageMapActivation.cpp
-    ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
-    ${LOKA_NULL_TEST_SOURCES})
-  target_include_directories(DocumentPageMapActivation PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(DocumentPageMapActivation PRIVATE LokaCommonTesting)
-  set_target_properties(DocumentPageMapActivation PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
-  target_compile_options(DocumentPageMapActivation PRIVATE -fno-exceptions -fno-rtti)
-  loka_enable_warnings(DocumentPageMapActivation)
-  loka_add_pictures(DocumentPageMapActivation FILES map.png)
-  add_test(NAME testDocumentPageMapActivation COMMAND DocumentPageMapActivation)
 elseif(APPLE)
   enable_language(OBJCXX)
   loka_suppress_arclite_link()
