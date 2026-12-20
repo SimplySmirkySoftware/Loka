@@ -2796,7 +2796,7 @@ and before entering an app's event loop.
 
 ```cpp
 std::string markdown;
-if (!doc::RenderMarkdown(Boundary<FieldGuide>(), markdown))
+if (!doc::RenderMarkdown(scene::Boundary<FieldGuide>(FieldGuide::PropsType()), markdown))
   return 1;
 ```
 

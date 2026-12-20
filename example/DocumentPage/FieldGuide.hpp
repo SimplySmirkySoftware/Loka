@@ -16,6 +16,7 @@
 #include "app/scene/state/FlowSlot.hpp"
 #include "app/url/OpenWebLink.hpp"
 #include "app/url/URLOpener.hpp"
+#include <functional>
 
 namespace fieldguide
 {
@@ -37,7 +38,7 @@ namespace fieldguide
     {
       if (rhs.propsTypeId() != this->propsTypeId())
         return false;
-      return this->opener < static_cast<const GuideProps &>(rhs).opener;
+      return std::less<URLOpenerBase *>()(this->opener, static_cast<const GuideProps &>(rhs).opener);
     }
   };
 

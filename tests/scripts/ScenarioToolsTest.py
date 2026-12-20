@@ -709,7 +709,8 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
 
         root = (pathlib.Path(PROJECT_DIR) / "CMakeLists.txt").read_text()
         directory = "add_subdirectory(example/DocumentPage)"
-        self.assertEqual(root.count(directory), 2)
+        self.assertEqual(root.count(directory), 3)
+        self.assertIn(f'if(EXISTS "${{LOKA_LRPC}}") {directory} else()', " ".join(root.split()))
         self.assertRegex(root, r'option\(LOKA_FIELD_GUIDE\s+"[^"]+"\s+OFF\)')
         web = root.split('if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")', 1)[1].split("return()", 1)[0]
         self.assertIn(f"if(LOKA_FIELD_GUIDE) {directory} endif() loka_finalize_web_apps()", " ".join(web.split()))

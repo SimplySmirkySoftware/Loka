@@ -8,7 +8,6 @@ void testLinkActivationOpenWebLink();
 void testLinkActivationRegimes();
 void testLinkActivationPlacement();
 void testLinkActivationRetiringArm();
-void testDocumentPageMapActivation();
 void testLinkActivationCompletion();
 void testLinkActivationClosingArm();
 #endif

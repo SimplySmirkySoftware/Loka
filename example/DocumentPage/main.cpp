@@ -18,9 +18,8 @@ int main(int argc, char **argv)
   using fieldguide::FieldGuide;
   using namespace loka::app;
   std::string out;
-  const fieldguide::GuideProps<FieldGuide> props;
-  const bool written = argc == 2 ? doc::RenderHtml(scene::Boundary<FieldGuide>(props), out)
-                                 : doc::RenderMarkdown(scene::Boundary<FieldGuide>(props), out);
+  const bool written = argc == 2 ? doc::RenderHtml(scene::Boundary<FieldGuide>(FieldGuide::PropsType()), out)
+                                 : doc::RenderMarkdown(scene::Boundary<FieldGuide>(FieldGuide::PropsType()), out);
   if (!written)
     return 1;
   return std::fwrite(out.data(), 1, out.size(), stdout) == out.size() && std::fflush(stdout) == 0 ? 0 : 1;

@@ -32,7 +32,7 @@ namespace fieldguide
       composition << WindowDef(
           WindowProps()
               .frame(60, 60, 560, 360)
-              .scene(scene::Boundary<FieldGuideWindow>(GuideProps<FieldGuideWindow>(&this->opener_)))
+              .scene(scene::Boundary<FieldGuideWindow>(FieldGuideWindow::PropsType(&this->opener_)))
               .title("Field guide")
               .visible(true));
     }

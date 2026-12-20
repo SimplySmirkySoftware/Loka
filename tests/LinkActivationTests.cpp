@@ -1,5 +1,4 @@
 #include "LinkActivationTests.hpp"
-#include "../example/DocumentPage/FieldGuideWindow.hpp"
 #include "testing/app/AppTestAccess.hpp"
 #include "app/nodes/AttributedText.hpp"
 #include "app/nodes/boundary/StdComposition.hpp"
@@ -45,21 +44,13 @@ namespace
     LOKA_VERIFY(b.appendLink(String(""), Link, anchor()));
     return b.build();
   }
-  AttributedTextNode *findText(Node *node, const char *secondSegment = 0)
+  AttributedTextNode *findText(Node *node)
   {
-    if (AttributedTextNode *text = node->asAttributedTextNode())
-    {
-      if (!secondSegment)
-        return text;
-      if (!text->props.text_)
-        return 0;
-      const AttributedString &content = text->props.text_->get();
-      if (content.segmentCount() > 1 && content.segment(1).text.equals(String(secondSegment)))
-        return text;
-    }
+    if (node->asAttributedTextNode())
+      return node->asAttributedTextNode();
     INestable *children = node->asNestable();
     for (Node *child = children ? children->childrenHead() : 0; child; child = child->nextInComposition)
-      if (AttributedTextNode *found = findText(child, secondSegment))
+      if (AttributedTextNode *found = findText(child))
         return found;
     return 0;
   }
@@ -457,36 +448,6 @@ namespace
     }
   };
 } // namespace
-void testDocumentPageMapActivation()
-{
-  using fieldguide::FieldGuideWindow;
-  NullPlatformContext context;
-  LinkConfig config(context);
-  NullScenePlatformController platform;
-  WindowProps props;
-  props.scene(new Scene(Boundary<FieldGuideWindow>(fieldguide::GuideProps<FieldGuideWindow>(&config.opener))));
-  NullWindow window(&context, props, &platform);
-  WindowAdmissionTestApp app(window, 0, &config);
-  app.flush();
-
-  AttributedTextNode *paragraph = findText(loka::dsl::testing::SceneTestAccess::rootBoundary(*window.scene()), "map");
-  LOKA_VERIFY(paragraph);
-  LayoutState layout;
-  layout.width = 200;
-  platform.projectLayoutForTesting(paragraph, layout);
-  NullAttributedTextContext *input = static_cast<NullAttributedTextContext *>(paragraph->getContext());
-  LOKA_VERIFY(input);
-  Operation::Regime regime;
-  {
-    Operation turn;
-    LOKA_VERIFY(NullInputDoor::activateLink(*input, 1));
-    LOKA_VERIFY(config.opener.pending() == 1 && context.openedURLs().empty());
-  }
-  loka::app::testing::AppTestAccess::completeTurn(app);
-  LOKA_VERIFY(config.opener.pending() == 0 && context.openedURLs().size() == 1);
-  LOKA_VERIFY(context.openedURLs()[0].text().equals(String("https://example.org/map")));
-}
-
 void testLinkActivationCompletion()
 {
   Fixture f;

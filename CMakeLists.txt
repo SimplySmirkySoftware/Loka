@@ -288,6 +288,9 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     CXX_STANDARD_REQUIRED YES
   )
 
+  set(LOKA_NULL_TEST_SOURCES ${LOKA_SHARED_TEST_SOURCES})
+  list(FILTER LOKA_NULL_TEST_SOURCES INCLUDE REGEX "/tests/platform/null/.*\\.cpp$")
+
   if(TEST_BUILD AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(DocumentPage example/DocumentPage/main.cpp)
     target_link_libraries(DocumentPage PRIVATE LokaCommonShippingCompileTest)
@@ -315,6 +318,11 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
       add_executable(LokaDocGen tools/docgen/main.cpp)
       add_subdirectory(tools/pictgen)
       add_subdirectory(tests/pictgen)
+      if(EXISTS "${LOKA_LRPC}")
+        add_subdirectory(example/DocumentPage)
+      else()
+        message(STATUS "[skip] testDocumentPageMapActivation requires host lrpc")
+      endif()
       add_executable(DocGenLimitedWrite ${docgen_tests}/LimitedWrite.cpp)
       add_executable(DocGenFieldGuideRender ${docgen_tests}/Render.cpp)
       target_include_directories(DocGenFieldGuideRender PRIVATE ${docgen_guide})
@@ -588,11 +596,8 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   # test executables. Asserts steady-state per-interaction allocations stay
   # under a fixed budget (a ceiling, not a target); prints the per-stack
   # census only when the ratchet trips.
-  # Reuse the shared Null rail inventory for the surface allocation fixture.
-  set(LOKA_ALLOC_PIN_NULL_SOURCES ${LOKA_SHARED_TEST_SOURCES})
-  list(FILTER LOKA_ALLOC_PIN_NULL_SOURCES INCLUDE REGEX "/tests/platform/null/.*\\.cpp$")
   add_executable(LokaAllocPinTests
-    ${LOKA_ALLOC_PIN_NULL_SOURCES}
+    ${LOKA_NULL_TEST_SOURCES}
     ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
     ${PROJECT_SOURCE_DIR}/tests/AllocPinMain.cpp
     ${PROJECT_SOURCE_DIR}/tests/AllocPinTests.cpp

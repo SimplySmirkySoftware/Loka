@@ -1948,7 +1948,6 @@ LOKA_TEST(testLinkActivationOpenWebLink)
 LOKA_TEST(testLinkActivationRegimes)
 LOKA_TEST(testLinkActivationPlacement)
 LOKA_TEST(testLinkActivationRetiringArm)
-LOKA_TEST(testDocumentPageMapActivation)
 LOKA_TEST(testLinkActivationCompletion)
 LOKA_TEST(testLinkActivationClosingArm)
 

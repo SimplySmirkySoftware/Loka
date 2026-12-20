@@ -23,7 +23,7 @@ namespace fieldguide
     virtual void composeNode(NodeComposition &composition)
     {
       composition.declare(ScrollView(this->viewport_)
-                          << scene::Boundary<FieldGuide>(GuideProps<FieldGuide>(this->props.opener)));
+                          << scene::Boundary<FieldGuide>(FieldGuide::PropsType(this->props.opener)));
     }
   };
 } // namespace fieldguide
