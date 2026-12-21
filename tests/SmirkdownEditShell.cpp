@@ -809,7 +809,9 @@ namespace
     LOKA_VERIFY(rows.declines == beforeCancel + 1 && answer.get() == CloseAnswer(id, canceled.seq) && rows.find(id));
 
     const CloseAsk original = app.ask();
-    app.ask(); // The latest ask differs from the one the mounted confirmation carries.
+    const unsigned beforeBusy = rows.declines;
+    const CloseAsk busy = app.ask(); // The latest ask differs from the one the mounted confirmation carries.
+    LOKA_VERIFY(rows.declines == beforeBusy + 1 && answer.get() == CloseAnswer(busy.id, busy.seq));
     const unsigned beforeDiscard = rows.declines;
     duringRosterUpdate(root, &discardDuringUpdate, &app);
     app.settle();
@@ -817,12 +819,13 @@ namespace
                 && rows.find(id) && Shell::dialog(root).get().kind() == Dialog::NONE
                 && !find(&root, "SmirkdownEdit.ConfirmClose"));
 
+    const unsigned beforeAccepted = rows.declines;
     app.ask();
     Shell::dialog(root).bind(&askAtDiscardRelease, &app, false, true);
     const_cast<loka::core::State<loka::core::ListRevision> &>(rows.revision())
         .bind(&confirmDuringRemoval, &root, false, true);
     app.confirm(ConfirmResult::Discard());
-    LOKA_VERIFY(!rows.find(id) && app.liveCount() == 0);
+    LOKA_VERIFY(!rows.find(id) && app.liveCount() == 0 && rows.declines == beforeAccepted);
   }
 
   void withdrawAtWriting(void *data)
