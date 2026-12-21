@@ -21,6 +21,7 @@
 #include <MacMemory.h>
 #include <Fonts.h>
 #include <Menus.h>
+#include <Script.h>
 #ifndef LOKA_TOOLBOX_MULTIVERSAL_INTERFACES
 #include <Scrap.h>
 #endif
@@ -712,27 +713,25 @@ namespace
 
   bool selectKotoeriLeg()
   {
-    EventRecord launch = EventRecord();
-    EventAvail(0, &launch);
-    const unsigned optionMask = optionKey | rightOptionKey;
-    const bool option = (launch.modifiers & optionMask) != 0;
+    const bool enabled = hasKotoeriFile();
+    viewInfo(enabled ? "kotoeri leg enabled by file" : "kotoeri leg disabled");
+    return enabled;
+  }
 
-    const bool file = hasKotoeriFile();
-    if (file || option)
-      viewInfo("kotoeri leg enabled by %s", file ? "file" : "option");
-    else
-      viewInfo("kotoeri leg disabled");
-    if (option)
-    {
-      reportPrompt("Release Option to start the text-store trials.");
-      // Yield without consuming input. Start Textension only after the launch chord is up.
-      do
-      {
-        nextVehicleEvent(0, &launch, 1, 0);
-      } while (launch.modifiers & optionMask);
-      viewInfo("launch Option released before Textension startup");
-    }
-    return file || option;
+  long selectJapaneseKeyScript()
+  {
+    const short smJapanese = 1; // Script Manager smJapanese, absent from Multiversal.
+    const long saved = GetScriptManagerVariable(smKeyScript);
+    KeyScript(smJapanese);
+    viewInfo(
+        "kotoeri key script before=%ld after=%ld", saved, static_cast<long>(GetScriptManagerVariable(smKeyScript)));
+    return saved;
+  }
+
+  void restoreKeyScript(long saved)
+  {
+    KeyScript(static_cast<short>(saved));
+    viewInfo("kotoeri key script restored=%ld", static_cast<long>(GetScriptManagerVariable(smKeyScript)));
   }
 
   /** The operator supplies real bottom-line composition. Stop on a click or the two committed Shift-JIS characters. */
@@ -1014,18 +1013,24 @@ namespace
         .value("pending", controller.peekTextStore(*row), true)
         .finish();
     view_probe::oldObject = object;
+    long savedKeyScript = smRoman;
     if (interactiveIME)
+    {
+      savedKeyScript = selectJapaneseKeyScript();
       compositionPhase(controller, native.window(), false);
+    }
     viewFlag("no pending full damage before detach", native.hasPendingFullInvalidate(), false);
     view_probe::begin(view_probe::DETACH);
     node.setContext(0);
     view_probe::finish();
     if (interactiveIME)
+    {
       viewFlag("parked Kotoeri confirm came back as unhandled Shift-JIS bytes",
                compositionPhase(controller, native.window(), true));
+      restoreKeyScript(savedKeyScript);
+    }
     else
-      std::fputs("SKIP real Kotoeri confirm (place KOTOERI beside the application or hold Option at launch)\r",
-                 transcript);
+      std::fputs("SKIP real Kotoeri confirm (place KOTOERI beside the application)\r", transcript);
     TXNOffset start, end;
     TXNGetSelection(object, &start, &end);
     viewFlag("detached from the same live window", atWindow(object, native.window(), false));
