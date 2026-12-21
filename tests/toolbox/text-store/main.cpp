@@ -21,7 +21,6 @@
 #include <MacMemory.h>
 #include <Fonts.h>
 #include <Menus.h>
-#include <Script.h>
 #ifndef LOKA_TOOLBOX_MULTIVERSAL_INTERFACES
 #include <Scrap.h>
 #endif
@@ -718,33 +717,30 @@ namespace
     return enabled;
   }
 
-  long selectJapaneseKeyScript()
-  {
-    const short smJapanese = 1; // Script Manager smJapanese, absent from Multiversal.
-    const long saved = GetScriptManagerVariable(smKeyScript);
-    KeyScript(smJapanese);
-    viewInfo(
-        "kotoeri key script before=%ld after=%ld", saved, static_cast<long>(GetScriptManagerVariable(smKeyScript)));
-    return saved;
-  }
-
-  void restoreKeyScript(long saved)
-  {
-    KeyScript(static_cast<short>(saved));
-    viewInfo("kotoeri key script restored=%ld", static_cast<long>(GetScriptManagerVariable(smKeyScript)));
-  }
-
-  /** The operator supplies real bottom-line composition. Stop on a click or the two committed Shift-JIS characters. */
+  /** Stop on a vehicle click or the two committed Shift-JIS characters. */
   bool compositionPhase(Controller &controller, WindowPtr window, bool parked)
   {
-    const char *prompt = parked ? "Confirm Nihon with Space, Return. Click to end."
-                                : "Type nihon in Kotoeri, leave it marked, then click.";
+    if (!parked)
+      DrawMenuBar();
+    const char *prompt =
+        parked ? "Confirm Nihon with Space, Return. Click to end."
+               : "Type nihon in Kotoeri kana (keyboard menu or palette selects it), leave it marked, then click here.";
     {
       ToolboxPortScope port(window);
       Rect status = {122, 0, 149, 400};
       EraseRect(&status);
-      MoveTo(6, 141);
-      DrawText(prompt, 0, static_cast<short>(std::strlen(prompt)));
+      const char *line = prompt;
+      if (!parked && TextWidth(prompt, 0, static_cast<short>(std::strlen(prompt))) > status.right - 6)
+      {
+        const char kana[] = "Select kana in the keyboard menu or palette.";
+        MoveTo(6, 133);
+        DrawText(kana, 0, sizeof kana - 1);
+        line = "Type nihon, leave it marked, then click here.";
+        MoveTo(6, 146);
+      }
+      else
+        MoveTo(6, 141);
+      DrawText(line, 0, static_cast<short>(std::strlen(line)));
     }
     reportPrompt(prompt);
     const unsigned char nihon[] = {0x93, 0xfa, 0x96, 0x7b};
@@ -755,9 +751,23 @@ namespace
       const bool got = nextVehicleEvent(everyEvent, &event, 1, 0);
       if (got && event.what == mouseDown)
       {
-        if (parked)
-          viewInfo("Kotoeri click after %u matching bytes expected=4 (93 fa 96 7b)", received);
-        return !parked;
+        WindowPtr hit = 0;
+        const short part = FindWindow(event.where, &hit);
+        if (hit == window)
+        {
+          if (parked)
+            viewInfo("Kotoeri click after %u matching bytes expected=4 (93 fa 96 7b)", received);
+          return !parked;
+        }
+        viewInfo("kotoeri outside click part=%d", int(part));
+        if (part == inMenuBar)
+        {
+          MenuSelect(event.where);
+          HiliteMenu(0);
+        }
+        else
+          loka::toolbox::UnicodeText::serviceEvent(event);
+        continue;
       }
       const EventRecord original = event;
       const bool active = ToolboxInputDoor::syncNativeFocus(controller, NATIVE_FOCUS_NORMAL);
@@ -1013,22 +1023,15 @@ namespace
         .value("pending", controller.peekTextStore(*row), true)
         .finish();
     view_probe::oldObject = object;
-    long savedKeyScript = smRoman;
     if (interactiveIME)
-    {
-      savedKeyScript = selectJapaneseKeyScript();
       compositionPhase(controller, native.window(), false);
-    }
     viewFlag("no pending full damage before detach", native.hasPendingFullInvalidate(), false);
     view_probe::begin(view_probe::DETACH);
     node.setContext(0);
     view_probe::finish();
     if (interactiveIME)
-    {
       viewFlag("parked Kotoeri confirm came back as unhandled Shift-JIS bytes",
                compositionPhase(controller, native.window(), true));
-      restoreKeyScript(savedKeyScript);
-    }
     else
       std::fputs("SKIP real Kotoeri confirm (place KOTOERI beside the application)\r", transcript);
     TXNOffset start, end;
