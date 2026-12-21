@@ -90,6 +90,48 @@ namespace
     return bytes;
   }
 
+  typedef DocumentRoster<Document, kMaxDocuments> Rows;
+
+  class CountingRoster : public Rows
+  {
+  public:
+    CountingRoster()
+        : declines(0)
+    {
+    }
+    virtual void declineClose(const CloseAsk &ask)
+    {
+      ++this->declines;
+      Rows::declineClose(ask);
+    }
+    unsigned declines;
+  };
+
+  // The shipping configuration owns a concrete roster. Mount the same root
+  // against a forwarding roster for tests that distinguish calls from publications.
+  class CountingConfig : public AppConfigurable
+  {
+  public:
+    explicit CountingConfig(PlatformContext *context)
+        : AppConfigurable(context)
+    {
+      this->rows.open(untitled());
+    }
+    virtual void compose(AppComposition &c)
+    {
+      c << DocumentWindows(this->rows, &window, this);
+    }
+    CountingRoster rows;
+
+  private:
+    static WindowProps window(loka::core::ItemId id, const Document &, void *data)
+    {
+      CountingConfig &config = *static_cast<CountingConfig *>(data);
+      return WindowProps().visible(true).scene(scene::Boundary<MainNode>(
+          MainProps().platformContext(config.getPlatformContext()).documents(&config.rows).document(id)));
+    }
+  };
+
   class AppFixture : public NullApp
   {
   public:
@@ -249,13 +291,11 @@ namespace
   struct CloseDuringSave
   {
     explicit CloseDuringSave(AppFixture &fixture)
-        : app(fixture),
-          answers(0)
+        : app(fixture)
     {
     }
     AppFixture &app;
     CloseAsk ask;
-    unsigned answers;
 
     static void raise(void *data)
     {
@@ -264,8 +304,6 @@ namespace
       LOKA_VERIFY(Shell::notice(root).equals(loka::core::String("Not saved. The file may be incomplete.")));
       LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::NONE
                   && root.props.documents()->find(root.props.document())->edited);
-      const_cast<loka::core::State<CloseAnswer> &>(root.props.documents()->closeAnswer())
-          .bind(&recordAnswer, &probe, false);
       probe.app.window(0).simulateCloseAsked();
       probe.ask = root.props.documents()->closeAsked().get();
       LOKA_VERIFY(probe.ask.id == root.props.document() && Shell::dialog(root).get().ask() == probe.ask);
@@ -276,12 +314,6 @@ namespace
       LOKA_VERIFY(find(&app.root(), "SmirkdownEdit.Save") && !find(&app.root(), "SmirkdownEdit.ConfirmClose"));
       raise(data);
     }
-    static void recordAnswer(void *data)
-    {
-      CloseDuringSave &probe = *static_cast<CloseDuringSave *>(data);
-      LOKA_VERIFY(probe.app.root().props.documents()->closeAnswer().get() == CloseAnswer(probe.ask.id, probe.ask.seq));
-      ++probe.answers;
-    }
     void cancelMounted()
     {
       MainNode &root = this->app.root();
@@ -289,12 +321,9 @@ namespace
       this->app.settle();
       LOKA_VERIFY(find(&root, "SmirkdownEdit.ConfirmClose") && !this->ask.id.isNone());
       LOKA_VERIFY(root.props.documents()->closeAnswer().get() != CloseAnswer(this->ask.id, this->ask.seq));
-      loka::core::State<CloseAnswer> &answer =
-          const_cast<loka::core::State<CloseAnswer> &>(root.props.documents()->closeAnswer());
       this->app.confirm(ConfirmResult::Cancel());
-      answer.unbind(&recordAnswer, this);
-      LOKA_VERIFY(this->answers == 1 && !find(&root, "SmirkdownEdit.ConfirmClose")
-                  && root.props.documents()->find(this->ask.id));
+      LOKA_VERIFY(root.props.documents()->closeAnswer().get() == CloseAnswer(this->ask.id, this->ask.seq)
+                  && !find(&root, "SmirkdownEdit.ConfirmClose") && root.props.documents()->find(this->ask.id));
     }
   };
 
@@ -320,7 +349,7 @@ namespace
     const Choice alpha = target("alpha.md"), beta = target("beta.md");
     NullPlatformContext context;
     context.setApplicationDirectory(loka::core::String(directory));
-    SmirkdownEditAppConfig config(&context);
+    CountingConfig config(&context);
     AppFixture app(&config);
     app.run();
     app.settle();
@@ -431,6 +460,7 @@ namespace
     revision.bind(&beforeFailureNotice, &root, false);
     Shell::dialog(root).bind(&afterFailureNotice, &root, false, true);
     testing::failTextChunkReadsAfter(2, 1);
+    const unsigned beforeClose = config.rows.declines;
     CloseDuringSave trailingClose(app);
     loka::core::EmitterState afterChoice;
     afterChoice.bind(&CloseDuringSave::afterChoice, &trailingClose, false);
@@ -448,7 +478,9 @@ namespace
                     ->asConfirmDialogNode()
                     ->props.options_.message()
                     .equals(loka::core::String("Save changes to alpha.md?")));
+    LOKA_VERIFY(config.rows.declines == beforeClose);
     trailingClose.cancelMounted();
+    LOKA_VERIFY(config.rows.declines == beforeClose + 1);
     Store::body(text, "fresh");
     app.settle();
     app.command(SAVE_DOCUMENT);
@@ -504,7 +536,9 @@ namespace
     Shell::complete(root, beta.item, TEXT_DOCUMENT_CAPACITY);
     app.settle();
     LOKA_VERIFY(!rows.find(id)->edited && rows.find(id)->destination.compare(alpha.item) == 0
-                && !find(&root, "SmirkdownEdit.Save") && status(root).find("supported size") != std::string::npos);
+                && !find(&root, "SmirkdownEdit.Save")
+                && Shell::notice(root).equals(loka::core::String("Not saved. Document error ")
+                                              + loka::core::String::FromInt(TEXT_DOCUMENT_CAPACITY)));
 
     Store::body(text, "latest");
     app.settle();
@@ -600,30 +634,21 @@ namespace
   struct WriteObservers
   {
     AppFixture &app;
+    const CountingRoster &rows;
     bool chooser, fail;
-    unsigned busyAsks, declines;
+    unsigned busyAsks;
     CloseAsk releaseAsk;
-
-    static void answer(void *data)
-    {
-      WriteObservers &probe = *static_cast<WriteObservers *>(data);
-      const DocumentRoster<Document, kMaxDocuments> &rows = *probe.app.root().props.documents();
-      const CloseAsk ask = rows.closeAsked().get();
-      LOKA_VERIFY(rows.closeAnswer().get() == CloseAnswer(ask.id, ask.seq));
-      ++probe.declines;
-    }
 
     void askWhileBusy()
     {
       MainNode &root = this->app.root();
-      const DocumentRoster<Document, kMaxDocuments> &rows = *root.props.documents();
-      const CloseAsk previous = rows.closeAsked().get();
+      const CloseAsk previous = this->rows.closeAsked().get();
       ++this->busyAsks;
       this->app.window(0).simulateCloseAsked();
-      const CloseAsk ask = rows.closeAsked().get();
+      const CloseAsk ask = this->rows.closeAsked().get();
       LOKA_VERIFY(ask.id == root.props.document() && ask.seq != previous.seq);
-      LOKA_VERIFY(this->declines == this->busyAsks && rows.closeAnswer().get() == CloseAnswer(ask.id, ask.seq)
-                  && rows.find(ask.id));
+      LOKA_VERIFY(this->rows.declines == this->busyAsks
+                  && this->rows.closeAnswer().get() == CloseAnswer(ask.id, ask.seq) && this->rows.find(ask.id));
     }
 
     static void row(void *data)
@@ -642,7 +667,7 @@ namespace
     {
       WriteObservers &probe = *static_cast<WriteObservers *>(data);
       MainNode &root = probe.app.root();
-      const DocumentRoster<Document, kMaxDocuments> &rows = *root.props.documents();
+      const CountingRoster &rows = probe.rows;
       const loka::core::ItemId id = root.props.document();
       LOKA_VERIFY(probe.busyAsks == 2 && Shell::dialog(root).get().kind() == Dialog::NONE);
       LOKA_VERIFY(rows.find(id)->edited == probe.fail
@@ -654,7 +679,7 @@ namespace
       const CloseAsk previous = rows.closeAsked().get();
       probe.app.window(0).simulateCloseAsked();
       probe.releaseAsk = rows.closeAsked().get();
-      LOKA_VERIFY(probe.releaseAsk.id == id && probe.releaseAsk.seq != previous.seq && probe.declines == 2);
+      LOKA_VERIFY(probe.releaseAsk.id == id && probe.releaseAsk.seq != previous.seq && probe.rows.declines == 2);
     }
     static void bindDuringWrite(void *data)
     {
@@ -680,7 +705,7 @@ namespace
     const std::string path = std::string(directory) + "/file.md";
     NullPlatformContext context;
     context.setApplicationDirectory(loka::core::String(directory));
-    SmirkdownEditAppConfig config(&context);
+    CountingConfig config(&context);
     AppFixture app(&config);
     app.run();
     app.settle();
@@ -690,12 +715,10 @@ namespace
     app.command(SAVE_DOCUMENT);
     app.choose(target("file.md"));
     const DocumentRoster<Document, kMaxDocuments> &rows = *root.props.documents();
-    loka::core::State<CloseAnswer> &answer = const_cast<loka::core::State<CloseAnswer> &>(rows.closeAnswer());
     // Ensure both failure and success change the notice and actually notify.
     app.command(SAVE_AS_DOCUMENT);
     app.choose(Choice::Error(1));
-    WriteObservers probe = {app, chooser, fail, 0, 0, CloseAsk::none()};
-    answer.bind(&WriteObservers::answer, &probe, false);
+    WriteObservers probe = {app, config.rows, chooser, fail, 0, CloseAsk::none()};
     testing::observeTextDocumentSavePasses(&WriteObservers::bindDuringWrite, &probe);
     if (probe.chooser)
     {
@@ -704,24 +727,21 @@ namespace
     }
     else
       app.command(SAVE_DOCUMENT);
-    LOKA_VERIFY(probe.busyAsks == 2 && probe.declines == 2 && !probe.releaseAsk.id.isNone());
+    LOKA_VERIFY(probe.busyAsks == 2 && probe.rows.declines == 2 && !probe.releaseAsk.id.isNone());
     if (fail)
     {
       LOKA_VERIFY(rows.find(probe.releaseAsk.id) && Shell::dialog(root).get().ask() == probe.releaseAsk
                   && find(&root, "SmirkdownEdit.ConfirmClose"));
       app.confirm(ConfirmResult::Cancel());
-      LOKA_VERIFY(probe.declines == 3
+      LOKA_VERIFY(probe.rows.declines == 3
                   && rows.closeAnswer().get() == CloseAnswer(probe.releaseAsk.id, probe.releaseAsk.seq)
                   && rows.find(probe.releaseAsk.id)->edited && !find(&root, "SmirkdownEdit.ConfirmClose"));
     }
     else
       LOKA_VERIFY(!rows.find(probe.releaseAsk.id) && rows.count() == 1 && app.liveCount() == 1);
     LOKA_VERIFY(savedBytes(path) == (fail ? "" : "saved body"));
-    answer.unbind(&WriteObservers::answer, &probe);
     LOKA_VERIFY(std::remove(path.c_str()) == 0 && rmdir(directory) == 0);
   }
-
-  typedef DocumentRoster<Document, kMaxDocuments> Rows;
 
   // Section 2.7: keep this window's roster update on the stack solely to exercise
   // the example's refusal branch. Pumping admission here would deliver too late.
@@ -765,41 +785,37 @@ namespace
                 && Shell::dialog(root).get().kind() == Dialog::CONFIRM);
   }
 
-  void countDecline(void *data)
-  {
-    ++*static_cast<unsigned *>(data);
-  }
-
   void removalPins()
   {
     NullPlatformContext context;
-    SmirkdownEditAppConfig config(&context);
+    CountingConfig config(&context);
     AppFixture app(&config);
     app.run();
     app.settle();
     MainNode &root = app.root();
-    Rows &rows = *root.props.documents();
+    CountingRoster &rows = config.rows;
     const loka::core::ItemId id = root.props.document();
-    loka::core::State<CloseAnswer> &answer = const_cast<loka::core::State<CloseAnswer> &>(rows.closeAnswer());
+    const loka::core::State<CloseAnswer> &answer = rows.closeAnswer();
     // A clean native ask has no mounted confirmation from which to recover its sequence.
-    unsigned declines = 0;
-    answer.bind(&countDecline, &declines, false);
     duringRosterUpdate(root, &askOnClose, &app);
     const CloseAsk clean = rows.closeAsked().get();
-    LOKA_VERIFY(clean.id == id && declines == 1 && answer.get() == CloseAnswer(id, clean.seq) && rows.find(id));
-    answer.unbind(&countDecline, &declines);
+    LOKA_VERIFY(clean.id == id && rows.declines == 1 && answer.get() == CloseAnswer(id, clean.seq) && rows.find(id));
 
     Store::body(Shell::document(root), "edited");
     app.settle();
+    const CloseAsk canceled = app.ask();
+    const unsigned beforeCancel = rows.declines;
+    app.confirm(ConfirmResult::Cancel());
+    LOKA_VERIFY(rows.declines == beforeCancel + 1 && answer.get() == CloseAnswer(id, canceled.seq) && rows.find(id));
+
     const CloseAsk original = app.ask();
     app.ask(); // The latest ask differs from the one the mounted confirmation carries.
-    declines = 0;
-    answer.bind(&countDecline, &declines, false);
+    const unsigned beforeDiscard = rows.declines;
     duringRosterUpdate(root, &discardDuringUpdate, &app);
     app.settle();
-    answer.unbind(&countDecline, &declines);
-    LOKA_VERIFY(declines == 1 && answer.get() == CloseAnswer(original.id, original.seq) && rows.find(id)
-                && Shell::dialog(root).get().kind() == Dialog::NONE && !find(&root, "SmirkdownEdit.ConfirmClose"));
+    LOKA_VERIFY(rows.declines == beforeDiscard + 1 && answer.get() == CloseAnswer(original.id, original.seq)
+                && rows.find(id) && Shell::dialog(root).get().kind() == Dialog::NONE
+                && !find(&root, "SmirkdownEdit.ConfirmClose"));
 
     app.ask();
     Shell::dialog(root).bind(&askAtDiscardRelease, &app, false, true);

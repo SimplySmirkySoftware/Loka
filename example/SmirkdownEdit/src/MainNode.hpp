@@ -501,15 +501,9 @@ namespace smirkdown
         notice = String::Literal("Not saved. Out of memory.");
         break;
       case TEXT_DOCUMENT_READ_FAILED:
-        notice = String::Literal("Not saved. Could not read the document.");
-        break;
       case TEXT_DOCUMENT_TOO_LARGE:
       case TEXT_DOCUMENT_CAPACITY:
-        notice = String::Literal("Not saved. The document exceeds the supported size.");
-        break;
       case TEXT_DOCUMENT_NON_ASCII:
-        notice = String::Literal("Not saved. The text contains unsupported characters.");
-        break;
       case TEXT_DOCUMENT_STALE_ID:
       case TEXT_DOCUMENT_INVALID_INDEX:
       case TEXT_DOCUMENT_ID_EXHAUSTED:
@@ -524,7 +518,8 @@ namespace smirkdown
              || projection == loka::core::EDIT_ID_NOT_FOUND);
       if (projection != loka::core::EDIT_OK && destinationChanged)
       {
-        assert(false && "Section 2.7 E1: a successful Save As must publish its changed destination");
+        // The example assumes entry outside any earlier independent publication (section 2.7, E1).
+        assert(false && "Save As could not publish its changed destination");
         this->saved_.distrust();
         notice = String::Literal("Saved, but this window could not record the new file. Use Save As again.");
       }
