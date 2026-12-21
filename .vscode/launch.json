@@ -124,6 +124,15 @@
       "preLaunchTask": "Build: macOS FieldGuide"
     },
     {
+      "name": "Run (macOS SmirkdownEdit)",
+      "type": "lldb-dap",
+      "request": "launch",
+      "program":
+          "${workspaceFolder}/build/macos/Debug/example/SmirkdownEdit/LokaSmirkdownEditMacOS.app/Contents/MacOS/LokaSmirkdownEditMacOS",
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Build: macOS SmirkdownEdit"
+    },
+    {
       "name": "Run (Windows HelloWorld)",
       "type": "cppvsdbg",
       "request": "launch",
