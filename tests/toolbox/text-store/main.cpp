@@ -720,11 +720,9 @@ namespace
   /** Stop on a vehicle click or the two committed Shift-JIS characters. */
   bool compositionPhase(Controller &controller, WindowPtr window, bool parked)
   {
-    if (!parked)
-      DrawMenuBar();
     const char *prompt =
         parked ? "Confirm Nihon with Space, Return. Click to end."
-               : "Type nihon in Kotoeri kana (keyboard menu or palette selects it), leave it marked, then click here.";
+               : "Type nihon in Kotoeri kana (pencil menu or palette selects it), leave it marked, then click here.";
     {
       ToolboxPortScope port(window);
       Rect status = {122, 0, 149, 400};
@@ -732,7 +730,7 @@ namespace
       const char *line = prompt;
       if (!parked && TextWidth(prompt, 0, static_cast<short>(std::strlen(prompt))) > status.right - 6)
       {
-        const char kana[] = "Select kana in the keyboard menu or palette.";
+        const char kana[] = "Select kana in the pencil menu or the palette.";
         MoveTo(6, 133);
         DrawText(kana, 0, sizeof kana - 1);
         line = "Type nihon, leave it marked, then click here.";
@@ -1814,6 +1812,14 @@ int main()
     return 1;
   std::setvbuf(transcript, 0, _IONBF, 0);
   const bool interactiveIME = selectKotoeriLeg();
+  if (interactiveIME)
+  {
+    // The system adds its input menus only to a menu bar that has a menu; the operator selects kana there.
+    MenuHandle apple = NewMenu(1, "\p\x14");
+    if (apple)
+      InsertMenu(apple, 0);
+    DrawMenuBar();
+  }
   loka::toolbox::UnicodeText::Session session;
   loka::toolbox::ArmOutOfMemoryReserve();
   InitCursor();
