@@ -15,7 +15,7 @@ bool ToolboxScenePlatformController::measureTextAdvance(const loka::app::TextSty
 {
   GrafPtr port = this->window_ ? reinterpret_cast<GrafPtr>(this->window_->window()) : 0;
   Str255 bytes;
-  if (!port || !ToolboxEncodePascal(text, bytes))
+  if (!port || !ToolboxEncodeDisplayPascal(text, bytes))
     return false;
   const ToolboxTextSelection selection =
       ToolboxTextSelection::resolve(ToolboxTextFontDescriptor(style), ToolboxTextPortFont::read(port));

@@ -629,8 +629,11 @@ void ToolboxScenePlatformController::handleTextChanged(loka::core::State<loka::c
         }
         return;
       }
-      short measuredWidth = hit.context ? hit.context->visibleWidth()
-                                        : this->measureTextWidth(text->get());
+      short measuredWidth = 0;
+      if (hit.context)
+        measuredWidth = hit.context->visibleWidth();
+      else
+        this->measureTextAdvance(loka::app::TextStyle(), text->get(), measuredWidth);
       const short maxWidth = static_cast<short>(hit.rect.right - hit.rect.left);
       if (maxWidth > 0 && measuredWidth > maxWidth)
       {

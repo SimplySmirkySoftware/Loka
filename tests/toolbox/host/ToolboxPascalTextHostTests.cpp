@@ -250,6 +250,26 @@ namespace
 
   void script()
   {
+    const char *bullet = "\xE2\x80\xA2";
+    const String source = String::Literal(bullet);
+    const short scripts[] = {smJapanese, smRoman, 7};
+    const unsigned char display[] = {0xA5, 0xA5, '?'};
+    const unsigned char exact[] = {'?', 0xA5, '?'};
+    for (unsigned i = 0; i < 3; ++i)
+    {
+      toolbox_host::systemScript = scripts[i];
+      const ToolboxTextMode mode = ToolboxDisplayTextMode();
+      const ToolboxTextUnit unit = ToolboxNextTextUnit(bullet, 3, mode);
+      LOKA_VERIFY(unit.scalar == 0x2022 && unit.consumed == 3 && unit.native == display[i]);
+      const ToolboxTextUnit accent = ToolboxNextTextUnit("\xC3\xA9", 2, mode);
+      LOKA_VERIFY(accent.consumed == 2 && accent.native == (scripts[i] == smRoman ? 0x8E : '?'));
+      ToolboxNativeText native;
+      LOKA_VERIFY(native.buildDisplay(source) && native.size() == 1 && native.data()[0] == display[i]);
+      LOKA_VERIFY(native.build(source) && native.size() == 1 && native.data()[0] == exact[i]);
+      Str255 out;
+      LOKA_VERIFY(ToolboxEncodePascal(source, out) && out[0] == 1 && out[1] == exact[i]);
+      LOKA_VERIFY(ToolboxEncodeDisplayPascal(source, out) && out[0] == 1 && out[1] == display[i]);
+    }
     toolbox_host::systemScript = 1;
     expect("ASCII", "ASCII");
     expect("\xC3\xA9\xE2\x80\xA6\xC2\xA4", "???");
@@ -346,11 +366,12 @@ namespace
 
   void asciiFields()
   {
-    for (unsigned roman = 0; roman < 2; ++roman)
+    const ToolboxTextMode modes[] = {TOOLBOX_TEXT_ASCII, TOOLBOX_TEXT_ROMAN, TOOLBOX_TEXT_JAPANESE_DISPLAY};
+    for (unsigned i = 0; i < 3; ++i)
       for (unsigned byte = 0; byte < 128; ++byte)
       {
         const char input = static_cast<char>(byte);
-        const ToolboxTextUnit unit = ToolboxNextTextUnit(&input, 1, roman != 0);
+        const ToolboxTextUnit unit = ToolboxNextTextUnit(&input, 1, modes[i]);
         LOKA_VERIFY(unit.scalar == byte);
         LOKA_VERIFY(unit.consumed == 1);
         LOKA_VERIFY(unit.native == byte);
@@ -401,7 +422,7 @@ namespace
     std::size_t at = 0;
     for (std::size_t i = 0; i < expected.size(); ++i)
     {
-      const ToolboxTextUnit unit = ToolboxNextTextUnit(input.data() + at, input.size() - at, true);
+      const ToolboxTextUnit unit = ToolboxNextTextUnit(input.data() + at, input.size() - at, TOOLBOX_TEXT_ROMAN);
       LOKA_VERIFY(unit.native == static_cast<unsigned char>(expected[i]));
       LOKA_VERIFY(unit.scalar == (i == 10 ? 0xE9UL : static_cast<unsigned char>(expected[i])));
       LOKA_VERIFY(unit.consumed == (i == 10 ? 2U : 1U));

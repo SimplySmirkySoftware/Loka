@@ -18,7 +18,9 @@ void ToolboxScenePlatformController::redrawTextHit(TextHit &hit)
     SetPort(previous);
     return;
   }
-  short measuredWidth = hit.text ? this->measureTextWidth(hit.text->get()) : 0;
+  short measuredWidth = 0;
+  if (hit.text)
+    this->measureTextAdvance(loka::app::TextStyle(), hit.text->get(), measuredWidth);
   const short maxWidth = static_cast<short>(hit.rect.right - hit.rect.left);
   if (maxWidth > 0 && measuredWidth > maxWidth)
   {
@@ -44,7 +46,7 @@ void ToolboxScenePlatformController::redrawTextHit(TextHit &hit)
     {
       EraseRect(&dirtyRect);
       Str255 text;
-      if (hit.text && ToolboxEncodePascal(hit.text->get(), text))
+      if (hit.text && ToolboxEncodeDisplayPascal(hit.text->get(), text))
       {
         MoveTo(hit.x, hit.y);
         DrawString(text);

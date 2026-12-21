@@ -286,7 +286,7 @@ bool ToolboxScenePlatformController::queryTextHeight(const loka::core::String &t
   const ToolboxTextFontDescriptor descriptor(style);
   ToolboxTextMeasureScope measure(*this, descriptor, TOOLBOX_MEASURE_QUIET);
   ToolboxNativeText native;
-  if (!measure.valid() || !native.build(text))
+  if (!measure.valid() || !native.buildDisplay(text))
     return false;
   loka::app::scene::LayoutState state;
   state.width = static_cast<short>(width);
@@ -388,7 +388,7 @@ bool ToolboxTextContext::reconcileProjection()
   // Geometry ranges index the old bytes; paint history stays, because it
   // records the logical value last painted and drives exact damage (#518).
   this->measurement_ = loka::app::MeasurementResult<Constraint, Extent>();
-  if (!this->projection_.build(value))
+  if (!this->projection_.buildDisplay(value))
   {
     // Revoke readiness and history but keep placement: the scene's
     // non-wrapped text-change and redrawTextHit paths only measure and
