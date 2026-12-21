@@ -4,7 +4,6 @@
 #include "context/ToolboxAttributedTextTable.hpp"
 #include "platform/StringUTF8.hpp"
 #include "platform/ToolboxPascalText.hpp"
-#include <Script.h>
 #include <climits>
 
 using namespace loka::app;
@@ -112,7 +111,7 @@ bool ToolboxAttributedTextTable::reconcileProjection(const AttributedString &val
   this->clear();
   if (!value.valid())
     return false;
-  const bool roman = GetScriptManagerVariable(smSysScript) == smRoman;
+  const ToolboxTextMode mode = ToolboxDisplayTextMode();
   std::size_t count = 0, spanCount = 0;
   // Sizing and filling below use the same segment-local traversal and
   // nonempty span predicate (the synthetic rail keeps its own
@@ -133,7 +132,7 @@ bool ToolboxAttributedTextTable::reconcileProjection(const AttributedString &val
     {
       if (count == (std::numeric_limits<std::size_t>::max)() - 1)
         return false;
-      input += ToolboxNextTextUnit(utf8.data() + input, utf8.size() - input, roman).consumed;
+      input += ToolboxNextTextUnit(utf8.data() + input, utf8.size() - input, mode).consumed;
     }
   }
   // T1 emits one native byte per strict unit. Character endpoints below are
@@ -167,7 +166,7 @@ bool ToolboxAttributedTextTable::reconcileProjection(const AttributedString &val
     }
     for (std::size_t input = 0; input < utf8.size();)
     {
-      const ToolboxTextUnit unit = ToolboxNextTextUnit(utf8.data() + input, utf8.size() - input, roman);
+      const ToolboxTextUnit unit = ToolboxNextTextUnit(utf8.data() + input, utf8.size() - input, mode);
       if (character >= this->characters_.size())
         return false;
       TextBreakCharacter &row = this->characters_[character++];

@@ -7,6 +7,11 @@
 
 namespace
 {
+  ToolboxTextMode ExactTextMode()
+  {
+    return GetScriptManagerVariable(smSysScript) == smRoman ? TOOLBOX_TEXT_ROMAN : TOOLBOX_TEXT_ASCII;
+  }
+
   void AppendDisplayScalar(std::string &utf8, unsigned long scalar)
   {
     // The Roman table contains only BMP scalars; ASCII uses the first branch.
@@ -52,7 +57,20 @@ namespace
   }
 }
 
-ToolboxTextUnit loka::toolbox::detail::DecodeToolboxTextUnit(const char *input, std::size_t remaining, bool roman)
+ToolboxTextMode ToolboxDisplayTextMode()
+{
+  switch (GetScriptManagerVariable(smSysScript))
+  {
+  case smRoman:
+    return TOOLBOX_TEXT_ROMAN;
+  case smJapanese:
+    return TOOLBOX_TEXT_JAPANESE_DISPLAY;
+  }
+  return TOOLBOX_TEXT_ASCII;
+}
+
+ToolboxTextUnit
+loka::toolbox::detail::DecodeToolboxTextUnit(const char *input, std::size_t remaining, ToolboxTextMode mode)
 {
   assert(input && remaining);
   ToolboxTextUnit unit = { '?', 1, '?' };
@@ -64,8 +82,21 @@ ToolboxTextUnit loka::toolbox::detail::DecodeToolboxTextUnit(const char *input, 
     unit.consumed = length;
     if (scalar < 0x80)
       unit.native = static_cast<unsigned char>(scalar);
-    else if (roman)
-      ToolboxMacRomanEncode(scalar, unit.native);
+    else
+    {
+      switch (mode)
+      {
+      case TOOLBOX_TEXT_ASCII:
+        break;
+      case TOOLBOX_TEXT_ROMAN:
+        ToolboxMacRomanEncode(scalar, unit.native);
+        break;
+      case TOOLBOX_TEXT_JAPANESE_DISPLAY:
+        if (scalar == 0x2022)
+          unit.native = 0xA5; // Halfwidth middle dot in MacJapanese.
+        break;
+      }
+    }
   }
   return unit;
 }
@@ -78,20 +109,29 @@ void ToolboxNativeText::clear()
 
 bool ToolboxNativeText::build(const loka::core::String &value)
 {
+  return this->buildWithMode(value, ExactTextMode());
+}
+
+bool ToolboxNativeText::buildDisplay(const loka::core::String &value)
+{
+  return this->buildWithMode(value, ToolboxDisplayTextMode());
+}
+
+bool ToolboxNativeText::buildWithMode(const loka::core::String &value, ToolboxTextMode mode)
+{
   this->clear();
-  const bool roman = GetScriptManagerVariable(smSysScript) == smRoman;
   std::string utf8;
   if (!loka::platform::CollectUtf8(value, utf8))
     return false;
   std::size_t count = 0;
   for (std::size_t input = 0; input < utf8.size(); ++count)
-    input += ToolboxNextTextUnit(utf8.data() + input, utf8.size() - input, roman).consumed;
+    input += ToolboxNextTextUnit(utf8.data() + input, utf8.size() - input, mode).consumed;
   if (!this->bytes_.allocate(count))
     return false;
   count = 0;
   for (std::size_t input = 0; input < utf8.size();)
   {
-    const ToolboxTextUnit unit = ToolboxNextTextUnit(utf8.data() + input, utf8.size() - input, roman);
+    const ToolboxTextUnit unit = ToolboxNextTextUnit(utf8.data() + input, utf8.size() - input, mode);
     this->bytes_[count++] = unit.native;
     input += unit.consumed;
   }
@@ -133,10 +173,9 @@ void ToolboxNativeText::copyPascal(std::size_t start, std::size_t end, Str255 ou
     std::memcpy(out + 1, this->data() + start, end - start);
 }
 
-bool ToolboxEncodePascal(const loka::core::String &value, Str255 out)
+static bool EncodePascal(const loka::core::String &value, Str255 out, ToolboxTextMode mode)
 {
   out[0] = 0;
-  const bool roman = GetScriptManagerVariable(smSysScript) == smRoman;
   const ToolboxUtf8Bytes utf8(value);
   if (!utf8.valid())
     return false;
@@ -145,12 +184,22 @@ bool ToolboxEncodePascal(const loka::core::String &value, Str255 out)
   std::size_t count = 0;
   for (std::size_t input = 0; input < utf8.length() && count < 255;)
   {
-    const ToolboxTextUnit unit = ToolboxNextTextUnit(utf8.bytes() + input, utf8.length() - input, roman);
+    const ToolboxTextUnit unit = ToolboxNextTextUnit(utf8.bytes() + input, utf8.length() - input, mode);
     out[++count] = unit.native;
     input += unit.consumed;
   }
   out[0] = static_cast<unsigned char>(count);
   return true;
+}
+
+bool ToolboxEncodePascal(const loka::core::String &value, Str255 out)
+{
+  return EncodePascal(value, out, ExactTextMode());
+}
+
+bool ToolboxEncodeDisplayPascal(const loka::core::String &value, Str255 out)
+{
+  return EncodePascal(value, out, ToolboxDisplayTextMode());
 }
 
 bool ToolboxDecodeNative(const unsigned char *bytes, std::size_t length, loka::core::String &out)

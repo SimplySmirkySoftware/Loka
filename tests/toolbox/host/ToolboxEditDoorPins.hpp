@@ -344,7 +344,7 @@ namespace edit_door
       else if (std::strcmp(mode, "tab") == 0)
       {
         ToolboxInputDoor::tabKey(f.controller, TAB_FORWARD);
-        expected = "ToolboxFocus.cpp:166";
+        expected = "ToolboxFocus.cpp:167";
       }
       else if (next)
       {
@@ -361,7 +361,7 @@ namespace edit_door
       else
       {
         ToolboxInputDoor::keyDown(f.controller, std::strcmp(mode, "navigate") == 0 ? 28 : 'x');
-        expected = std::strcmp(mode, "navigate") == 0 ? "ToolboxFocus.cpp:269" : "ToolboxFocus.cpp:302";
+        expected = std::strcmp(mode, "navigate") == 0 ? "ToolboxFocus.cpp:270" : "ToolboxFocus.cpp:303";
       }
       toolbox_host::refuseRegionAttempt = 0;
     }
