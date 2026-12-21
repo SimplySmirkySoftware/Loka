@@ -835,6 +835,20 @@ namespace
   };
   void write(Fixture &f, const String &value)
   { StateTrackerGuard guard(f.tracker()); f.text.set(value); }
+  void japaneseBulletEditText()
+  {
+    Fixture f;
+    toolbox_host::systemScript = toolbox_host::fontScript = smJapanese;
+    const String bullet = String::Literal("\xE2\x80\xA2");
+    write(f, bullet);
+    f.native(f.first);
+    f.controller.activateEditControl(0);
+    TEHandle te = f.controller.editControls_[0].te;
+    LOKA_VERIFY(te && (**te).active);
+    LOKA_VERIFY((**te).text == "\x3F");
+    LOKA_VERIFY(f.text.get().equals(bullet));
+    toolbox_host::systemScript = toolbox_host::fontScript = smRoman;
+  }
   void ordinaryRoundTrip()
   {
     toolbox_host::systemScript = toolbox_host::keyboardScript = smRoman;
@@ -1174,6 +1188,7 @@ int main(int argc, char **argv)
   tabFallback();
   tabDecoder();
   documentPlaceholder();
+  japaneseBulletEditText();
   ordinaryRoundTrip();
   ordinaryRefusal();
   ordinaryNoPublication();

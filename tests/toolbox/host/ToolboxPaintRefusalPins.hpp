@@ -275,7 +275,7 @@ namespace
       c.redrawTextHit(hit);
       toolbox_host::failRegions = 0;
       refusalSite(c.observation_.outsideRefusal(),
-                  hit.text ? "ToolboxTextHitPaint.cpp:58" : "ToolboxTextHitPaint.cpp:53");
+                  hit.text ? "ToolboxTextHitPaint.cpp:60" : "ToolboxTextHitPaint.cpp:55");
     }
     c.rootNode_ = 0;
   }

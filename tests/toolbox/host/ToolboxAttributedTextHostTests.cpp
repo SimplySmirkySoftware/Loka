@@ -1,11 +1,13 @@
 #include "context/ToolboxCardBandContext.hpp"
 #include "context/ToolboxRibbonGroupEdgeContext.hpp"
 #include "app/nodes/controls/TextEditor.hpp"
+#include "app/doc/Container.hpp"
 #include "ToolboxHost.hpp"
 #include "ToolboxBuiltInSupport.hpp"
 #include "ToolboxDirtyReplay.hpp"
 #include "app/nodes/nestable/Fragment.hpp"
 #include "context/ToolboxAttributedTextContext.hpp"
+#include "context/ToolboxTextContext.hpp"
 #include "support/TestVerify.hpp"
 #include "support/LokaAllocFailure.hpp"
 #include <cstdio>
@@ -180,6 +182,50 @@ namespace
     std::printf("[pin] %s\n", name);
     std::fflush(stdout);
   }
+  void JapaneseListBullet()
+  {
+    Pin("JapaneseListBullet");
+    ToolboxWindow window;
+    HostPortScope port(window.window());
+    ToolboxScenePlatformController controller(&window);
+    toolbox_host::systemScript = toolbox_host::fontScript = smJapanese;
+    TextNode node(Text(loka::app::doc::ListBullet()).props);
+    ToolboxTextContext context(&node, &controller);
+    LayoutState placement = Seat(12);
+    context.layout(&controller, placement);
+    toolbox_host::reset();
+    context.draw(&controller);
+    LOKA_VERIFY(toolbox_host::pascalDraws.size() == 1);
+    LOKA_VERIFY(toolbox_host::pascalDraws[0] == "\xA5");
+
+    toolbox_host::widthPayloads.clear();
+    short width = 0;
+    LOKA_VERIFY(controller.queryNaturalWidth(&node, width));
+    LOKA_VERIFY(toolbox_host::widthPayloads.size() == 1);
+    LOKA_VERIFY(toolbox_host::widthPayloads[0] == toolbox_host::pascalDraws[0]);
+    LOKA_VERIFY(width == context.visibleWidth());
+    int height = 0;
+    toolbox_host::widthPayloads.clear();
+    LOKA_VERIFY(controller.queryTextHeight(
+        node.props.text_->get(), TextStyle(), BlockStyle().wrap(TEXT_WRAP_CHAR), 12, height));
+    LOKA_VERIFY(toolbox_host::widthPayloads.size() == 1 && toolbox_host::widthPayloads[0] == "\xA5");
+
+    ToolboxAttributedTextTable table;
+    const BlockStyle block;
+    LOKA_VERIFY(table.build(Styled(loka::app::doc::ListBullet(), Bold), block, 12, controller));
+    toolbox_host::draws.clear();
+    LOKA_VERIFY(table.draw(10, 20, controller, block, 12));
+    LOKA_VERIFY(toolbox_host::draws.size() == 1 && toolbox_host::draws[0].bytes == "\xA5");
+
+    const Rect rect = {10, 10, 24, 22};
+    ToolboxScenePlatformController::TextHit hit = {0, rect, 10, 20, node.props.text_, 0, width, false};
+    toolbox_host::reset();
+    controller.redrawTextHit(hit);
+    LOKA_VERIFY(toolbox_host::pascalDraws.size() == 1 && toolbox_host::pascalDraws[0] == "\xA5");
+    LOKA_VERIFY(toolbox_host::widthPayloads.size() == 1 && toolbox_host::widthPayloads[0] == "\xA5");
+    toolbox_host::systemScript = toolbox_host::fontScript = smRoman;
+  }
+
   void TextWidthCharacterization()
   {
     Pin("ToolboxTextNaturalWidthCharacterization");
@@ -791,6 +837,7 @@ int main(int argc, char **argv)
   {
     TextSelectionPins();
     TextWidthCharacterization();
+    JapaneseListBullet();
     if (argc == 2)
       return 0;
   }
