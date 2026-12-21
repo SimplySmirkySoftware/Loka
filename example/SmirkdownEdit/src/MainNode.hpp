@@ -34,14 +34,21 @@ namespace smirkdown
     return loka::core::String::Literal("Not now. Finish text composition first.");
   }
 
+  /** Retained by the roster from chooser completion until the replacement lands or the row closes. */
+  struct InitialLoad
+  {
+    loka::file::File file;
+    loka::app::TextReplacement replacement;
+    loka::core::ItemId opener;
+  };
+
   struct Document : loka::app::DocumentFacts
   {
     Document()
         : DocumentFacts(loka::core::String::Literal("Untitled"), false)
     {
     }
-    Choice initialFile;
-    loka::core::ItemId opener;
+    InitialLoad load;
     loka::core::String message;
   };
   inline Document untitled()
@@ -70,7 +77,12 @@ namespace smirkdown
     SAVE,
     CONFIRM_CLOSE,
     SAVE_FOR_CLOSE,
-    LOADING
+    POST_INITIAL_REPLACEMENT
+  };
+  enum DocumentPhase
+  {
+    LOADING,
+    EDITING
   };
   struct Operation
   {
@@ -91,7 +103,7 @@ namespace smirkdown
     loka::app::CloseAsk ask;
   };
 
-  /** Dialog selection and the initial load see the settled operation, after fact publication. */
+  /** Dialog selection and the initial replacement post follow the settled operation. */
   class OperationProjection : public loka::core::DerivedState<OperationKind>::EvalFn
   {
   public:
@@ -112,30 +124,29 @@ namespace smirkdown
   {
   public:
     SavePoint()
-        : revision_(0),
-          known_(true)
+        : known_(true)
     {
     }
-    explicit SavePoint(const loka::app::TextDocumentOrigin &origin)
-        : revision_(origin.revision()),
+    explicit SavePoint(const loka::app::TextDocumentOrigin &saved)
+        : saved_(saved),
           known_(true)
     {
-      loka::file::File file;
-      if (origin.querySource(file))
-        this->destination = Choice::File(file);
     }
     void invalidate()
     {
       this->known_ = false;
     }
-    bool matches(unsigned long revision) const
+    const loka::app::TextDocumentOrigin &destination(const loka::app::TextDocumentOrigin &origin) const
     {
-      return this->known_ && this->revision_ == revision;
+      return this->saved_.revision() >= origin.revision() ? this->saved_ : origin;
     }
-    Choice destination;
+    bool dirty(const loka::app::TextDocumentFact &fact) const
+    {
+      return !this->known_ || fact.textRevision() != this->destination(fact.origin()).revision();
+    }
 
   private:
-    unsigned long revision_;
+    loka::app::TextDocumentOrigin saved_;
     bool known_;
   };
   class MainTypeTag
@@ -264,8 +275,11 @@ namespace smirkdown
         : loka::app::scene::StdCompositionBoundaryNodeBase<MainProps>(props),
           answered_(&props.documents()->closeAsked(), loka::app::CloseAsk::none())
     {
+      const Document *entry = props.documents()->find(props.document());
+      this->state(this->phase_,
+                  entry && entry->load.replacement.stage() != loka::app::TextReplacement::NONE ? LOADING : EDITING);
       this->state(this->operation_, Operation());
-      this->derived(this->phase_, this->operation_, new (std::nothrow) OperationProjection(this->operation_));
+      this->derived(this->operationKind_, this->operation_, new (std::nothrow) OperationProjection(this->operation_));
       this->state(this->openResult_, Choice());
       this->state(this->saveResult_, Choice());
       this->state(this->confirmResult_, loka::app::ConfirmResult::none());
@@ -279,7 +293,7 @@ namespace smirkdown
     virtual void declareBindings(loka::app::scene::BindingToken &t)
     {
       this->props.assertInitialized();
-      t.watch(*this->phase_.state(), this, &MainNode::loadInitialFile);
+      t.watch(*this->operationKind_.state(), this, &MainNode::postInitialReplacement);
       t.actions(this->commands_, this, &MainNode::onCommand);
       t.watch(*this->confirmResult_.state(), this, &MainNode::completeConfirm);
       // Immediate: a request published before this node mounted (a document
@@ -318,7 +332,7 @@ namespace smirkdown
                                                       .filterPolicy(FILE_DIALOG_FILTER_ALL_FILES_TEXT)
                                                       .result(this->saveResult_)
                                                       .testId("SmirkdownEdit.Save");
-      MatchDefinition<OperationKind> dialog = Match(*this->phase_.state());
+      MatchDefinition<OperationKind> dialog = Match(*this->operationKind_.state());
       dialog
           .arm(OPEN,
                PolicyScopeDefinition().destroyOnDetach() << OpenFileDialog()
@@ -331,10 +345,13 @@ namespace smirkdown
                    << scene::Component(ConfirmCloseProps(this->props, this->confirmResult_)))
           .arm(SAVE_FOR_CLOSE, saveDialog)
           .otherwise(Fragment());
-      c.declare(
-          VStack() << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
-                   << TextDocumentEditor(this->text_).attachment(this->attachment_).TEST_ID("SmirkdownEdit.Editor")
-                   << dialog);
+      MatchDefinition<DocumentPhase> body = Match(*this->phase_.state());
+      body.arm(LOADING, Text("Loading...").TEST_ID("SmirkdownEdit.Loading"))
+          .arm(EDITING,
+               Fragment()
+                   << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
+                   << TextDocumentEditor(this->text_).attachment(this->attachment_).TEST_ID("SmirkdownEdit.Editor"));
+      c.declare(VStack() << body << dialog);
     }
 
   private:
@@ -343,6 +360,8 @@ namespace smirkdown
 #endif
     void onCommand(FileCommand command)
     {
+      if (this->phase_.get() == LOADING)
+        return;
       switch (command)
       {
       case smirkdown::NEW_DOCUMENT:
@@ -535,70 +554,40 @@ namespace smirkdown
     }
     void openFile(const Choice &choice)
     {
-      const Document *entry = this->props.documents()->find(this->props.document());
-      if (!entry || this->marked())
+      using namespace loka::app;
+      if (!this->props.documents()->find(this->props.document()) || this->marked())
         return;
-      // A chooser can return before a pending native edit has been published.
-      unsigned long length;
-      if (!entry->edited && this->currentFile().kind == Choice::RESULT_NONE && this->text_.queryLength(length)
-          && length == 0)
+      Document next;
+      if (ReadTextReplacement(
+              *this->props.platformContext(), choice.item, TextPlacement::Start(), next.load.replacement)
+          != TEXT_DOCUMENT_OK)
       {
-        this->load(choice.item);
+        this->message(loka::core::String::Literal("Cannot open the file."));
         return;
       }
-      Document next;
-      next.initialFile = choice;
-      next.opener = this->props.document();
+      next.load.file = choice.item;
+      next.title = next.load.file.name();
+      next.load.opener = this->props.document();
       if (this->props.documents()->open(next).isNone())
         this->message(loka::core::String::Literal("Cannot open another document window."));
       else
         this->message(loka::core::String());
     }
-    void load(const loka::file::File &file)
-    {
-      using namespace loka::app;
-      this->operation_.set(LOADING);
-      TextReplacement body;
-      if (ReadTextReplacement(*this->props.platformContext(), file, TextPlacement::Start(), body) != TEXT_DOCUMENT_OK
-          || this->text_.replace(body) != scene::POST_ACCEPTED)
-        this->finishLoad(false);
-    }
-    void finishLoad(bool success)
+    void refuseLoad()
     {
       const Document *entry = this->props.documents()->find(this->props.document());
-      if (!entry)
-        return;
-      const loka::core::ItemId opener = entry->opener;
-      this->operation_.set(NONE);
-      if (!success)
+      if (entry)
       {
-        this->messageFor(opener.isNone() ? this->props.document() : opener,
-                         loka::core::String::Literal("Cannot open the file."));
-        if (!opener.isNone())
-          this->closeDocument();
-      }
-      else
-      {
-        Document next = *entry;
-        next.initialFile = Choice();
-        next.opener = loka::core::ItemId::none();
-        next.message = loka::core::String();
-        this->props.documents()->update(this->props.document(), next);
+        this->messageFor(entry->load.opener, loka::core::String::Literal("Cannot open the file."));
+        this->closeDocument();
       }
     }
     void replaceCompleted()
     {
       using namespace loka::app;
-      const scene::Reply<TextReplacement> &reply = this->text_.replaceReply()->get();
-      const bool success = reply.kind() == scene::Reply<TextReplacement>::GRANTED
-                           || reply.kind() == scene::Reply<TextReplacement>::CLAMPED;
-      if (success)
-      {
-        this->saved_ = SavePoint(this->text_.fact()->get().origin());
-        this->publishFacts();
-      }
-      if (this->operation_.get().kind == LOADING)
-        this->finishLoad(success);
+      if (this->phase_.get() == LOADING
+          && this->text_.replaceReply()->get().kind() == scene::Reply<TextReplacement>::REFUSED)
+        this->refuseLoad();
     }
     bool write(const loka::file::File &file)
     {
@@ -627,7 +616,9 @@ namespace smirkdown
 
     Choice currentFile() const
     {
-      return this->saved_.destination;
+      loka::file::File file;
+      return this->saved_.destination(this->text_.fact()->get().origin()).querySource(file) ? Choice::File(file)
+                                                                                            : Choice();
     }
     void publishFacts()
     {
@@ -639,37 +630,47 @@ namespace smirkdown
       next.title = file.kind == Choice::RESULT_FILE ? file.item.name() : loka::core::String();
       if (next.title.empty())
         next.title = loka::core::String::Literal("Untitled");
-      next.edited = !this->saved_.matches(this->text_.fact()->get().textRevision());
+      next.edited = this->saved_.dirty(this->text_.fact()->get());
       if (next.edited != entry->edited || !next.title.equals(entry->title))
       {
         loka::core::StateTrackerGuard guard(this->tracker());
         this->props.documents()->update(this->props.document(), next);
       }
     }
-    void loadInitialFile()
+    // Document publication closes the replace door. The derived operation is delivered at settlement.
+    void postInitialReplacement()
     {
-      const Document *entry = this->props.documents()->find(this->props.document());
-      if (!entry || entry->initialFile.kind != Choice::RESULT_FILE || this->phase_.get() != LOADING)
+      if (this->operationKind_.get() != POST_INITIAL_REPLACEMENT)
         return;
-      const Choice file = entry->initialFile;
-      this->load(file.item);
+      const Document *entry = this->props.documents()->find(this->props.document());
+      if (entry && this->text_.replace(entry->load.replacement) != loka::app::scene::POST_ACCEPTED)
+        this->refuseLoad();
     }
     void documentChanged()
     {
+      using namespace loka::app;
       const Document *entry = this->props.documents()->find(this->props.document());
-      if (entry && this->text_.fact()->get().state() != loka::app::TEXT_DOCUMENT_MARKED
-          && entry->message.equals(compositionNotice()))
+      if (!entry)
+        return;
+      const TextDocumentFact &fact = this->text_.fact()->get();
+      if (this->phase_.get() == LOADING)
       {
+        if (fact.origin().revision() == 0)
+        {
+          if (fact.state() == TEXT_DOCUMENT_READY)
+            this->operation_.set(POST_INITIAL_REPLACEMENT);
+          else if (fact.state() == TEXT_DOCUMENT_UNAVAILABLE)
+            this->refuseLoad();
+          return;
+        }
+        Document landed = *entry;
+        landed.load = InitialLoad();
+        this->props.documents()->update(this->props.document(), landed);
+        this->operation_.set(NONE);
+        this->phase_.set(EDITING);
+      }
+      else if (fact.state() != TEXT_DOCUMENT_MARKED && entry->message.equals(compositionNotice()))
         this->message(loka::core::String());
-        entry = this->props.documents()->find(this->props.document());
-      }
-      if (entry && entry->initialFile.kind == Choice::RESULT_FILE && this->operation_.get().kind == NONE)
-      {
-        if (this->text_.fact()->get().state() == loka::app::TEXT_DOCUMENT_READY)
-          this->operation_.set(LOADING);
-        else if (this->text_.fact()->get().state() == loka::app::TEXT_DOCUMENT_UNAVAILABLE)
-          this->finishLoad(false);
-      }
       this->capture_.update(this->text_, this->snapshot_, this->stale_);
       this->publishFacts();
       this->updateStatus();
@@ -690,8 +691,8 @@ namespace smirkdown
       const Document *entry = this->props.documents()->find(this->props.document());
       if (entry && !entry->message.empty())
         message += message.empty() ? entry->message : String::Literal("   ") + entry->message;
-      else if (message.empty() && this->stale_.get())
-        message = String::Literal("Counts pending.");
+      if (this->stale_.get())
+        message += message.empty() ? String::Literal("Counts pending.") : String::Literal("   Counts pending.");
       if (!message.empty())
         message += "   ";
       this->status_.set(message + counts);
@@ -702,10 +703,11 @@ namespace smirkdown
     loka::app::scene::NodeState<bool> stale_;
     loka::app::scene::NodeState<loka::app::TextViewAttachment> attachment_;
     SavePoint saved_;
+    loka::app::scene::NodeState<DocumentPhase> phase_;
     loka::app::CommandSet<FileCommand, FILE_COMMAND_COUNT> commands_;
     loka::app::scene::KeySnapshot<loka::app::CloseAsk> answered_;
     loka::app::scene::NodeState<Operation> operation_;
-    loka::app::scene::DerivedNodeState<OperationKind> phase_;
+    loka::app::scene::DerivedNodeState<OperationKind> operationKind_;
     loka::app::scene::NodeState<Choice> openResult_, saveResult_;
     loka::app::scene::NodeState<loka::app::ConfirmResult> confirmResult_;
     loka::app::scene::NodeState<loka::core::String> status_;

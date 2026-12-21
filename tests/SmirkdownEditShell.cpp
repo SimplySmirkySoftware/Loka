@@ -26,11 +26,9 @@ public:
   {
     return root.stale_.get();
   }
-  static std::string status(MainNode &root)
+  static bool hasSaveCheckpoint(MainNode &root)
   {
-    std::string bytes;
-    LOKA_VERIFY(loka::platform::CollectUtf8(root.status_.get(), bytes));
-    return bytes;
+    return root.saved_.destination(TextDocumentOrigin()).revision() != 0;
   }
 };
 
@@ -53,6 +51,43 @@ namespace
     }
     return 0;
   }
+  std::string status(MainNode &root)
+  {
+    scene::Node *node = find(&root, "SmirkdownEdit.Status");
+    LOKA_VERIFY(node && node->asTextNode() && node->asTextNode()->props.text_);
+    std::string bytes;
+    LOKA_VERIFY(loka::platform::CollectUtf8(node->asTextNode()->props.text_->get(), bytes));
+    return bytes;
+  }
+
+  // Observe every synchronous list publication, including the insertion before admission.
+  struct OpenFacts
+  {
+    typedef DocumentRoster<Document, kMaxDocuments> Roster;
+    const Roster &rows;
+    unsigned seen;
+    explicit OpenFacts(const Roster &roster)
+        : rows(roster),
+          seen(0)
+    {
+      const_cast<loka::core::State<loka::core::ListRevision> &>(rows.revision()).bind(&observe, this, false);
+    }
+    ~OpenFacts()
+    {
+      const_cast<loka::core::State<loka::core::ListRevision> &>(rows.revision()).unbind(&observe, this);
+    }
+    static void observe(void *context)
+    {
+      OpenFacts &probe = *static_cast<OpenFacts *>(context);
+      if (probe.rows.count() == 2)
+      {
+        const Document *row = probe.rows.find(probe.rows.idAt(1));
+        LOKA_VERIFY(row && !row->edited && row->title.equals(loka::core::String("sample.md")));
+        ++probe.seen;
+      }
+    }
+  };
+
   class AppFixture : public NullApp
   {
   public:
@@ -94,7 +129,7 @@ namespace
       }
       this->settle();
     }
-    void choose(bool saving, const Choice &choice, unsigned index = 0)
+    void deliverChoice(bool saving, const Choice &choice, unsigned index = 0)
     {
       scene::Node *node = find(&this->root(index), saving ? "SmirkdownEdit.Save" : "SmirkdownEdit.Open");
       LOKA_VERIFY(node && node->asOpenFileDialogNode() && node->asOpenFileDialogNode()->props.result_.isValid());
@@ -103,6 +138,10 @@ namespace
         loka::core::StateTrackerGuard guard(this->root(index).tracker());
         node->asOpenFileDialogNode()->props.result_.set(choice, true);
       }
+    }
+    void choose(bool saving, const Choice &choice, unsigned index = 0)
+    {
+      this->deliverChoice(saving, choice, index);
       this->settle();
     }
     void confirm(const ConfirmResult &answer, unsigned index = 0)
@@ -126,6 +165,26 @@ namespace
       return this->root(index).props.documents()->closeAsked().get();
     }
   };
+
+  void readyWithoutEditor(AppFixture &app, unsigned index)
+  {
+    for (unsigned turns = 0;; ++turns)
+    {
+      LOKA_VERIFY(turns < 10);
+      if (app.liveCount() > index)
+      {
+        MainNode &root = app.root(index);
+        LOKA_VERIFY(!find(&root, "SmirkdownEdit.Editor") && find(&root, "SmirkdownEdit.Loading"));
+        TextDocument &doc = Shell::document(root);
+        if (doc.fact()->get().state() == TEXT_DOCUMENT_READY)
+        {
+          LOKA_VERIFY(doc.fact()->get().origin().revision() == 0 && Store::store(doc));
+          return;
+        }
+      }
+      testing::AppTestAccess::completeTurn(app);
+    }
+  }
 
   void capturePins(MainNode &root, AppFixture &app)
   {
@@ -206,7 +265,7 @@ namespace
         ->scenePlatformController()
         ->projectLayoutForTesting(&root, bounds);
     app.settle();
-    LOKA_VERIFY(Shell::status(root).find("Editor unavailable on this system.") == 0);
+    LOKA_VERIFY(status(root).find("Editor unavailable on this system.") == 0);
   }
 
   std::string savedBytes(const std::string &path)
@@ -263,7 +322,7 @@ int main()
   testing::failTextChunkReadsAfter(2, 1);
   app.command(SAVE_DOCUMENT);
   LOKA_VERIFY(savedBytes(path).empty() && documents.find(id)->edited);
-  LOKA_VERIFY(Shell::status(root).find("file may be incomplete") != std::string::npos);
+  LOKA_VERIFY(status(root).find("file may be incomplete") != std::string::npos);
   app.command(CLOSE_DOCUMENT);
   app.confirm(ConfirmResult::Cancel());
   app.command(SAVE_DOCUMENT);
@@ -272,31 +331,91 @@ int main()
   Store::body(text, "unsaved");
   Store::uncommitted(text, "");
   app.settle();
-  LOKA_VERIFY(Shell::status(root).find("Not now") == std::string::npos);
+  LOKA_VERIFY(status(root).find("Not now") == std::string::npos);
   app.command(SAVE_DOCUMENT);
-  LOKA_VERIFY(Shell::status(root).find("Not now. Finish text composition first.") != std::string::npos);
+  LOKA_VERIFY(status(root).find("Not now. Finish text composition first.") != std::string::npos);
   LOKA_VERIFY(savedBytes(path) == "changed" && documents.find(id)->edited);
   Store::uncommitted(text, 0);
   app.settle();
-  LOKA_VERIFY(Shell::status(root).find("Not now") == std::string::npos);
+  LOKA_VERIFY(status(root).find("Not now") == std::string::npos);
 
+  const NullTextStore *openerStore = Store::store(text);
+  const unsigned long openerRevision = text.fact()->get().textRevision();
   app.command(OPEN_DOCUMENT);
-  app.choose(false, target);
+  {
+    OpenFacts publications(documents);
+    app.deliverChoice(false, target);
+    const std::string moved = path + ".moved";
+    LOKA_VERIFY(app.liveCount() == 1 && std::rename(path.c_str(), moved.c_str()) == 0);
+    readyWithoutEditor(app, 1);
+    app.settle();
+    LOKA_VERIFY(std::rename(moved.c_str(), path.c_str()) == 0);
+    LOKA_VERIFY(publications.seen > 0);
+  }
   LOKA_VERIFY(documents.count() == 2 && app.liveCount() == 2);
   LOKA_VERIFY(documents.find(id)->edited && Store::committedText(text) == "unsaved");
+  LOKA_VERIFY(Store::store(text) == openerStore && text.fact()->get().textRevision() == openerRevision);
   LOKA_VERIFY(!documents.find(documents.idAt(1))->edited
               && Store::committedText(Shell::document(app.root(1))) == "changed");
+  LOKA_VERIFY(find(&app.root(1), "SmirkdownEdit.Editor") && !Shell::hasSaveCheckpoint(app.root(1)));
+  // Saving a newly opened document under a different name at the origin revision wins the tie.
+  const std::string copy = std::string(directory) + "/copy.md";
+  app.command(SAVE_AS_DOCUMENT, 1);
+  app.choose(true, Choice::File(File::Application() << File("copy.md")), 1);
+  LOKA_VERIFY(documents.find(documents.idAt(1))->title.equals(loka::core::String("copy.md")));
+  Store::body(Shell::document(app.root(1)), "copy only");
+  app.settle();
+  app.command(SAVE_DOCUMENT, 1);
+  LOKA_VERIFY(savedBytes(copy) == "copy only" && savedBytes(path) == "changed");
+  LOKA_VERIFY(std::remove(copy.c_str()) == 0);
   app.command(CLOSE_DOCUMENT, 1);
-  app.command(OPEN_DOCUMENT);
-  app.choose(false, Choice::File(File::Application() << File("missing.md")));
-  LOKA_VERIFY(documents.count() == 1 && Store::committedText(text) == "unsaved");
-  LOKA_VERIFY(Shell::status(root).find("Cannot open the file.") != std::string::npos);
+  // Remove the invoking window before the child's replacement completion.
+  app.command(NEW_DOCUMENT);
+  app.command(OPEN_DOCUMENT, 1);
+  app.deliverChoice(false, target, 1);
+  readyWithoutEditor(app, 2);
+  {
+    loka::core::Operation turn;
+    app.requestWindowClose(&app.window(1));
+  }
+  LOKA_VERIFY(documents.count() == 2);
+  const std::string previousStatus = status(root);
+  LOKA_VERIFY(previousStatus.find("Cannot open the file.") == std::string::npos);
+  testing::failTextStoreBirths(scene::TEXT_STORE_REFUSED_ALLOCATION, 1);
+  app.settle();
+  LOKA_VERIFY(documents.count() == 1 && app.liveCount() == 1 && status(root) == previousStatus);
 
   app.command(OPEN_DOCUMENT);
-  testing::failTextStoreBirths(scene::TEXT_STORE_REFUSED_ALLOCATION, 1);
-  app.choose(false, target);
+  const unsigned long structure = documents.revision().get().structure;
+  app.choose(false, Choice::File(File::Application() << File("missing.md")));
+  LOKA_VERIFY(documents.revision().get().structure == structure);
   LOKA_VERIFY(documents.count() == 1 && Store::committedText(text) == "unsaved");
-  LOKA_VERIFY(Shell::status(root).find("Cannot open the file.") != std::string::npos);
+  LOKA_VERIFY(status(root).find("Cannot open the file.") != std::string::npos);
+
+  testing::failTextChunkReads(1);
+  Store::body(text, "temporary edit");
+  app.settle();
+  LOKA_VERIFY(status(root).find("Counts pending.") != std::string::npos
+              && status(root).find("Cannot open the file.") != std::string::npos);
+  Store::body(text, "unsaved");
+  app.settle();
+
+  app.command(OPEN_DOCUMENT);
+  app.deliverChoice(false, target);
+  readyWithoutEditor(app, 1);
+  LOKA_VERIFY(status(root).find("Cannot open the file.") == std::string::npos);
+  testing::failTextStoreBirths(scene::TEXT_STORE_REFUSED_ALLOCATION, 1);
+  app.settle();
+  LOKA_VERIFY(documents.count() == 1 && Store::committedText(text) == "unsaved");
+  LOKA_VERIFY(status(root).find("Cannot open the file.") != std::string::npos);
+
+  // The initial birth can also refuse, before there is a replacement reply.
+  app.command(OPEN_DOCUMENT);
+  app.deliverChoice(false, target);
+  testing::failTextStoreBirths(scene::TEXT_STORE_REFUSED_ALLOCATION, 1);
+  app.settle();
+  LOKA_VERIFY(documents.count() == 1 && app.liveCount() == 1);
+  LOKA_VERIFY(status(root).find("Cannot open the file.") != std::string::npos);
 
   const CloseAsk first = app.ask();
   const CloseAsk second = app.ask();
@@ -309,8 +428,10 @@ int main()
   const loka::core::ItemId blank = documents.idAt(1);
   app.command(OPEN_DOCUMENT, 1);
   app.choose(false, target, 1);
-  LOKA_VERIFY(documents.count() == 2 && documents.find(blank)->title.equals(loka::core::String("sample.md")));
-  LOKA_VERIFY(Store::committedText(Shell::document(app.root(1))) == "changed");
+  LOKA_VERIFY(documents.count() == 3 && documents.find(blank)->title.equals(loka::core::String("Untitled")));
+  LOKA_VERIFY(Store::committedText(Shell::document(app.root(1))).empty());
+  LOKA_VERIFY(Store::committedText(Shell::document(app.root(2))) == "changed");
+  app.command(CLOSE_DOCUMENT, 2);
   Store::body(Shell::document(app.root(1)), "discard me");
   app.settle();
   app.command(CLOSE_DOCUMENT, 1);
@@ -340,9 +461,18 @@ int main()
   app.command(OPEN_DOCUMENT);
   app.choose(false, target);
   LOKA_VERIFY(documents.count() == kMaxDocuments && Store::committedText(text) == "unsaved");
-  LOKA_VERIFY(Shell::status(root).find("Cannot open another document window.") != std::string::npos);
+  LOKA_VERIFY(status(root).find("Cannot open another document window.") != std::string::npos);
   while (documents.count() > 1)
     app.command(CLOSE_DOCUMENT, 1);
+  // A result can arrive after roster withdrawal but before the next window admission.
+  app.command(NEW_DOCUMENT);
+  app.command(OPEN_DOCUMENT, 1);
+  {
+    loka::core::Operation turn;
+    LOKA_VERIFY(root.props.documents()->close(documents.idAt(1)) == loka::core::EDIT_OK);
+  }
+  app.choose(false, target, 1);
+  LOKA_VERIFY(documents.count() == 1 && app.liveCount() == 1);
   app.command(CLOSE_DOCUMENT);
   app.confirm(ConfirmResult::Save());
   LOKA_VERIFY(savedBytes(path) == "unsaved" && documents.count() == 0 && app.liveCount() == 0);
