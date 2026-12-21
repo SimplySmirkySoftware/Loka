@@ -146,15 +146,15 @@ This is the environment where binaries are actually built.
   On Big Sur or newer with an Apple Silicon-capable Xcode, run
   `scripts/macos-standalone-release-ub2.sh` for the corresponding
   `arm64;x86_64` autonomous set. Like UB1, it stages five loops plus interactive
-  SimpleViewer and SimpleText and the experimental SmirkyCard (its card scripts
-  inside the bundle's Resources) under `build/release/macos-ub2` only after every
-  executable contains both slices. The release's x86_64 slice targets macOS
+  SimpleViewer, SimpleText and Field Guide and the experimental SmirkyCard (its
+  card scripts, like Field Guide's `PICTURES.LRP`, inside the bundle's Resources)
+  under `build/release/macos-ub2` only after every executable contains both slices. The release's x86_64 slice targets macOS
   10.13, the current SDK's floor. It serves 10.15, which runs no 32-bit code
   and so cannot open the Tiger UB1 set (`ppc;i386`) the release ships, and
   gives 10.13 and 10.14, which run both, a 64-bit set; the arm64 slice targets
   macOS 11.0 ([#1255](https://github.com/SimplySmirkySoftware/Loka/pull/1255),
   [#1257](https://github.com/SimplySmirkySoftware/Loka/pull/1257)).
-  The seven applications other than SmirkyCard
+  The 0.0.6 candidate's seven applications other than SmirkyCard
   were runtime-verified on macOS 10.14 in the dark appearance
   (2026-10-12, owner's Intel Mac,
   [#1259](https://github.com/SimplySmirkySoftware/Loka/pull/1259)).
@@ -252,17 +252,20 @@ This is the environment where binaries are actually built.
   autonomous loop directories (`scrapbook`, `helloworld`, `tutorial`,
   `minesweeper`, `floppybird`), a `simpleviewer` directory containing
   `LokaSimpleViewerWin32.exe`, a `simpletext` directory containing
-  `LokaSimpleTextWin32.exe`, a `smirkycard` directory containing the
+  `LokaSimpleTextWin32.exe`, a `fieldguide` directory containing
+  `LokaFieldGuideWin32.exe` and its `PICTURES.LRP`, a `smirkycard` directory containing the
   experimental `LokaSmirkyCardWin32.exe` with the card scripts listed in
   `example/SmirkyCard/disk-scripts.txt` and PNG pictures listed by stem in
   `example/SmirkyCard/disk-pictures.txt` beside it, and a shared README. Keep each
-  executable in its directory; ScrapbookUI's `ASSETS.LRP`, SmirkyCard's scripts
-  and each app's `LOG.TXT` belong there.
+  executable in its directory; ScrapbookUI's `ASSETS.LRP`, Field Guide's
+  `PICTURES.LRP`, SmirkyCard's scripts and each app's `LOG.TXT` belong there.
+  Release also builds the `lrpc` host tool with the active compiler, so an
+  x64-to-ARM64 cross prompt is refused at configure.
   The CMake Standalone Flow/Loop build outputs use the same catalog-key
   directories, so direct launches also keep sidecars separate. Each loop keeps its App and native Window;
   a completed pass receives a fresh scenario rail and a re-armed Scene.
   Closing it manually does not relaunch it.
-  SimpleViewer, SimpleText and SmirkyCard remain interactive and are not started by
+  SimpleViewer, SimpleText, Field Guide and SmirkyCard remain interactive and are not started by
   either audit verification or Release staging.
   In **Standalone: Win32 Build / Stage / Verify / Release**, choose Release for the equivalent
   VS Code action;
@@ -424,6 +427,14 @@ launched and stayed up (startup only).
 For owner hardware reports marked “OK”, tours were not counted.
 The owner exercised SimpleText, SimpleViewer and SmirkyCard by hand.
 
+Field Guide joined the release stages after 0.0.7, so no candidate row below
+covers it. Before the 0.0.8 candidate it was runtime-verified (launched, with
+its picture visible) from the stages on Windows 11 (x64), Windows 8.1 (x86 XP
+profile), macOS 26.7.1 (UB2, x86_64 slice) and Mac OS X 10.9.5 (UB1 Tiger set,
+i386 slice), and as the 68K application in MAME. It has not been run on Windows
+XP, Tiger or Leopard, from a ppc or arm64 slice, as the Classic PPC
+application, or from the Classic `.dsk` images on a Mac ([#2019](https://github.com/SimplySmirkySoftware/Loka/pull/2019)).
+
 | Target | Status |
 | --- | --- |
 | Classic Mac OS, 68030 | Runtime-verified, under emulation and on hardware. The primary leg, and the only one that can be debugged at source level. On 2026-10-23 the owner ran the 0.0.7 candidate's Classic 68K set on a PowerBook 180c (33 MHz, KanjiTalk 7.1, real hardware): OK, SmirkyCard (SmirkyTracker) exercised by hand ([#1571](https://github.com/SimplySmirkySoftware/Loka/pull/1571)). |
@@ -437,7 +448,7 @@ The owner exercised SimpleText, SimpleViewer and SmirkyCard by hand.
 | Mac OS X, Mavericks 10.9.5 | The 0.0.6 candidate's UB1 archive (i386 slice) ran in an Intel VM: runtime-verified for the five loops; the three interactive apps startup only. The 0.0.7 candidate's UB1 archive ran there the same way on 2026-10-23, and the 10.4–10.9 content blur is runtime-verified on 10.9.5 hardware ([#1549](https://github.com/SimplySmirkySoftware/Loka/pull/1549), [#1571](https://github.com/SimplySmirkySoftware/Loka/pull/1571)). |
 | Mac OS X on PowerPC hardware | Runtime-verified on an iBook, from bridge output that was also four-architecture `lipo`-verified. The 0.0.6 Tiger hardware run is recorded above. |
 | macOS, High Sierra 10.13 | Scoped observations only: UB2 SimpleText launches and edits on the owner's Intel Mac. Japanese input through an input method crashes it ([#1264](https://github.com/SimplySmirkySoftware/Loka/issues/1264)). UB1 FloppyBird's loop runs its tour. |
-| macOS, Mojave 10.14 | Runtime-verified in dark appearance: the seven UB2 applications other than SmirkyCard on the owner's Intel Mac. |
+| macOS, Mojave 10.14 | Runtime-verified in dark appearance: the 0.0.6 candidate's seven UB2 applications other than SmirkyCard on the owner's Intel Mac. |
 | macOS, Catalina 10.15.7 | The 0.0.6 candidate's UB2 archive (x86_64 slice) ran in an Intel VM: runtime-verified for the five loops; the three interactive apps startup only. The 0.0.7 candidate's UB2 archive ran there the same way on 2026-10-23 ([#1571](https://github.com/SimplySmirkySoftware/Loka/pull/1571)). |
 | Modern macOS | Runtime-verified: the full Loka macOS golden matrix on macOS 26.7.1 (Intel), 18/18 cells and 16/16 tests at the 0.0.7 candidate ([#1571](https://github.com/SimplySmirkySoftware/Loka/pull/1571)). The owner ran the 0.0.6 candidate's UB2 archive (arm64 slice) on macOS 27.0.1 on a MacBook Neo (real hardware). Result: OK. The interactive apps were exercised by hand. |
 | Windows, current | Runtime-verified on Windows 11 for ARM64 with ACP=932. The 0.0.6 candidate's x64 archive ran on a Windows 11 VM: runtime-verified for the five loops; the three interactive apps startup only. The 0.0.7 candidate's x64 archive ran there the same way on 2026-10-23 ([#1571](https://github.com/SimplySmirkySoftware/Loka/pull/1571)). |
