@@ -53,7 +53,7 @@ namespace docapp
       {"x-a", "Click after X in the X document and type a", "Xa", "Y", DOCUMENT_FOCUS, ""},
       {"y-b", "Activate Y, click after Y and type b", "Xa", "Yb", Y_FOCUS, ""},
       {"x-c", "Activate X, click after Xa and type c", "Xac", "Yb", DOCUMENT_FOCUS, ""},
-      {"field-q", "Click the empty X field and type q", "Xac", "Yb", FIELD_Q, "q"},
+      {"field-q", "Click X's one-line field above the document, type q", "Xac", "Yb", FIELD_Q, "q"},
       {"x-d", "Click after Xac in the document and type d", "Xacd", "Yb", DOCUMENT_FOCUS, "q"},
       {"doc-tab", "Press Tab", "Xacd\t", "Yb", DOCUMENT_FOCUS, "q"},
       {"doc-shift-tab", "Press Shift-Tab", "Xacd\t\t", "Yb", DOCUMENT_FOCUS, "q"},
@@ -75,13 +75,13 @@ namespace docapp
       {"typing-after-finder", "Switch to Finder, return to X, type f", "NEWkf", "Yb", RESUME, "t"},
       {"modal", "Cmd-M, type z in dialog, click Cancel, type g", "NEWkfg", "Yb", DIALOG_CANCEL, "t"},
       {"ime-rw",
-       "Kotoeri: type nihon, Space, choose 日本, Return",
+       "Select Kotoeri kana: nihon, Space, choose 日本, Return",
        "NEWkfg\xe6\x97\xa5\xe6\x9c\xac",
        "Yb",
        JAPANESE,
        "t"},
       {"ime-ro",
-       "Press Cmd-L, type nihon, Space, choose 日本, Return",
+       "Stay in kana, Cmd-L, nihon, Space, choose 日本, Return",
        "NEWkfg\xe6\x97\xa5\xe6\x9c\xac",
        "Yb",
        RO_JAPANESE,
@@ -92,7 +92,7 @@ namespace docapp
        "Yb",
        DOCUMENT_FOCUS,
        "t"},
-      {"survivor", "Close Y, click past end of X, type h", 0, 0, SURVIVOR, "t"},
+      {"survivor", "Close Y, click after the last character of X, type h", 0, 0, SURVIVOR, "t"},
       {"quit", "Quit with Cmd-Q", 0, 0, FINISH, "t"}};
 } // namespace docapp
 #endif

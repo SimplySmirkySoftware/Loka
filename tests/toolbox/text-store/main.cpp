@@ -712,40 +712,33 @@ namespace
 
   bool selectKotoeriLeg()
   {
-    EventRecord launch = EventRecord();
-    EventAvail(0, &launch);
-    const unsigned optionMask = optionKey | rightOptionKey;
-    const bool option = (launch.modifiers & optionMask) != 0;
-
-    const bool file = hasKotoeriFile();
-    if (file || option)
-      viewInfo("kotoeri leg enabled by %s", file ? "file" : "option");
-    else
-      viewInfo("kotoeri leg disabled");
-    if (option)
-    {
-      reportPrompt("Release Option to start the text-store trials.");
-      // Yield without consuming input. Start Textension only after the launch chord is up.
-      do
-      {
-        nextVehicleEvent(0, &launch, 1, 0);
-      } while (launch.modifiers & optionMask);
-      viewInfo("launch Option released before Textension startup");
-    }
-    return file || option;
+    const bool enabled = hasKotoeriFile();
+    viewInfo(enabled ? "kotoeri leg enabled by file" : "kotoeri leg disabled");
+    return enabled;
   }
 
-  /** The operator supplies real bottom-line composition. Stop on a click or the two committed Shift-JIS characters. */
+  /** Stop on a vehicle click or the two committed Shift-JIS characters. */
   bool compositionPhase(Controller &controller, WindowPtr window, bool parked)
   {
-    const char *prompt = parked ? "Confirm Nihon with Space, Return. Click to end."
-                                : "Type nihon in Kotoeri, leave it marked, then click.";
+    const char *prompt =
+        parked ? "Confirm Nihon with Space, Return. Click to end."
+               : "Type nihon in Kotoeri kana (pencil menu or palette selects it), leave it marked, then click here.";
     {
       ToolboxPortScope port(window);
       Rect status = {122, 0, 149, 400};
       EraseRect(&status);
-      MoveTo(6, 141);
-      DrawText(prompt, 0, static_cast<short>(std::strlen(prompt)));
+      const char *line = prompt;
+      if (!parked && TextWidth(prompt, 0, static_cast<short>(std::strlen(prompt))) > status.right - 6)
+      {
+        const char kana[] = "Select kana in the pencil menu or the palette.";
+        MoveTo(6, 133);
+        DrawText(kana, 0, sizeof kana - 1);
+        line = "Type nihon, leave it marked, then click here.";
+        MoveTo(6, 146);
+      }
+      else
+        MoveTo(6, 141);
+      DrawText(line, 0, static_cast<short>(std::strlen(line)));
     }
     reportPrompt(prompt);
     const unsigned char nihon[] = {0x93, 0xfa, 0x96, 0x7b};
@@ -756,9 +749,23 @@ namespace
       const bool got = nextVehicleEvent(everyEvent, &event, 1, 0);
       if (got && event.what == mouseDown)
       {
-        if (parked)
-          viewInfo("Kotoeri click after %u matching bytes expected=4 (93 fa 96 7b)", received);
-        return !parked;
+        WindowPtr hit = 0;
+        const short part = FindWindow(event.where, &hit);
+        if (hit == window)
+        {
+          if (parked)
+            viewInfo("Kotoeri click after %u matching bytes expected=4 (93 fa 96 7b)", received);
+          return !parked;
+        }
+        viewInfo("kotoeri outside click part=%d", int(part));
+        if (part == inMenuBar)
+        {
+          MenuSelect(event.where);
+          HiliteMenu(0);
+        }
+        else
+          loka::toolbox::UnicodeText::serviceEvent(event);
+        continue;
       }
       const EventRecord original = event;
       const bool active = ToolboxInputDoor::syncNativeFocus(controller, NATIVE_FOCUS_NORMAL);
@@ -1024,8 +1031,7 @@ namespace
       viewFlag("parked Kotoeri confirm came back as unhandled Shift-JIS bytes",
                compositionPhase(controller, native.window(), true));
     else
-      std::fputs("SKIP real Kotoeri confirm (place KOTOERI beside the application or hold Option at launch)\r",
-                 transcript);
+      std::fputs("SKIP real Kotoeri confirm (place KOTOERI beside the application)\r", transcript);
     TXNOffset start, end;
     TXNGetSelection(object, &start, &end);
     viewFlag("detached from the same live window", atWindow(object, native.window(), false));
@@ -1806,6 +1812,15 @@ int main()
     return 1;
   std::setvbuf(transcript, 0, _IONBF, 0);
   const bool interactiveIME = selectKotoeriLeg();
+  if (interactiveIME)
+  {
+    // The system adds its input menus only to a menu bar that has a menu; the operator selects kana there.
+    const unsigned char appleTitle[] = {1, 0x14};
+    MenuHandle apple = NewMenu(1, appleTitle);
+    if (apple)
+      InsertMenu(apple, 0);
+    DrawMenuBar();
+  }
   loka::toolbox::UnicodeText::Session session;
   loka::toolbox::ArmOutOfMemoryReserve();
   InitCursor();
