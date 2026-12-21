@@ -43,11 +43,12 @@ mkdir -p "$(dirname "${reference}")" "${TEST_ROOT}/bin"
 cp "${REPO_DIR}/example/DocumentPage/PICTURES.LRP" "${reference}"
 export CC=target-cc CXX=target-cxx SDKROOT=target-sdk MACOSX_DEPLOYMENT_TARGET=target-version
 export OSX_SYSROOT=target-sysroot DEVELOPER_DIR=target-developer
+export CFLAGS=target-c CXXFLAGS=target-cxx LDFLAGS=target-ld CMAKE_TOOLCHAIN_FILE=target-toolchain CMAKE_OSX_ARCHITECTURES=target-arch
 export LOKA_TEST_ORDER="${TEST_ROOT}/order"
 cat >"${TEST_ROOT}/bin/cmake" <<'CMAKE'
 #!/usr/bin/env bash
 set -eu
-[[ -z "${CC+x}${CXX+x}${SDKROOT+x}${MACOSX_DEPLOYMENT_TARGET+x}${ARCHS+x}${OSX_SYSROOT+x}${DEPLOYMENT_TARGET+x}${DEVELOPER_DIR+x}" ]] || {
+[[ -z "${CC+x}${CXX+x}${SDKROOT+x}${MACOSX_DEPLOYMENT_TARGET+x}${ARCHS+x}${OSX_SYSROOT+x}${DEPLOYMENT_TARGET+x}${DEVELOPER_DIR+x}${CFLAGS+x}${CXXFLAGS+x}${LDFLAGS+x}${CMAKE_TOOLCHAIN_FILE+x}${CMAKE_OSX_ARCHITECTURES+x}" ]] || {
   echo "host CMake inherited the target environment" >&2
   exit 1
 }

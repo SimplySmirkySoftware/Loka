@@ -106,6 +106,10 @@ TARGET_SET=standalone-release \
   "${REPO_DIR}/scripts/macos/build.sh"
 [[ "$(wc -l <"${LOKA_TEST_CMAKE_LOG}")" -eq 2 ]] ||
   fail "a target build must only configure and build its target tree"
+head -1 "${LOKA_TEST_CMAKE_LOG}" | grep -Fq -- "-B ${TEST_ROOT}/standalone-cmake" ||
+  fail "the first CMake call did not configure the target tree"
+tail -1 "${LOKA_TEST_CMAKE_LOG}" | grep -Fq -- "--build ${TEST_ROOT}/standalone-cmake" ||
+  fail "the second CMake call did not build the target tree"
 grep -Fq -- '-DLOKA_FIELD_GUIDE=ON' "${LOKA_TEST_CMAKE_LOG}" ||
   fail "standalone-release did not configure the field guide"
 grep -Fq -- "-DLOKA_LRPC=${ROOT_DIR}/build/host-tools/bin/lrpc" "${LOKA_TEST_CMAKE_LOG}" ||

@@ -22,6 +22,7 @@ loka_source_version() {
 # Compile a runnable packer before the wrapper enters any target build.
 loka_build_release_lrpc() (
   unset CC CXX SDKROOT MACOSX_DEPLOYMENT_TARGET ARCHS OSX_SYSROOT DEPLOYMENT_TARGET DEVELOPER_DIR
+  unset CFLAGS CXXFLAGS LDFLAGS CMAKE_TOOLCHAIN_FILE CMAKE_OSX_ARCHITECTURES
   cmake -S "${ROOT_DIR}/tools" -B "${ROOT_DIR}/build/host-tools"
   cmake --build "${ROOT_DIR}/build/host-tools" --target lrpc
 )

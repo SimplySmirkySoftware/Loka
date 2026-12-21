@@ -42,20 +42,23 @@ The canonical path makes repeated 68K builds use the same embedded source path.
 Follow-up: add `-ffile-prefix-map`-style normalization to the Retro68 build so
 binary hashes can be compared across machines without depending on that path.
 
-For the 0.0.8 Classic stages, build the native picture tools first, then
-configure and build both target trees:
+The Classic archive needs the native picture tools, both target trees and then
+the disk images. All of them run in the assembler's fresh checkout, so pass them
+to one invocation in this order:
 
 ```sh
-cmake -S tools -B build/host-tools
-cmake --build build/host-tools
-for cpu in 68k ppc; do
-  cmake --preset "retro68-$cpu-release" -DLOKA_BUILD_SMIRKYCARD=ON -DLOKA_FIELD_GUIDE=ON
-  cmake --build --preset "retro68-$cpu-release"
-done
+python3 scripts/release/assemble.py \
+  --tag "$TAG" --allowlist "release-$TAG-classic.txt" --archive "/tmp/Loka-$TAG-classic.zip" \
+  --build-command 'cmake -S tools -B build/host-tools' \
+  --build-command 'cmake --build build/host-tools' \
+  --build-command 'cmake --preset retro68-68k-release -DLOKA_BUILD_SMIRKYCARD=ON -DLOKA_FIELD_GUIDE=ON' \
+  --build-command 'cmake --build --preset retro68-68k-release' \
+  --build-command 'cmake --preset retro68-ppc-release -DLOKA_BUILD_SMIRKYCARD=ON -DLOKA_FIELD_GUIDE=ON' \
+  --build-command 'cmake --build --preset retro68-ppc-release' \
+  --build-command 'python3 scripts/release/classic-disks.py'
 ```
 
-After these builds, release assembly runs
-`--build-command 'python3 scripts/release/classic-disks.py'` to produce
+The last command produces
 `build/release/classic-disks/{ScrapbookUI68K,ScrapbookUIPPC,LokaFieldGuide68K,LokaFieldGuidePPC,LokaSmirkyCard68K,LokaSmirkyCardPPC}.dsk`.
 Each Field Guide volume contains its application and the PICT-based
 `PICTURES.LRP` beside that CPU's built binary. The other volumes carry
@@ -109,7 +112,8 @@ Existing local output is preserved on transfer/verification failure, with
 rollback on publication I/O failure; publication is not crash-atomic and expects
 one local writer.
 
-Release builds a host-runnable `lrpc` with the active compiler and stages
+Release builds `lrpc` with the active compiler, and configure refuses it when it
+cannot run on the builder, as with an x64-to-ARM64 prompt. The stage holds
 `fieldguide/LokaFieldGuideWin32.exe` with `fieldguide/PICTURES.LRP`. The pack
 must match `example/DocumentPage/PICTURES.LRP` in full. Use that source path
 as the `git` entry for the pack in the 0.0.8 Windows allowlists.
