@@ -721,7 +721,191 @@ namespace
     LOKA_VERIFY(std::remove(path.c_str()) == 0 && rmdir(directory) == 0);
   }
 
-  // B enters through its mounted menu while A's roster update still owns publication.
+  typedef DocumentRoster<Document, kMaxDocuments> Rows;
+
+  // Section 2.7: keep this window's roster update on the stack solely to exercise
+  // the example's refusal branch. Pumping admission here would deliver too late.
+  void duringRosterUpdate(MainNode &root, void (*action)(void *), void *data)
+  {
+    Rows &rows = *root.props.documents();
+    const loka::core::ItemId id = root.props.document();
+    const_cast<loka::core::State<loka::core::ListRevision> &>(rows.revision()).bind(action, data, false, true);
+    loka::core::Operation turn;
+    LOKA_VERIFY(rows.update(id, *rows.find(id)) == loka::core::EDIT_OK);
+  }
+
+  void askOnClose(void *data)
+  {
+    static_cast<AppFixture *>(data)->window(0).simulateCloseAsked();
+  }
+
+  void discardDuringUpdate(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    ConfirmDialogProps props = find(&app.root(), "SmirkdownEdit.ConfirmClose")->asConfirmDialogNode()->props;
+    props.result_.set(ConfirmResult::Discard(), true);
+  }
+
+  void askAtDiscardRelease(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    MainNode &root = app.root();
+    Rows &rows = *root.props.documents();
+    app.window(0).simulateCloseAsked();
+    const CloseAsk fresh = rows.closeAsked().get();
+    LOKA_VERIFY(!rows.find(root.props.document())
+                || (fresh.id == root.props.document() && rows.closeAnswer().get() == CloseAnswer(fresh.id, fresh.seq)
+                    && Shell::dialog(root).get().kind() != Dialog::CONFIRM));
+  }
+
+  void confirmDuringRemoval(void *data)
+  {
+    MainNode &root = *static_cast<MainNode *>(data);
+    LOKA_VERIFY(!root.props.documents()->find(root.props.document())
+                && Shell::dialog(root).get().kind() == Dialog::CONFIRM);
+  }
+
+  void countDecline(void *data)
+  {
+    ++*static_cast<unsigned *>(data);
+  }
+
+  void removalPins()
+  {
+    NullPlatformContext context;
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    Rows &rows = *root.props.documents();
+    const loka::core::ItemId id = root.props.document();
+    loka::core::State<CloseAnswer> &answer = const_cast<loka::core::State<CloseAnswer> &>(rows.closeAnswer());
+    // A clean native ask has no mounted confirmation from which to recover its sequence.
+    unsigned declines = 0;
+    answer.bind(&countDecline, &declines, false);
+    duringRosterUpdate(root, &askOnClose, &app);
+    const CloseAsk clean = rows.closeAsked().get();
+    LOKA_VERIFY(clean.id == id && declines == 1 && answer.get() == CloseAnswer(id, clean.seq) && rows.find(id));
+    answer.unbind(&countDecline, &declines);
+
+    Store::body(Shell::document(root), "edited");
+    app.settle();
+    const CloseAsk original = app.ask();
+    app.ask(); // The latest ask differs from the one the mounted confirmation carries.
+    declines = 0;
+    answer.bind(&countDecline, &declines, false);
+    duringRosterUpdate(root, &discardDuringUpdate, &app);
+    app.settle();
+    answer.unbind(&countDecline, &declines);
+    LOKA_VERIFY(declines == 1 && answer.get() == CloseAnswer(original.id, original.seq) && rows.find(id)
+                && Shell::dialog(root).get().kind() == Dialog::NONE && !find(&root, "SmirkdownEdit.ConfirmClose"));
+
+    app.ask();
+    Shell::dialog(root).bind(&askAtDiscardRelease, &app, false, true);
+    const_cast<loka::core::State<loka::core::ListRevision> &>(rows.revision())
+        .bind(&confirmDuringRemoval, &root, false, true);
+    app.confirm(ConfirmResult::Discard());
+    LOKA_VERIFY(!rows.find(id) && app.liveCount() == 0);
+  }
+
+  void withdrawAtWriting(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    MainNode &root = app.root();
+    LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::WRITING);
+    LOKA_VERIFY(root.props.documents()->close(root.props.document()) == loka::core::EDIT_OK);
+  }
+
+  void retargetAtWriting(void *data)
+  {
+    MainNode &root = static_cast<AppFixture *>(data)->root();
+    LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::WRITING);
+    Document row = *root.props.documents()->find(root.props.document());
+    row.destination = target("other.md").item;
+    LOKA_VERIFY(root.props.documents()->update(root.props.document(), row) == loka::core::EDIT_OK);
+  }
+
+  void markAtWriting(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    MainNode &root = app.root();
+    LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::WRITING);
+    TextDocument &text = Shell::document(root);
+    Store::uncommitted(text, "");
+    Store::complete(app.window(0).scene()->textDocuments(), *app.window(0).scenePlatformController());
+    LOKA_VERIFY(text.fact()->get().state() == TEXT_DOCUMENT_MARKED);
+  }
+
+#ifdef NDEBUG
+  void chooseDuringUpdate(void *data)
+  {
+    // Section 2.7 E1 violation: use the mounted result channel to reach the
+    // refused update without recursively admitting the window.
+    static_cast<AppFixture *>(data)->chooser().result_.set(target("other.md"), true);
+  }
+#endif
+
+  void writeEntryPins()
+  {
+    char directory[] = "smirkdown-entry-XXXXXX";
+    LOKA_VERIFY(mkdtemp(directory));
+    const std::string path = std::string(directory) + "/old.md";
+    NullPlatformContext context;
+    context.setApplicationDirectory(loka::core::String(directory));
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    Rows &rows = *root.props.documents();
+    const loka::core::ItemId id = root.props.document();
+    Store::body(Shell::document(root), "sentinel");
+    app.settle();
+    app.command(SAVE_DOCUMENT);
+    app.choose(target("old.md"));
+    Store::body(Shell::document(root), "replacement");
+    app.settle();
+    Shell::dialog(root).bind(&markAtWriting, &app, false, true);
+    app.command(SAVE_DOCUMENT);
+    LOKA_VERIFY(savedBytes(path) == "sentinel" && status(root).find("Not now") != std::string::npos
+                && Shell::dialog(root).get().kind() == Dialog::NONE);
+    Store::uncommitted(Shell::document(root), 0);
+    app.settle();
+
+#ifdef NDEBUG
+    app.command(SAVE_AS_DOCUMENT);
+    duringRosterUpdate(root, &chooseDuringUpdate, &app);
+    app.settle();
+    const std::string other = std::string(directory) + "/other.md";
+    LOKA_VERIFY(savedBytes(other) == "replacement" && savedBytes(path) == "sentinel"
+                && root.props.documents()->find(root.props.document())->destination.compare(target("old.md").item)
+                       == 0);
+    LOKA_VERIFY(Shell::notice(root).equals(
+        loka::core::String("Saved, but this window could not record the new file. Use Save As again.")));
+    app.command(CLOSE_DOCUMENT);
+    LOKA_VERIFY(rows.find(id) && find(&root, "SmirkdownEdit.ConfirmClose"));
+    app.confirm(ConfirmResult::Cancel());
+    LOKA_VERIFY(std::remove(other.c_str()) == 0);
+#else
+    std::puts("[skip] changed-destination projection refusal asserts in debug; recovery runs in testing-release");
+#endif
+
+    Shell::dialog(root).bind(&retargetAtWriting, &app, false, true);
+    app.command(SAVE_DOCUMENT);
+    LOKA_VERIFY(savedBytes(path) == "sentinel" && Shell::dialog(root).get().kind() == Dialog::NONE);
+    Document row = *rows.find(id);
+    row.destination = target("old.md").item;
+    LOKA_VERIFY(rows.update(id, row) == loka::core::EDIT_OK);
+    Shell::dialog(root).bind(&withdrawAtWriting, &app, false, true);
+    app.dispatch(SAVE_DOCUMENT);
+    LOKA_VERIFY(!rows.find(id) && Shell::dialog(root).get().kind() == Dialog::NONE && savedBytes(path) == "sentinel");
+    app.settle();
+    LOKA_VERIFY(app.liveCount() == 0 && std::remove(path.c_str()) == 0 && rmdir(directory) == 0);
+  }
+
+  // Section 2.7: this existing R-B pin enters B through its mounted menu while A's roster update still owns
+  // publication.
   void failOtherWindowSave(void *data)
   {
     AppFixture &app = *static_cast<AppFixture *>(data);
@@ -1046,6 +1230,8 @@ namespace
 
 int main()
 {
+  removalPins();
+  writeEntryPins();
   nestedSaveProjection();
   cleanMalformedChoice();
   saveWithoutStore();

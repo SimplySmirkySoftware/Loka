@@ -355,13 +355,17 @@ namespace smirkdown
         this->dialog_.set(this->dialog_.get().next(Dialog::CONFIRM, ask));
         return;
       }
-      this->closeDocument();
+      this->closeDocument(ask);
     }
-    void closeDocument()
+    void closeDocument(loka::app::CloseAsk ask)
     {
-      const loka::core::ListEditResult result = this->props.documents()->close(this->props.document());
-      assert(result == loka::core::EDIT_OK || result == loka::core::EDIT_ID_NOT_FOUND);
-      (void)result;
+      const Dialog invocation = this->dialog_.get();
+      if (this->props.documents()->close(this->props.document()) == loka::core::EDIT_OK || !this->liveRow())
+        return;
+      if (!ask.id.isNone())
+        this->props.documents()->declineClose(ask);
+      if (invocation.kind() == Dialog::CONFIRM)
+        this->releaseDialog(invocation);
     }
     void declineConfirmedClose()
     {
@@ -383,8 +387,7 @@ namespace smirkdown
       const bool composing = affirmative && this->marked();
       if (!composing && result.kind == ConfirmResult::CONFIRM_DISCARD)
       {
-        this->dialog_.set(this->dialog_.get().next(Dialog::NONE));
-        this->closeDocument();
+        this->closeDocument(this->dialog_.get().ask());
         return;
       }
       if (!composing && result.kind == ConfirmResult::CONFIRM_SAVE)
@@ -448,6 +451,10 @@ namespace smirkdown
       {
         invocation = invocation.next(Dialog::WRITING);
         this->dialog_.set(invocation);
+        const Document *current = this->liveRow();
+        if (!current || current->destination.compare(target) != 0 || this->marked())
+          return this->releaseDialog(invocation);
+        row = *current;
       }
       const unsigned long revision = this->text_.fact()->get().textRevision();
       const TextDocumentResult result = WriteTextDocument(this->props.platformContext(), target, this->text_);
@@ -462,12 +469,14 @@ namespace smirkdown
       using namespace loka::app;
       using loka::core::String;
       String notice;
+      bool destinationChanged = false;
       switch (result)
       {
       case TEXT_DOCUMENT_OK:
         this->saved_ = SavePoint(revision);
         if (invocation.kind() == Dialog::SAVE_AS)
         {
+          destinationChanged = row.destination.compare(target) != 0;
           row.destination = target;
           row.title = target.name();
           if (row.title.empty())
@@ -513,8 +522,17 @@ namespace smirkdown
       // Another window can own roster publication. The next fact refreshes chrome from the checkpoint.
       assert(projection == loka::core::EDIT_OK || projection == loka::core::EDIT_REENTRANT
              || projection == loka::core::EDIT_ID_NOT_FOUND);
-      (void)projection;
+      if (projection != loka::core::EDIT_OK && destinationChanged)
+      {
+        assert(false && "Section 2.7 E1: a successful Save As must publish its changed destination");
+        this->saved_.distrust();
+        notice = String::Literal("Saved, but this window could not record the new file. Use Save As again.");
+      }
       this->notice_.set(notice);
+      return this->releaseDialog(invocation);
+    }
+    void releaseDialog(const Dialog &invocation)
+    {
       if (this->dialog_.get() != invocation)
         return;
       // Publishing NONE admits ordinary commands and close asks synchronously.
