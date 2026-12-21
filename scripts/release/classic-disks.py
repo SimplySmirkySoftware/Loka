@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PAYLOADS = (
     ("68k", "ScrapbookUI", "ScrapbookUI68K", ("ASSETS.LRP",)),
     ("ppc", "ScrapbookUI", "ScrapbookUIPPC", ("ASSETS.LRP",)),
+    ("68k", "DocumentPage", "LokaFieldGuide68K", ("PICTURES.LRP",)),
+    ("ppc", "DocumentPage", "LokaFieldGuidePPC", ("PICTURES.LRP",)),
     ("68k", "SmirkyCard", "LokaSmirkyCard68K", None),
     ("ppc", "SmirkyCard", "LokaSmirkyCardPPC", None),
 )
@@ -204,7 +206,8 @@ def main():
     inputs = []
     for cpu, example, name, files in PAYLOADS:
         binary = args.build_root.resolve() / f"retro68/{cpu}/Release/example/{example}/{name}.bin"
-        data_files = [ROOT / "example" / example / filename
+        data_root = binary.parent if example == "DocumentPage" else ROOT / "example" / example
+        data_files = [data_root / filename
                       for filename in payload_files(example, files)]
         for path in (binary, *data_files):
             if not path.is_file():

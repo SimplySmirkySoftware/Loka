@@ -35,17 +35,33 @@ The current LRPK gate refuses any `.LRP` or `.LRPK` package that is not itself
 Git-tracked at the tag commit. Follow-up: make `lrpc` emit an input manifest at
 pack time and make this assembler refuse a package unless every declared input
 is Git-tracked at that commit. Until that lands, release review must check the
-tracked-input rule by hand for each listed package.
+tracked-input rule by hand for each listed package, including packs inside
+Classic disk images and macOS bundle archives.
 
 The canonical path makes repeated 68K builds use the same embedded source path.
 Follow-up: add `-ffile-prefix-map`-style normalization to the Retro68 build so
 binary hashes can be compared across machines without depending on that path.
 
-After the Retro68 Release builds (both the 68K and the PPC configure with
-`-DLOKA_BUILD_SMIRKYCARD=ON`), release assembly runs
-`--build-command 'python3 scripts/release/classic-disks.py'` to produce
-`build/release/classic-disks/{ScrapbookUI68K,ScrapbookUIPPC,LokaSmirkyCard68K,LokaSmirkyCardPPC}.dsk`.
-Each volume contains its application and the tracked files beside it:
+The Classic archive needs the native picture tools, both target trees and then
+the disk images. All of them run in the assembler's fresh checkout, so pass them
+to one invocation in this order:
+
+```sh
+python3 scripts/release/assemble.py \
+  --tag "$TAG" --allowlist "release-$TAG-classic.txt" --archive "/tmp/Loka-$TAG-classic.zip" \
+  --build-command 'cmake -S tools -B build/host-tools' \
+  --build-command 'cmake --build build/host-tools' \
+  --build-command 'cmake --preset retro68-68k-release -DLOKA_BUILD_SMIRKYCARD=ON -DLOKA_FIELD_GUIDE=ON' \
+  --build-command 'cmake --build --preset retro68-68k-release' \
+  --build-command 'cmake --preset retro68-ppc-release -DLOKA_BUILD_SMIRKYCARD=ON -DLOKA_FIELD_GUIDE=ON' \
+  --build-command 'cmake --build --preset retro68-ppc-release' \
+  --build-command 'python3 scripts/release/classic-disks.py'
+```
+
+The last command produces
+`build/release/classic-disks/{ScrapbookUI68K,ScrapbookUIPPC,LokaFieldGuide68K,LokaFieldGuidePPC,LokaSmirkyCard68K,LokaSmirkyCardPPC}.dsk`.
+Each Field Guide volume contains its application and the PICT-based
+`PICTURES.LRP` beside that CPU's built binary. The other volumes carry
 ScrapbookUI's `ASSETS.LRP`, or every SmirkyCard card script listed in
 `example/SmirkyCard/disk-scripts.txt` (the manifest the development disks and
 the macOS and Win32 builds read), stored as SimpleText text, plus the
@@ -54,7 +70,7 @@ back both application forks and every unchanged data file before publishing
 each image. Each image is the smallest floppy that holds the payload plus a
 128 KiB reserve (800 KiB, then 1440 KiB); a larger payload gets an image
 rounded up to the next 512 KiB, which is not a floppy and is meant for an
-emulator or a PowerPC Mac that mounts disk images (PPC SmirkyCard: 2 MiB).
+emulator or a PowerPC Mac that mounts disk images.
 Plain applications use Retro68's existing disks.
 
 ## Windows archives via a remote builder
@@ -95,6 +111,12 @@ size and SHA-256 inventory before publication.
 Existing local output is preserved on transfer/verification failure, with
 rollback on publication I/O failure; publication is not crash-atomic and expects
 one local writer.
+
+Release builds `lrpc` with the active compiler, and configure refuses it when it
+cannot run on the builder, as with an x64-to-ARM64 prompt. The stage holds
+`fieldguide/LokaFieldGuideWin32.exe` with `fieldguide/PICTURES.LRP`. The pack
+must match `example/DocumentPage/PICTURES.LRP` in full. Use that source path
+as the `git` entry for the pack in the 0.0.8 Windows allowlists.
 
 Modern output is `build/release/win32-x64/` and XP-profile output is
 `build/release/win32-x86-xp/`. Their adjacent `*.toolchain.txt` files record the

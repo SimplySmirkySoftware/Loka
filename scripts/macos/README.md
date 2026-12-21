@@ -203,7 +203,7 @@ builds linked against the 10.14 SDK or later.
 
 - `scripts/macos-standalone-release-ub1.sh tiger|leopard`
   - Builds the five autonomous Standalone Loop bundles plus the interactive
-    SimpleViewer and SimpleText and the experimental SmirkyCard through the same
+    SimpleViewer, SimpleText and Field Guide, and the experimental SmirkyCard through the same
     per-architecture build and failure-atomic `lipo` merge used by
     `build-10_4.sh` and `build-10_5.sh`.
   - `tiger` selects `ppc;i386` and stages the completed set under
@@ -214,11 +214,13 @@ builds linked against the 10.14 SDK or later.
     `ppc7400 i386 x86_64`.
   - Run this with the Xcode 3.2.6 build environment after selecting the same
     SDK and compiler variables required by the underlying build script. The
-    stage is published only after all eight applications contain every expected
+    wrapper builds native `lrpc` once before compiling any slice. The
+    stage is published only after all nine applications contain every expected
     architecture and SmirkyCard's bundle holds every card script listed in
     `example/SmirkyCard/disk-scripts.txt` and every PNG picture listed by stem in
     `example/SmirkyCard/disk-pictures.txt`; Scrapbook's `ASSETS.LRP` remains
-    inside its bundle.
+    inside its bundle. The staged Field Guide bundle must contain a byte-for-byte
+    copy of `example/DocumentPage/PICTURES.LRP` in its Resources directory.
   - SmirkyCard's QuickJS engine is downloaded at configure time. On a host
     whose TLS stack cannot reach the pinned archive (the Mavericks route), set
     `LOKA_QUICKJS_SOURCE_DIR` to an unpacked copy of the archive named in
@@ -239,11 +241,12 @@ builds linked against the 10.14 SDK or later.
 
 - `scripts/macos-standalone-release-ub2.sh`
   - Builds the five autonomous Standalone Loop bundles plus the interactive
-    SimpleViewer and SimpleText and the experimental SmirkyCard as
+    SimpleViewer, SimpleText and Field Guide, and the experimental SmirkyCard as
     `arm64;x86_64`, then stages the complete set under `build/release/macos-ub2`.
   - Uses the modern UB2 build path with deployment target 10.13 (refusing any
     other), which the arm64 slice raises to 11.0, and publishes only after
-    every executable contains both required slices. Scrapbook's
+    every executable contains both required slices. As with UB1, the wrapper builds
+    native `lrpc` once and checks the staged Field Guide pack against the tracked copy. Scrapbook's
     `ASSETS.LRP` remains inside its bundle.
 
 - `scripts/macos/build-10_7.sh`

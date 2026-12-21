@@ -19,6 +19,14 @@ loka_source_version() {
   printf '%s\n' "${version}"
 }
 
+# Compile a runnable packer before the wrapper enters any target build.
+loka_build_release_lrpc() (
+  unset CC CXX SDKROOT MACOSX_DEPLOYMENT_TARGET ARCHS OSX_SYSROOT DEPLOYMENT_TARGET DEVELOPER_DIR
+  unset CFLAGS CXXFLAGS LDFLAGS CMAKE_TOOLCHAIN_FILE CMAKE_OSX_ARCHITECTURES
+  cmake -S "${ROOT_DIR}/tools" -B "${ROOT_DIR}/build/host-tools"
+  cmake --build "${ROOT_DIR}/build/host-tools" --target lrpc
+)
+
 # SmirkyCard's card scripts, in copy order. This reader stays parallel with
 # example/SmirkyCard/CMakeLists.txt (which copies them into the bundle's
 # Resources), scripts/mame-*-disk*, scripts/release/classic-disks.py and
@@ -115,8 +123,14 @@ loka_populate_standalone_release_stage() {
     count=$((count + 1))
   done
 
-  if [[ "${count}" -ne 8 ]]; then
-    echo "The ${LOKA_STANDALONE_FORMAT_NAME} standalone release must contain five loops plus SimpleViewer, SimpleText and SmirkyCard; found ${count}." >&2
+  if [[ "${count}" -ne 9 ]]; then
+    echo "The ${LOKA_STANDALONE_FORMAT_NAME} standalone release must contain five loops plus SimpleViewer, SimpleText, Field Guide and SmirkyCard; found ${count}." >&2
+    return 1
+  fi
+  local staged_pack="${destination}/LokaFieldGuideMacOS.app/Contents/Resources/PICTURES.LRP"
+  local reference="${ROOT_DIR}/example/DocumentPage/PICTURES.LRP"
+  if ! cmp -s "${staged_pack}" "${reference}"; then
+    echo "Field guide pack comparison failed: ${staged_pack} and ${reference}" >&2
     return 1
   fi
   # SmirkyCard loads its card scripts from its own bundle.
@@ -146,7 +160,7 @@ loka_populate_standalone_release_stage() {
     "Architectures: ${LOKA_STANDALONE_STAGED_ARCHS}" \
     '' \
     'The five StandaloneLoop applications run their UI tour repeatedly.' \
-    'Quit a loop application to stop it. LokaSimpleViewerMacOS and LokaSimpleTextMacOS remain interactive.' \
+    'Quit a loop application to stop it. LokaSimpleViewerMacOS, LokaSimpleTextMacOS and LokaFieldGuideMacOS remain interactive.' \
     'LokaSmirkyCardMacOS (experimental) loads MAIN.JS from its bundle; its buttons open MINES.JS and VIEWER.JS.' \
     >"${destination}/README.txt"
 }

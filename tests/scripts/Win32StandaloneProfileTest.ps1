@@ -5,6 +5,7 @@ param(
     [string]$Architecture = "x86",
     [string]$TargetProfile = "xp",
     [string]$Toolset = "14.16.27023",
+    [string]$FailHostStep,
     [switch]$InferArchitecture,
     [switch]$DefaultProfile
 )
@@ -17,6 +18,15 @@ if ($Child) {
     # Functions stand in for native tools on both Windows PowerShell and pwsh.
     function cl.exe { }
     function cmake {
+        $global:LASTEXITCODE = 0
+        $hostTree = Join-Path (Join-Path $Root "build") "host-tools"
+        if ($args -contains $hostTree) {
+            if ($Action -ne "Release") { throw "Unexpected host build for $Action" }
+            if (($args[0] -eq "-S" -and $FailHostStep -eq "configure") -or
+                ($args[0] -eq "--build" -and $FailHostStep -eq "build")) { $global:LASTEXITCODE = 17 }
+            Add-Content -LiteralPath (Join-Path $Root "host.log") -Value ($args -join " ")
+            return
+        }
         $expectedArchitecture = if ($TargetProfile -eq "xp") { "x86-xp" } else { $Architecture }
         $expectedPreset = if ($args[0] -eq "--build") {
             $vehicle = if ($Action -eq "Release") { "loop" } else { "flow" }
@@ -24,10 +34,28 @@ if ($Child) {
         } else {
             "win32-standalone-$expectedArchitecture-release"
         }
-        if ($args[-1] -ne $expectedPreset) {
-            throw "Wrong preset: $($args[-1]); expected $expectedPreset"
+        if ($args[0] -eq "--preset") {
+            $script:targetConfigured = $true
+            $guide = if ($Action -eq "Release") { "ON" } else { "OFF" }
+            if ($args -notcontains "-DLOKA_FIELD_GUIDE=$guide") { throw "Wrong guide switch for $Action" }
+            if ($Action -eq "Release") {
+                $hostCalls = [IO.File]::ReadAllLines((Join-Path $Root "host.log"))
+                if ($hostCalls.Count -ne 2 -or $hostCalls[0] -ne "-S tools -B $hostTree -G Ninja" -or
+                    $hostCalls[1] -ne "--build $hostTree --target lrpc" -or
+                    $args -notcontains "-DLOKA_LRPC=$(Join-Path $hostTree 'bin/lrpc.exe')") {
+                    throw "Wrong release host bootstrap: $hostCalls"
+                }
+            }
         }
-        $global:LASTEXITCODE = 0
+        $presetIndex = [array]::IndexOf($args, "--preset")
+        if ($presetIndex -lt 0 -or $args[$presetIndex + 1] -ne $expectedPreset) {
+            throw "Expected --preset $expectedPreset in $args"
+        }
+        if ($args[0] -eq "--build" -and -not $script:targetConfigured) {
+            throw "Target build ran before target configuration"
+        }
+        # Exercise Verify through target configuration and build with synthetic PEs.
+        if ($Action -eq "Verify" -and $args[0] -eq "--build") { throw "Verify target build reached" }
     }
     $env:VSCMD_ARG_TGT_ARCH = $Architecture
     $env:VCToolsVersion = $Toolset
@@ -70,6 +98,7 @@ function Write-TestPe([string]$Path, [int]$Major = 5, [int]$Minor = 1,
 }
 
 function Invoke-Profile([string[]]$Arguments, [string]$ExpectedError = "") {
+    Remove-Item -LiteralPath (Join-Path $TestRoot "host.log") -ErrorAction SilentlyContinue
     $previous = $ErrorActionPreference
     try {
         $ErrorActionPreference = "Continue"
@@ -122,6 +151,12 @@ try {
     $text = Join-Path $TestRoot "build/example/SimpleText/LokaSimpleTextWin32.exe"
     New-Item -ItemType Directory -Path (Split-Path -Parent $text) -Force | Out-Null
     Write-TestPe $text
+    $guideRoot = Join-Path $TestRoot "build/example/DocumentPage"
+    New-Item -ItemType Directory -Path $guideRoot | Out-Null
+    Write-TestPe (Join-Path $guideRoot "LokaFieldGuideWin32.exe")
+    $reference = Join-Path $ProjectDirectory "example/DocumentPage/PICTURES.LRP"
+    $builtPack = Join-Path $guideRoot "PICTURES.LRP"
+    Copy-Item -LiteralPath $reference -Destination $builtPack
     # SmirkyCard's build places each manifest script beside its executable.
     $smirkyRoot = Join-Path $TestRoot "build/example/SmirkyCard"
     New-Item -ItemType Directory -Path $smirkyRoot -Force | Out-Null
@@ -155,6 +190,25 @@ try {
             throw "Release did not stage smirkycard/$name"
         }
     }
+    Invoke-Profile @("-Action", "Release", "-FailHostStep", "configure") "Host tool configure failed with exit code 17"
+    Invoke-Profile @("-Action", "Release", "-FailHostStep", "build") "Host lrpc build failed with exit code 17"
+    $sentinel = Join-Path $TestRoot "stage/prior-stage"
+    [IO.File]::WriteAllText($sentinel, "prior release")
+    foreach ($fault in @("different", "missing")) {
+        if ($fault -eq "different") {
+            $bytes = [IO.File]::ReadAllBytes($reference)
+            $bytes[4] = $bytes[4] -bxor 1
+            [IO.File]::WriteAllBytes($builtPack, $bytes)
+        } else {
+            Remove-Item -LiteralPath $builtPack
+        }
+        Invoke-Profile @("-Action", "Release") ([regex]::Escape($builtPack) + ".*" + [regex]::Escape($reference))
+        if (-not (Test-Path -LiteralPath $sentinel)) { throw "Replaced prior release for $fault pack" }
+    }
+    Copy-Item -LiteralPath $reference -Destination $builtPack
+    Invoke-Profile @("-Action", "Release")
+    Invoke-Profile @("-Action", "Verify") "Verify target build reached"
+    Invoke-Profile @("-Action", "Build")
     # Release refuses a SmirkyCard whose manifest script the build did not place.
     $parked = Join-Path $smirkyRoot ($smirkyScripts[-1] + ".parked")
     Move-Item -LiteralPath (Join-Path $smirkyRoot $smirkyScripts[-1]) -Destination $parked

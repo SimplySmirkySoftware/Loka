@@ -38,6 +38,7 @@ fi
 
 BUILD_ROOT="${BUILD_DIR:-${PROJECT_DIR}/build/macos-ub2/${BUILD_TYPE:-Release}}"
 export BUILD_DIR="${BUILD_ROOT}"
+loka_build_release_lrpc
 "${SCRIPT_DIR}/macos/build-ub2.sh"
 
 STAGE_ROOT="${PROJECT_DIR}/build/release/macos-ub2"

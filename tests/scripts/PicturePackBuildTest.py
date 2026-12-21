@@ -253,6 +253,16 @@ def main():
         run("cmake", "--build", host, "-j", "4")
         tools = (host / "bin/lrpc", host / "bin/LokaPictGen")
         assert all(tool.is_file() for tool in tools), "host project omitted a bin/ executable"
+        guide = loka / "example/DocumentPage"
+        guide_source = root / "guide"
+        project_copy(loka / "tests/picture-pack", guide_source)
+        shutil.copy(guide / "assets/map.png", guide_source / "assets")
+        guide_tree = root / "guide-build"
+        configure(guide_source, guide_tree, generators[0], loka, tools, ["FILES", "map.png"])
+        run("cmake", "--build", guide_tree, "--target", "probe-pictures")
+        assert (guide_tree / "probe-pictures/PICTURES.LRP").read_bytes() == (guide / "PICTURES.LRP").read_bytes(), \
+            "field guide pack differs from the tracked release copy"
+
         for generator in generators:
             work = root / generator
             source = exercise_builds(loka, work, generator, tools)

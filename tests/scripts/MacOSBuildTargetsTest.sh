@@ -15,10 +15,10 @@ ACTUAL_TARGETS="$(loka_known_targets)"
 [[ "${ACTUAL_TARGETS}" == "${EXPECTED_TARGETS}" ]] ||
   fail "default target manifest does not contain the ten shipping examples"
 
-EXPECTED_STANDALONE_RELEASE_TARGETS=$'LokaSimpleViewerMacOS\nLokaSimpleTextMacOS\nLokaSmirkyCardMacOS\nLokaScrapbookStandaloneLoopMacOS\nLokaHelloWorldStandaloneLoopMacOS\nLokaTutorialStandaloneLoopMacOS\nLokaMineSweeperStandaloneLoopMacOS\nLokaFloppyBirdStandaloneLoopMacOS'
+EXPECTED_STANDALONE_RELEASE_TARGETS=$'LokaSimpleViewerMacOS\nLokaSimpleTextMacOS\nLokaFieldGuideMacOS\nLokaSmirkyCardMacOS\nLokaScrapbookStandaloneLoopMacOS\nLokaHelloWorldStandaloneLoopMacOS\nLokaTutorialStandaloneLoopMacOS\nLokaMineSweeperStandaloneLoopMacOS\nLokaFloppyBirdStandaloneLoopMacOS'
 ACTUAL_STANDALONE_RELEASE_TARGETS="$(loka_targets_for_selection standalone-release)"
 [[ "${ACTUAL_STANDALONE_RELEASE_TARGETS}" == "${EXPECTED_STANDALONE_RELEASE_TARGETS}" ]] ||
-  fail "standalone-release target set does not contain five loops plus SimpleViewer, SimpleText and SmirkyCard"
+  fail "standalone-release target set does not contain five loops plus SimpleViewer, SimpleText, Field Guide and SmirkyCard"
 
 SCRAPBOOK_REL_PATH="example/ScrapbookUI/ScrapbookUIMacOS.app/Contents/MacOS/ScrapbookUIMacOS"
 [[ "$(loka_target_rel_path ScrapbookUIMacOS)" == "${SCRAPBOOK_REL_PATH}" ]] ||
@@ -104,6 +104,16 @@ unset TARGET || true
 TARGET_SET=standalone-release \
   BUILD_DIR="${TEST_ROOT}/standalone-cmake" \
   "${REPO_DIR}/scripts/macos/build.sh"
+[[ "$(wc -l <"${LOKA_TEST_CMAKE_LOG}")" -eq 2 ]] ||
+  fail "a target build must only configure and build its target tree"
+head -1 "${LOKA_TEST_CMAKE_LOG}" | grep -Fq -- "-B ${TEST_ROOT}/standalone-cmake" ||
+  fail "the first CMake call did not configure the target tree"
+tail -1 "${LOKA_TEST_CMAKE_LOG}" | grep -Fq -- "--build ${TEST_ROOT}/standalone-cmake" ||
+  fail "the second CMake call did not build the target tree"
+grep -Fq -- '-DLOKA_FIELD_GUIDE=ON' "${LOKA_TEST_CMAKE_LOG}" ||
+  fail "standalone-release did not configure the field guide"
+grep -Fq -- "-DLOKA_LRPC=${ROOT_DIR}/build/host-tools/bin/lrpc" "${LOKA_TEST_CMAKE_LOG}" ||
+  fail "standalone-release did not select the host packer"
 grep -Fq -- '-DLOKA_ENABLE_STANDALONE_TARGETS=ON' "${LOKA_TEST_CMAKE_LOG}" ||
   fail "standalone-release did not register its gated CMake targets"
 grep -Fq -- '-DLOKA_BUILD_SMIRKYCARD=ON' "${LOKA_TEST_CMAKE_LOG}" ||
