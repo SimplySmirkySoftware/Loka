@@ -2,6 +2,7 @@
 #define LOKA_SMIRKDOWN_EDIT_CAPTURE_HPP
 
 #include "app/text/TextReader.hpp"
+#include "core/Utf8Decode.hpp"
 #include "core/resource/Blob.hpp"
 #include <algorithm>
 #include <limits>
@@ -83,9 +84,11 @@ namespace smirkdown
     }
 
   private:
-    static bool scalarStart(unsigned char c)
+    static bool isWhitespace(unsigned int scalar)
     {
-      return (c & 0xc0) != 0x80;
+      return (scalar >= '\t' && scalar <= '\r') || scalar == ' ' || scalar == 0x85 || scalar == 0xa0 || scalar == 0x1680
+             || (scalar >= 0x2000 && scalar <= 0x200a) || scalar == 0x2028 || scalar == 0x2029 || scalar == 0x202f
+             || scalar == 0x205f || scalar == 0x3000;
     }
     Snapshot(const Blob &bytes, unsigned long revision)
         : body_(bytes),
@@ -95,13 +98,14 @@ namespace smirkdown
           lines_(1)
     {
       bool inWord = false;
-      const unsigned char *data = bytes.data();
-      for (std::size_t i = 0; i < bytes.size(); ++i)
+      const char *data = reinterpret_cast<const char *>(bytes.data());
+      std::size_t offset = 0;
+      unsigned int scalar;
+      while (loka::core::detail::DecodeUtf8Codepoint(data, bytes.size(), offset, scalar))
       {
-        const unsigned char c = data[i];
-        this->characters_ += scalarStart(c);
-        this->lines_ += c == '\n';
-        const bool word = !(c == ' ' || (c >= '\t' && c <= '\r'));
+        ++this->characters_;
+        this->lines_ += scalar == '\n';
+        const bool word = !isWhitespace(scalar);
         this->words_ += word && !inWord;
         inWord = word;
       }

@@ -153,6 +153,19 @@ namespace
     LOKA_VERIFY(before != text.fact()->get().caret());
     LOKA_VERIFY(testing::consumeTextChunkReadFailure()); // zero of one reads consumed
 
+    const unsigned long revisionBeforeComposition = text.fact()->get().textRevision();
+    LOKA_VERIFY(prior.at(revisionBeforeComposition));
+    testing::failTextChunkReads(1);
+    Store::uncommitted(text, "");
+    app.settle();
+    LOKA_VERIFY(text.fact()->get().state() == TEXT_DOCUMENT_MARKED && Shell::stale(root));
+    Store::uncommitted(text, 0);
+    app.settle();
+    LOKA_VERIFY(text.fact()->get().state() == TEXT_DOCUMENT_READY
+                && text.fact()->get().textRevision() == revisionBeforeComposition);
+    LOKA_VERIFY(!(Shell::snapshot(root) != prior) && !Shell::stale(root));
+    LOKA_VERIFY(testing::consumeTextChunkReadFailure());
+
     for (unsigned successfulChunks = 0; successfulChunks <= 1; ++successfulChunks)
     {
       prior = Shell::snapshot(root);
@@ -184,6 +197,13 @@ namespace
       LOKA_VERIFY(recovered.body().size() == longBody.size()
                   && !std::memcmp(recovered.body().data(), longBody.data(), longBody.size()));
     }
+
+    Store::body(text, "\xe3\x80\x80"); // U+3000 IDEOGRAPHIC SPACE
+    app.settle();
+    LOKA_VERIFY(status(root) == "Characters 1, words 0");
+    Store::body(text, "one\xe3\x80\x80two");
+    app.settle();
+    LOKA_VERIFY(status(root) == "Characters 7, words 2");
   }
 
   void refusedAttachment()
@@ -272,6 +292,9 @@ int main()
   const CloseAsk second = app.ask();
   LOKA_VERIFY(first.id == id && second.id == id && second.seq != first.seq);
   LOKA_VERIFY(documents.closeAnswer().get() == CloseAnswer(id, second.seq));
+  LOKA_VERIFY(find(&root, "SmirkdownEdit.ConfirmClose"));
+  app.command(NEW_DOCUMENT);
+  LOKA_VERIFY(documents.count() == 1 && app.liveCount() == 1);
   app.confirm(ConfirmResult::Cancel());
   LOKA_VERIFY(documents.closeAnswer().get() == CloseAnswer(id, first.seq) && documents.find(id)->edited);
   LOKA_VERIFY(!find(&root, "SmirkdownEdit.ConfirmClose"));
