@@ -711,7 +711,7 @@ void testSimpleTextMenuAndDialogProps()
 {
   Harness h;
   const MenuBarDefinition *bar = h.scene->menuBar();
-  LOKA_VERIFY(bar && bar->menusCount() == 2);
+  LOKA_VERIFY(bar && bar->menusCount() == 3);
   // The preset declares About and Quit; native placement belongs to each rail.
   const MenuDefinition *app = bar->menuAt(0);
   LOKA_VERIFY(app && app->isAppMenu && app->itemsCount() == kAppMenuItems);
@@ -741,6 +741,21 @@ void testSimpleTextMenuAndDialogProps()
   LOKA_VERIFY(itemAt(*file, 2)->shortcutKey == 'w');
   LOKA_VERIFY(itemAt(*file, 2)->onClickState
               == SimpleTextTestAccess::commands(h.main()).slot<simpletext::CLOSE_DOCUMENT>());
+  // #1183: the ordinary Edit menu, with the actions a rail can route to a focused editor.
+  const MenuDefinition *edit = bar->menuAt(2);
+  const MenuActionType editActions[] = {MENU_ACTION_EDIT_UNDO,
+                                        MENU_ACTION_NONE,
+                                        MENU_ACTION_EDIT_CUT,
+                                        MENU_ACTION_EDIT_COPY,
+                                        MENU_ACTION_EDIT_PASTE,
+                                        MENU_ACTION_EDIT_SELECT_ALL};
+  LOKA_VERIFY(edit && !edit->isAppMenu && edit->title.equals(String("Edit")) && edit->itemsCount() == 6);
+  for (int i = 0; i < 6; ++i)
+  {
+    const MenuItemDefinition *item = itemAt(*edit, i);
+    LOKA_VERIFY(item && item->isSeparator == (i == 1));
+    LOKA_VERIFY(item->action == editActions[i]);
+  }
   MenuBarDefinition defaultBar;
   MenuComposition defaultComposition(&defaultBar);
   h.config.composeDefaultMenu(defaultComposition);
