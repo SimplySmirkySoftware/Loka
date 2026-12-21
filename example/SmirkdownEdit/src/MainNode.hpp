@@ -434,11 +434,13 @@ namespace smirkdown
     void save(const Document &row, const loka::file::File &target)
     {
       using namespace loka::app;
+      const Dialog invocation = this->dialog_.get();
       const unsigned long revision = this->text_.fact()->get().textRevision();
       const TextDocumentResult result = WriteTextDocument(this->props.platformContext(), target, this->text_);
-      this->completeSave(row, target, revision, result);
+      this->completeSave(invocation, row, target, revision, result);
     }
-    void completeSave(Document row,
+    void completeSave(const Dialog &invocation,
+                      Document row,
                       const loka::file::File &target,
                       unsigned long revision,
                       loka::app::TextDocumentResult result)
@@ -450,7 +452,7 @@ namespace smirkdown
       {
       case TEXT_DOCUMENT_OK:
         this->saved_ = SavePoint(revision);
-        if (this->dialog_.get().kind() == Dialog::SAVE_AS)
+        if (invocation.kind() == Dialog::SAVE_AS)
         {
           row.destination = target;
           row.title = target.name();
@@ -495,7 +497,8 @@ namespace smirkdown
       row.edited = this->saved_.edited(this->text_.fact()->get().textRevision());
       this->props.documents()->update(this->props.document(), row);
       this->notice_.set(notice);
-      this->dialog_.set(this->dialog_.get().next(Dialog::NONE));
+      if (invocation.kind() == Dialog::SAVE_AS && this->dialog_.get() == invocation)
+        this->dialog_.set(invocation.next(Dialog::NONE));
     }
     bool marked()
     {
