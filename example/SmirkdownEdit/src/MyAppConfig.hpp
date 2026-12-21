@@ -33,7 +33,7 @@ private:
         .contentMargin(0)
         .visible(true)
         .scene(loka::app::scene::Boundary<MainNode>( //
-            MainProps().platformContext(config->getPlatformContext()).documents(&config->documents_).document(id)));
+            MainProps().documents(&config->documents_).document(id)));
   }
 };
 #endif
