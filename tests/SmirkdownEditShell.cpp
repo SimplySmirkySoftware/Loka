@@ -601,7 +601,8 @@ namespace
   {
     AppFixture &app;
     bool chooser, fail;
-    unsigned asks, answers;
+    unsigned busyAsks, declines;
+    CloseAsk releaseAsk;
 
     static void answer(void *data)
     {
@@ -609,41 +610,51 @@ namespace
       const DocumentRoster<Document, kMaxDocuments> &rows = *probe.app.root().props.documents();
       const CloseAsk ask = rows.closeAsked().get();
       LOKA_VERIFY(rows.closeAnswer().get() == CloseAnswer(ask.id, ask.seq));
-      ++probe.answers;
+      ++probe.declines;
     }
 
-    void askFromPublication()
+    void askWhileBusy()
     {
       MainNode &root = this->app.root();
       const DocumentRoster<Document, kMaxDocuments> &rows = *root.props.documents();
       const CloseAsk previous = rows.closeAsked().get();
-      ++this->asks;
+      ++this->busyAsks;
       this->app.window(0).simulateCloseAsked();
       const CloseAsk ask = rows.closeAsked().get();
       LOKA_VERIFY(ask.id == root.props.document() && ask.seq != previous.seq);
-      LOKA_VERIFY(this->answers == this->asks && rows.closeAnswer().get() == CloseAnswer(ask.id, ask.seq)
+      LOKA_VERIFY(this->declines == this->busyAsks && rows.closeAnswer().get() == CloseAnswer(ask.id, ask.seq)
                   && rows.find(ask.id));
     }
 
     static void row(void *data)
     {
       WriteObservers &probe = *static_cast<WriteObservers *>(data);
-      LOKA_VERIFY(probe.asks == 0);
-      probe.askFromPublication();
+      LOKA_VERIFY(probe.busyAsks == 0);
+      probe.askWhileBusy();
     }
     static void notice(void *data)
     {
       WriteObservers &probe = *static_cast<WriteObservers *>(data);
-      LOKA_VERIFY(probe.asks == 1);
-      probe.askFromPublication();
+      LOKA_VERIFY(probe.busyAsks == 1);
+      probe.askWhileBusy();
     }
     static void released(void *data)
     {
       WriteObservers &probe = *static_cast<WriteObservers *>(data);
-      LOKA_VERIFY(probe.asks == 2 && Shell::dialog(probe.app.root()).get().kind() == Dialog::NONE);
+      MainNode &root = probe.app.root();
+      const DocumentRoster<Document, kMaxDocuments> &rows = *root.props.documents();
+      const loka::core::ItemId id = root.props.document();
+      LOKA_VERIFY(probe.busyAsks == 2 && Shell::dialog(root).get().kind() == Dialog::NONE);
+      LOKA_VERIFY(rows.find(id)->edited == probe.fail
+                  && Shell::notice(root).equals(probe.fail
+                                                    ? loka::core::String("Not saved. The file may be incomplete.")
+                                                    : loka::core::String()));
       probe.app.dispatch(NEW_DOCUMENT);
-      LOKA_VERIFY(probe.app.root().props.documents()->count() == 1);
-      probe.askFromPublication();
+      LOKA_VERIFY(rows.count() == 2 && rows.find(id));
+      const CloseAsk previous = rows.closeAsked().get();
+      probe.app.window(0).simulateCloseAsked();
+      probe.releaseAsk = rows.closeAsked().get();
+      LOKA_VERIFY(probe.releaseAsk.id == id && probe.releaseAsk.seq != previous.seq && probe.declines == 2);
     }
     static void bindDuringWrite(void *data)
     {
@@ -662,7 +673,7 @@ namespace
     }
   };
 
-  void asksDuringWrite()
+  void asksDuringWrite(bool chooser, bool fail)
   {
     char directory[] = "smirkdown-observers-XXXXXX";
     LOKA_VERIFY(mkdtemp(directory));
@@ -680,27 +691,33 @@ namespace
     app.choose(target("file.md"));
     const DocumentRoster<Document, kMaxDocuments> &rows = *root.props.documents();
     loka::core::State<CloseAnswer> &answer = const_cast<loka::core::State<CloseAnswer> &>(rows.closeAnswer());
-    for (unsigned i = 0; i < 4; ++i)
+    // Ensure both failure and success change the notice and actually notify.
+    app.command(SAVE_AS_DOCUMENT);
+    app.choose(Choice::Error(1));
+    WriteObservers probe = {app, chooser, fail, 0, 0, CloseAsk::none()};
+    answer.bind(&WriteObservers::answer, &probe, false);
+    testing::observeTextDocumentSavePasses(&WriteObservers::bindDuringWrite, &probe);
+    if (probe.chooser)
     {
-      // Ensure both failure and success change the notice and actually notify.
       app.command(SAVE_AS_DOCUMENT);
-      app.choose(Choice::Error(1));
-      WriteObservers probe = {app, i >= 2, i % 2 == 0, 0, 0};
-      answer.bind(&WriteObservers::answer, &probe, false);
-      testing::observeTextDocumentSavePasses(&WriteObservers::bindDuringWrite, &probe);
-      if (probe.chooser)
-      {
-        app.command(SAVE_AS_DOCUMENT);
-        app.choose(target("file.md"));
-      }
-      else
-        app.command(SAVE_DOCUMENT);
-      answer.unbind(&WriteObservers::answer, &probe);
-      LOKA_VERIFY(probe.asks == 3 && probe.answers == 3 && rows.count() == 1 && app.liveCount() == 1);
-      LOKA_VERIFY(rows.find(root.props.document())->edited == probe.fail
-                  && savedBytes(path) == (probe.fail ? "" : "saved body"));
-      LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::NONE && !find(&root, "SmirkdownEdit.ConfirmClose"));
+      app.choose(target("file.md"));
     }
+    else
+      app.command(SAVE_DOCUMENT);
+    LOKA_VERIFY(probe.busyAsks == 2 && probe.declines == 2 && !probe.releaseAsk.id.isNone());
+    if (fail)
+    {
+      LOKA_VERIFY(rows.find(probe.releaseAsk.id) && Shell::dialog(root).get().ask() == probe.releaseAsk
+                  && find(&root, "SmirkdownEdit.ConfirmClose"));
+      app.confirm(ConfirmResult::Cancel());
+      LOKA_VERIFY(probe.declines == 3
+                  && rows.closeAnswer().get() == CloseAnswer(probe.releaseAsk.id, probe.releaseAsk.seq)
+                  && rows.find(probe.releaseAsk.id)->edited && !find(&root, "SmirkdownEdit.ConfirmClose"));
+    }
+    else
+      LOKA_VERIFY(!rows.find(probe.releaseAsk.id) && rows.count() == 1 && app.liveCount() == 1);
+    LOKA_VERIFY(savedBytes(path) == (fail ? "" : "saved body"));
+    answer.unbind(&WriteObservers::answer, &probe);
     LOKA_VERIFY(std::remove(path.c_str()) == 0 && rmdir(directory) == 0);
   }
 
@@ -1032,8 +1049,11 @@ int main()
   nestedSaveProjection();
   cleanMalformedChoice();
   saveWithoutStore();
+  asksDuringWrite(false, true);
+  asksDuringWrite(false, false);
+  asksDuringWrite(true, true);
+  asksDuringWrite(true, false);
   savePins();
-  asksDuringWrite();
   streamingCapture();
   closeAskedBeforeMount();
   refusedAttachment();

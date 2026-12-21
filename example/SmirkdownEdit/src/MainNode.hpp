@@ -112,6 +112,10 @@ namespace smirkdown
     {
       return this->kind_;
     }
+    bool busy() const
+    {
+      return this->kind_ != NONE;
+    }
     const loka::app::CloseAsk &ask() const
     {
       return this->ask_;
@@ -130,31 +134,6 @@ namespace smirkdown
     unsigned long serial_;
     loka::app::CloseAsk ask_;
   };
-  class DialogSlot : public loka::app::scene::NodeState<Dialog>
-  {
-  public:
-    DialogSlot()
-        : releasingWrite_(false)
-    {
-    }
-    bool busy() const
-    {
-      return this->releasingWrite_ || this->get().kind() != Dialog::NONE;
-    }
-    void releaseWrite(const Dialog &invocation)
-    {
-      if (this->get() != invocation)
-        return;
-      // set publishes NONE before calling observers. Admission stays closed until they return.
-      this->releasingWrite_ = true;
-      this->set(invocation.next(Dialog::NONE));
-      this->releasingWrite_ = false;
-    }
-
-  private:
-    bool releasingWrite_;
-  };
-
   class MainTypeTag
   {
   };
@@ -321,7 +300,7 @@ namespace smirkdown
       switch (command)
       {
       case smirkdown::NEW_DOCUMENT:
-        if (!this->dialog_.busy())
+        if (!this->dialog_.get().busy())
         {
           const bool full = this->props.documents()->open(untitled()).isNone();
           this->notice_.set(full ? loka::core::String::Literal("Cannot open another document window.")
@@ -357,7 +336,7 @@ namespace smirkdown
     }
     bool commandBlocked(const loka::app::CloseAsk &ask)
     {
-      if (!this->dialog_.busy() && !this->marked())
+      if (!this->dialog_.get().busy() && !this->marked())
         return false;
       if (!ask.id.isNone())
         this->props.documents()->declineClose(ask);
@@ -536,7 +515,10 @@ namespace smirkdown
              || projection == loka::core::EDIT_ID_NOT_FOUND);
       (void)projection;
       this->notice_.set(notice);
-      this->dialog_.releaseWrite(invocation);
+      if (this->dialog_.get() != invocation)
+        return;
+      // Publishing NONE admits ordinary commands and close asks synchronously.
+      return this->dialog_.set(invocation.next(Dialog::NONE));
     }
     bool marked()
     {
@@ -598,7 +580,7 @@ namespace smirkdown
     loka::app::CommandSet<FileCommand, FILE_COMMAND_COUNT> commands_;
     loka::app::scene::KeySnapshot<loka::app::CloseAsk> answered_;
     SavePoint saved_;
-    DialogSlot dialog_;
+    loka::app::scene::NodeState<Dialog> dialog_;
     loka::app::scene::NodeState<loka::app::FileChooserResult> saveResult_;
     loka::app::scene::NodeState<loka::core::String> notice_;
     loka::app::scene::NodeState<loka::app::ConfirmResult> confirmResult_;
