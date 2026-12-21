@@ -146,9 +146,9 @@ This is the environment where binaries are actually built.
   On Big Sur or newer with an Apple Silicon-capable Xcode, run
   `scripts/macos-standalone-release-ub2.sh` for the corresponding
   `arm64;x86_64` autonomous set. Like UB1, it stages five loops plus interactive
-  SimpleViewer and SimpleText and the experimental SmirkyCard (its card scripts
-  inside the bundle's Resources) under `build/release/macos-ub2` only after every
-  executable contains both slices. The release's x86_64 slice targets macOS
+  SimpleViewer, SimpleText and Field Guide and the experimental SmirkyCard (its
+  card scripts, like Field Guide's `PICTURES.LRP`, inside the bundle's Resources)
+  under `build/release/macos-ub2` only after every executable contains both slices. The release's x86_64 slice targets macOS
   10.13, the current SDK's floor. It serves 10.15, which runs no 32-bit code
   and so cannot open the Tiger UB1 set (`ppc;i386`) the release ships, and
   gives 10.13 and 10.14, which run both, a 64-bit set; the arm64 slice targets
@@ -252,17 +252,18 @@ This is the environment where binaries are actually built.
   autonomous loop directories (`scrapbook`, `helloworld`, `tutorial`,
   `minesweeper`, `floppybird`), a `simpleviewer` directory containing
   `LokaSimpleViewerWin32.exe`, a `simpletext` directory containing
-  `LokaSimpleTextWin32.exe`, a `smirkycard` directory containing the
+  `LokaSimpleTextWin32.exe`, a `fieldguide` directory containing
+  `LokaFieldGuideWin32.exe` and its `PICTURES.LRP`, a `smirkycard` directory containing the
   experimental `LokaSmirkyCardWin32.exe` with the card scripts listed in
   `example/SmirkyCard/disk-scripts.txt` and PNG pictures listed by stem in
   `example/SmirkyCard/disk-pictures.txt` beside it, and a shared README. Keep each
-  executable in its directory; ScrapbookUI's `ASSETS.LRP`, SmirkyCard's scripts
-  and each app's `LOG.TXT` belong there.
+  executable in its directory; ScrapbookUI's `ASSETS.LRP`, Field Guide's
+  `PICTURES.LRP`, SmirkyCard's scripts and each app's `LOG.TXT` belong there.
   The CMake Standalone Flow/Loop build outputs use the same catalog-key
   directories, so direct launches also keep sidecars separate. Each loop keeps its App and native Window;
   a completed pass receives a fresh scenario rail and a re-armed Scene.
   Closing it manually does not relaunch it.
-  SimpleViewer, SimpleText and SmirkyCard remain interactive and are not started by
+  SimpleViewer, SimpleText, Field Guide and SmirkyCard remain interactive and are not started by
   either audit verification or Release staging.
   In **Standalone: Win32 Build / Stage / Verify / Release**, choose Release for the equivalent
   VS Code action;
@@ -423,6 +424,14 @@ The three interactive apps, SimpleText, SimpleViewer and SmirkyCard,
 launched and stayed up (startup only).
 For owner hardware reports marked “OK”, tours were not counted.
 The owner exercised SimpleText, SimpleViewer and SmirkyCard by hand.
+
+Field Guide joined the release stages after 0.0.7, so no candidate row below
+covers it. Before the 0.0.8 candidate it was runtime-verified (launched, with
+its picture visible) from the stages on Windows 11 (x64), Windows 8.1 (x86 XP
+profile), macOS 26.7.1 (UB2, x86_64 slice) and Mac OS X 10.9.5 (UB1 Tiger set,
+i386 slice), and as the 68K application in MAME. It has not been run on Windows
+XP, Tiger or Leopard, from a ppc or arm64 slice, or as the Classic PPC
+application ([#2019](https://github.com/SimplySmirkySoftware/Loka/pull/2019)).
 
 | Target | Status |
 | --- | --- |
