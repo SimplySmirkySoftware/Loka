@@ -1815,7 +1815,8 @@ int main()
   if (interactiveIME)
   {
     // The system adds its input menus only to a menu bar that has a menu; the operator selects kana there.
-    MenuHandle apple = NewMenu(1, "\p\x14");
+    const unsigned char appleTitle[] = {1, 0x14};
+    MenuHandle apple = NewMenu(1, appleTitle);
     if (apple)
       InsertMenu(apple, 0);
     DrawMenuBar();
