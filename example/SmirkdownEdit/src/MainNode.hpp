@@ -132,9 +132,11 @@ namespace smirkdown
           known_(true)
     {
     }
-    void invalidate()
+    void writeFailed(const loka::file::File &target, const loka::app::TextDocumentOrigin &origin)
     {
-      this->known_ = false;
+      loka::file::File current;
+      if (this->destination(origin).querySource(current) && current.compare(target) == 0)
+        this->known_ = false;
     }
     const loka::app::TextDocumentOrigin &destination(const loka::app::TextDocumentOrigin &origin) const
     {
@@ -358,9 +360,14 @@ namespace smirkdown
 #ifdef TEST_BUILD
     friend class ::SmirkdownEditTestAccess;
 #endif
+    const Document *liveRow() const
+    {
+      return this->props.documents()->find(this->props.document());
+    }
     void onCommand(FileCommand command)
     {
-      if (this->phase_.get() == LOADING)
+      const Document *entry = this->liveRow();
+      if (!entry || this->phase_.get() == LOADING || (command != NEW_DOCUMENT && this->marked()))
         return;
       switch (command)
       {
@@ -371,7 +378,7 @@ namespace smirkdown
         this->openDocument();
         break;
       case smirkdown::CLOSE_DOCUMENT:
-        this->decideClose(loka::app::CloseAsk::none());
+        this->decideClose(*entry, loka::app::CloseAsk::none());
         break;
       case smirkdown::SAVE_DOCUMENT:
         this->saveDocument();
@@ -395,13 +402,19 @@ namespace smirkdown
     }
     void onCloseAsked()
     {
+      const Document *entry = this->liveRow();
+      if (!entry)
+        return;
       const loka::app::CloseAsk ask = this->props.documents()->closeAsked().get();
       if (ask.id != this->props.document() || this->answered_.matches())
         return;
       this->answered_ = loka::app::scene::KeySnapshot<loka::app::CloseAsk>(&this->props.documents()->closeAsked());
-      this->decideClose(ask);
+      if (this->marked())
+        this->props.documents()->declineClose(ask);
+      else
+        this->decideClose(*entry, ask);
     }
-    void decideClose(const loka::app::CloseAsk &ask)
+    void decideClose(const Document &entry, const loka::app::CloseAsk &ask)
     {
       if (this->operation_.get().kind != NONE)
       {
@@ -409,8 +422,7 @@ namespace smirkdown
           this->props.documents()->declineClose(ask);
         return;
       }
-      const Document *entry = this->props.documents()->find(this->props.document());
-      if (entry && entry->edited)
+      if (entry.edited)
       {
         this->operation_.set(Operation(CONFIRM_CLOSE, ask));
         return;
@@ -435,9 +447,17 @@ namespace smirkdown
     void completeConfirm()
     {
       using namespace loka::app;
+      if (!this->liveRow())
+        return;
       const ConfirmResult result = this->confirmResult_.get();
       if (this->operation_.get().kind != CONFIRM_CLOSE || result.kind == ConfirmResult::CONFIRM_NONE)
         return;
+      if ((result.kind == ConfirmResult::CONFIRM_DISCARD || result.kind == ConfirmResult::CONFIRM_SAVE)
+          && this->marked())
+      {
+        this->declineConfirmedClose();
+        return;
+      }
       switch (result.kind)
       {
       case ConfirmResult::CONFIRM_CANCEL:
@@ -452,11 +472,6 @@ namespace smirkdown
         break;
       case ConfirmResult::CONFIRM_SAVE:
       {
-        if (this->marked())
-        {
-          this->declineConfirmedClose();
-          return;
-        }
         this->operation_.set(Operation(SAVE_FOR_CLOSE, this->operation_.get().ask));
         const Choice destination = this->currentFile();
         if (destination.kind == Choice::RESULT_FILE)
@@ -476,12 +491,12 @@ namespace smirkdown
     }
     void openDocument()
     {
-      if (this->operation_.get().kind == NONE && !this->marked())
+      if (this->operation_.get().kind == NONE)
         this->operation_.set(OPEN);
     }
     void saveAsDocument()
     {
-      if (this->operation_.get().kind == NONE && !this->marked())
+      if (this->operation_.get().kind == NONE)
         this->operation_.set(SAVE);
     }
     void saveDocument()
@@ -497,10 +512,14 @@ namespace smirkdown
 
     void opened()
     {
+      if (!this->liveRow())
+        return;
       this->completeChooser(OPEN, this->openResult_.get());
     }
     void saved()
     {
+      if (!this->liveRow())
+        return;
       this->completeChooser(this->operation_.get().kind == SAVE_FOR_CLOSE ? SAVE_FOR_CLOSE : SAVE,
                             this->saveResult_.get());
     }
@@ -513,6 +532,12 @@ namespace smirkdown
       switch (result.kind)
       {
       case Choice::RESULT_FILE:
+        if (this->marked())
+        {
+          if (expected == SAVE_FOR_CLOSE)
+            this->declineConfirmedClose();
+          return;
+        }
         if (expected == SAVE_FOR_CLOSE)
           this->completeSaveForClose(this->write(result.item));
         else if (expected == OPEN)
@@ -555,8 +580,6 @@ namespace smirkdown
     void openFile(const Choice &choice)
     {
       using namespace loka::app;
-      if (!this->props.documents()->find(this->props.document()) || this->marked())
-        return;
       Document next;
       if (ReadTextReplacement(
               *this->props.platformContext(), choice.item, TextPlacement::Start(), next.load.replacement)
@@ -573,36 +596,35 @@ namespace smirkdown
       else
         this->message(loka::core::String());
     }
-    void refuseLoad()
+    void refuseLoad(const Document &entry)
     {
-      const Document *entry = this->props.documents()->find(this->props.document());
-      if (entry)
-      {
-        this->messageFor(entry->load.opener, loka::core::String::Literal("Cannot open the file."));
-        this->closeDocument();
-      }
+      const loka::core::ItemId opener = entry.load.opener;
+      Document released = entry;
+      released.load = InitialLoad();
+      this->props.documents()->update(this->props.document(), released);
+      this->messageFor(opener, loka::core::String::Literal("Cannot open the file."));
+      this->closeDocument();
     }
     void replaceCompleted()
     {
       using namespace loka::app;
-      if (this->phase_.get() == LOADING
+      const Document *entry = this->liveRow();
+      if (entry && this->phase_.get() == LOADING
           && this->text_.replaceReply()->get().kind() == scene::Reply<TextReplacement>::REFUSED)
-        this->refuseLoad();
+        this->refuseLoad(*entry);
     }
     bool write(const loka::file::File &file)
     {
       using namespace loka::app;
-      if (this->marked())
-        return false;
       const TextDocumentResult result = WriteTextDocument(this->props.platformContext(), file, this->text_);
       if (result != TEXT_DOCUMENT_OK)
       {
         if (result == TEXT_DOCUMENT_WRITE_FAILED || result == TEXT_DOCUMENT_FLUSH_FAILED
             || result == TEXT_DOCUMENT_CLOSE_FAILED)
         {
-          this->saved_.invalidate();
+          this->saved_.writeFailed(file, this->text_.fact()->get().origin());
           this->publishFacts();
-          this->message(loka::core::String::Literal("Save failed. The file may be incomplete."));
+          this->message(loka::core::String::Literal("Save failed. The chosen file may be incomplete: ") + file.name());
         }
         else
           this->message(loka::core::String::Literal("Save failed."));
@@ -622,7 +644,7 @@ namespace smirkdown
     }
     void publishFacts()
     {
-      const Document *entry = this->props.documents()->find(this->props.document());
+      const Document *entry = this->liveRow();
       if (!entry)
         return;
       Document next = *entry;
@@ -640,16 +662,16 @@ namespace smirkdown
     // Document publication closes the replace door. The derived operation is delivered at settlement.
     void postInitialReplacement()
     {
-      if (this->operationKind_.get() != POST_INITIAL_REPLACEMENT)
+      const Document *entry = this->liveRow();
+      if (!entry || this->operationKind_.get() != POST_INITIAL_REPLACEMENT)
         return;
-      const Document *entry = this->props.documents()->find(this->props.document());
-      if (entry && this->text_.replace(entry->load.replacement) != loka::app::scene::POST_ACCEPTED)
-        this->refuseLoad();
+      if (this->text_.replace(entry->load.replacement) != loka::app::scene::POST_ACCEPTED)
+        this->refuseLoad(*entry);
     }
     void documentChanged()
     {
       using namespace loka::app;
-      const Document *entry = this->props.documents()->find(this->props.document());
+      const Document *entry = this->liveRow();
       if (!entry)
         return;
       const TextDocumentFact &fact = this->text_.fact()->get();
@@ -660,7 +682,7 @@ namespace smirkdown
           if (fact.state() == TEXT_DOCUMENT_READY)
             this->operation_.set(POST_INITIAL_REPLACEMENT);
           else if (fact.state() == TEXT_DOCUMENT_UNAVAILABLE)
-            this->refuseLoad();
+            this->refuseLoad(*entry);
           return;
         }
         Document landed = *entry;
@@ -679,6 +701,9 @@ namespace smirkdown
     {
       using namespace loka::app;
       using loka::core::String;
+      const Document *entry = this->liveRow();
+      if (!entry)
+        return;
       const Snapshot &body = this->snapshot_.get();
       char counts[96];
       ::snprintf(counts, sizeof counts, "Characters %lu, words %lu", body.characters(), body.words());
@@ -688,8 +713,7 @@ namespace smirkdown
       if (state == TEXT_DOCUMENT_UNAVAILABLE
           || (view != TextViewAttachment::VIEW_ATTACHED && view != TextViewAttachment::VIEW_DETACHED))
         message = String::Literal("Editor unavailable on this system.");
-      const Document *entry = this->props.documents()->find(this->props.document());
-      if (entry && !entry->message.empty())
+      if (!entry->message.empty())
         message += message.empty() ? entry->message : String::Literal("   ") + entry->message;
       if (this->stale_.get())
         message += message.empty() ? String::Literal("Counts pending.") : String::Literal("   Counts pending.");

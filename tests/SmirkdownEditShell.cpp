@@ -6,6 +6,7 @@
 #include "support/TextDocumentAccess.hpp"
 #include "testing/app/AppTestAccess.hpp"
 #include "testing/scene/SceneTestFlow.hpp"
+#include <cerrno>
 #include <unistd.h>
 
 using namespace loka::app;
@@ -204,6 +205,7 @@ namespace
     app.settle();
     Snapshot prior = Shell::snapshot(root);
     LOKA_VERIFY(prior.characters() == 9 && prior.words() == 3 && prior.lines() == 2);
+    LOKA_VERIFY(status(root).find("Characters 9, words 3") != std::string::npos);
     // The one-shot read budget detects even one native chunk. A real reader consumes it.
     testing::failTextChunkReads(1);
     {
@@ -230,6 +232,12 @@ namespace
       app.settle();
       LOKA_VERIFY(!(Shell::snapshot(root) != prior));
       LOKA_VERIFY(Shell::stale(root));
+      if (successfulChunks == 0)
+      {
+        const std::string visible = status(root);
+        LOKA_VERIFY(visible.find("Counts pending.") != std::string::npos
+                    && visible.find("Characters 9, words 3") != std::string::npos);
+      }
       Store::selection(text, 10 + successfulChunks, 0);
       app.settle();
       LOKA_VERIFY(Shell::stale(root) && !(Shell::snapshot(root) != prior));
@@ -328,6 +336,34 @@ int main()
   app.command(SAVE_DOCUMENT);
   LOKA_VERIFY(savedBytes(path) == "changed" && !documents.find(id)->edited);
 
+  const Choice other = Choice::File(File::Application() << File("other.md"));
+  const std::string otherPath = std::string(directory) + "/other.md";
+  app.command(SAVE_AS_DOCUMENT);
+  testing::failTextChunkReadsAfter(2, 1);
+  app.choose(true, other);
+  LOKA_VERIFY(savedBytes(otherPath).empty() && savedBytes(path) == "changed");
+  LOKA_VERIFY(!documents.find(id)->edited && documents.find(id)->title.equals(loka::core::String("sample.md")));
+  LOKA_VERIFY(status(root).find("other.md") != std::string::npos
+              && status(root).find("may be incomplete") != std::string::npos);
+  app.command(SAVE_DOCUMENT);
+  LOKA_VERIFY(savedBytes(otherPath).empty() && std::remove(otherPath.c_str()) == 0);
+
+  Store::uncommitted(text, "");
+  app.settle();
+  LOKA_VERIFY(!documents.find(id)->edited && text.fact()->get().state() == TEXT_DOCUMENT_MARKED);
+  app.command(CLOSE_DOCUMENT);
+  LOKA_VERIFY(documents.count() == 1 && app.liveCount() == 1 && status(root).find("Not now") != std::string::npos);
+  Store::uncommitted(text, 0);
+  app.settle();
+  Store::uncommitted(text, "");
+  app.settle();
+  LOKA_VERIFY(status(root).find("Not now") == std::string::npos);
+  const CloseAsk markedAsk = app.ask();
+  LOKA_VERIFY(documents.closeAnswer().get() == CloseAnswer(id, markedAsk.seq));
+  LOKA_VERIFY(documents.count() == 1 && app.liveCount() == 1 && status(root).find("Not now") != std::string::npos);
+  Store::uncommitted(text, 0);
+  app.settle();
+
   Store::body(text, "unsaved");
   Store::uncommitted(text, "");
   app.settle();
@@ -404,8 +440,12 @@ int main()
   app.deliverChoice(false, target);
   readyWithoutEditor(app, 1);
   LOKA_VERIFY(status(root).find("Cannot open the file.") == std::string::npos);
+  const loka::core::Managed<loka::core::resource::BlobRecord> payload =
+      documents.find(documents.idAt(1))->load.replacement.bytes().handle();
+  LOKA_VERIFY(payload.useCount() > 1);
   testing::failTextStoreBirths(scene::TEXT_STORE_REFUSED_ALLOCATION, 1);
   app.settle();
+  LOKA_VERIFY(payload.useCount() == 1);
   LOKA_VERIFY(documents.count() == 1 && Store::committedText(text) == "unsaved");
   LOKA_VERIFY(status(root).find("Cannot open the file.") != std::string::npos);
 
@@ -473,6 +513,18 @@ int main()
   }
   app.choose(false, target, 1);
   LOKA_VERIFY(documents.count() == 1 && app.liveCount() == 1);
+  for (unsigned existing = 0; existing < 2; ++existing)
+  {
+    app.command(NEW_DOCUMENT);
+    app.command(SAVE_AS_DOCUMENT, 1);
+    {
+      loka::core::Operation turn;
+      LOKA_VERIFY(root.props.documents()->close(documents.idAt(1)) == loka::core::EDIT_OK);
+    }
+    app.choose(true, existing ? target : other, 1);
+    LOKA_VERIFY(savedBytes(path) == "changed" && access(otherPath.c_str(), F_OK) == -1 && errno == ENOENT);
+    LOKA_VERIFY(documents.count() == 1 && app.liveCount() == 1);
+  }
   app.command(CLOSE_DOCUMENT);
   app.confirm(ConfirmResult::Save());
   LOKA_VERIFY(savedBytes(path) == "unsaved" && documents.count() == 0 && app.liveCount() == 0);
