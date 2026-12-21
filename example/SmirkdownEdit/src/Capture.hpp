@@ -8,7 +8,7 @@
 
 namespace smirkdown
 {
-  /** Completed LF-normalized UTF-8. Columns and characters count Unicode scalars. */
+  /** Completed LF-normalized UTF-8. Characters count Unicode scalars. */
   class Snapshot
   {
     typedef loka::core::resource::Blob Blob;
@@ -80,28 +80,6 @@ namespace smirkdown
     unsigned long lines() const
     {
       return this->lines_;
-    }
-
-    bool caret(const loka::app::TextDocument &document, unsigned long &line, unsigned long &column) const
-    {
-      const loka::app::TextDocumentFact fact = document.fact()->get();
-      unsigned long offset;
-      if (!this->at(fact.textRevision()) || !document.queryUtf8Offset(fact.caret(), offset)
-          || offset > this->body_.size())
-        return false;
-      line = column = 1;
-      const unsigned char *bytes = this->body_.data();
-      for (unsigned long i = 0; i < offset; ++i)
-      {
-        if (bytes[i] == '\n')
-        {
-          ++line;
-          column = 1;
-        }
-        else if (scalarStart(bytes[i]))
-          ++column;
-      }
-      return true;
     }
 
   private:
