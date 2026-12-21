@@ -92,6 +92,7 @@ namespace smirkdown
     {
       NONE,
       CONFIRM,
+      WRITING,
       SAVE_AS
     };
     Dialog()
@@ -129,6 +130,31 @@ namespace smirkdown
     unsigned long serial_;
     loka::app::CloseAsk ask_;
   };
+  class DialogSlot : public loka::app::scene::NodeState<Dialog>
+  {
+  public:
+    DialogSlot()
+        : releasingWrite_(false)
+    {
+    }
+    bool busy() const
+    {
+      return this->releasingWrite_ || this->get().kind() != Dialog::NONE;
+    }
+    void releaseWrite(const Dialog &invocation)
+    {
+      if (this->get() != invocation)
+        return;
+      // set publishes NONE before calling observers. Admission stays closed until they return.
+      this->releasingWrite_ = true;
+      this->set(invocation.next(Dialog::NONE));
+      this->releasingWrite_ = false;
+    }
+
+  private:
+    bool releasingWrite_;
+  };
+
   class MainTypeTag
   {
   };
@@ -248,6 +274,7 @@ namespace smirkdown
                              1,
                              reservation::Nodes<OpenFileDialogNode, 1, reservation::Nodes<FragmentNode, 1> > > >
           DialogNodes;
+      // Keep Keyed outside Match: a previously detached inner Keyed can stay vacant (#2027).
       c.declare(
           VStack() << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
                    << TextDocumentEditor(this->text_).attachment(this->attachment_).TEST_ID("SmirkdownEdit.Editor")
@@ -268,7 +295,7 @@ namespace smirkdown
       using loka::core::String;
       const Document *row = this->liveRow();
       const Dialog invocation = this->dialog_.get();
-      if (!row || invocation.kind() == Dialog::NONE)
+      if (!row || invocation.kind() == Dialog::NONE || invocation.kind() == Dialog::WRITING)
       {
         c.declare(Fragment());
         return;
@@ -294,7 +321,7 @@ namespace smirkdown
       switch (command)
       {
       case smirkdown::NEW_DOCUMENT:
-        if (this->dialog_.get().kind() == Dialog::NONE)
+        if (!this->dialog_.busy())
         {
           const bool full = this->props.documents()->open(untitled()).isNone();
           this->notice_.set(full ? loka::core::String::Literal("Cannot open another document window.")
@@ -311,7 +338,7 @@ namespace smirkdown
           this->dialog_.set(this->dialog_.get().next(Dialog::SAVE_AS));
         break;
       case smirkdown::CLOSE_DOCUMENT:
-        this->decideClose(*entry, loka::app::CloseAsk::none());
+        this->decideClose(loka::app::CloseAsk::none());
         break;
       case FILE_COMMAND_COUNT:
         break;
@@ -320,28 +347,31 @@ namespace smirkdown
 
     void onCloseAsked()
     {
-      const Document *entry = this->liveRow();
-      if (!entry)
+      if (!this->liveRow())
         return;
       const loka::app::CloseAsk ask = this->props.documents()->closeAsked().get();
       if (ask.id != this->props.document() || this->answered_.matches())
         return;
       this->answered_ = loka::app::scene::KeySnapshot<loka::app::CloseAsk>(&this->props.documents()->closeAsked());
-      this->decideClose(*entry, ask);
+      this->decideClose(ask);
     }
     bool commandBlocked(const loka::app::CloseAsk &ask)
     {
-      if (this->dialog_.get().kind() == Dialog::NONE && !this->marked())
+      if (!this->dialog_.busy() && !this->marked())
         return false;
       if (!ask.id.isNone())
         this->props.documents()->declineClose(ask);
       return true;
     }
-    void decideClose(const Document &entry, const loka::app::CloseAsk &ask)
+    bool edited() const
+    {
+      return this->saved_.edited(this->text_.fact()->get().textRevision());
+    }
+    void decideClose(const loka::app::CloseAsk &ask)
     {
       if (this->commandBlocked(ask))
         return;
-      if (entry.edited)
+      if (this->edited())
       {
         this->dialog_.set(this->dialog_.get().next(Dialog::CONFIRM, ask));
         return;
@@ -431,10 +461,15 @@ namespace smirkdown
       }
       this->dialog_.set(this->dialog_.get().next(Dialog::NONE));
     }
-    void save(const Document &row, const loka::file::File &target)
+    void save(Document row, loka::file::File target)
     {
       using namespace loka::app;
-      const Dialog invocation = this->dialog_.get();
+      Dialog invocation = this->dialog_.get();
+      if (invocation.kind() == Dialog::NONE)
+      {
+        invocation = invocation.next(Dialog::WRITING);
+        this->dialog_.set(invocation);
+      }
       const unsigned long revision = this->text_.fact()->get().textRevision();
       const TextDocumentResult result = WriteTextDocument(this->props.platformContext(), target, this->text_);
       this->completeSave(invocation, row, target, revision, result);
@@ -494,11 +529,14 @@ namespace smirkdown
         notice = String::Literal("Not saved. Document error ") + String::FromInt(result);
         break;
       }
-      row.edited = this->saved_.edited(this->text_.fact()->get().textRevision());
-      this->props.documents()->update(this->props.document(), row);
+      row.edited = this->edited();
+      const loka::core::ListEditResult projection = this->props.documents()->update(this->props.document(), row);
+      // Another window can own roster publication. The next fact refreshes chrome from the checkpoint.
+      assert(projection == loka::core::EDIT_OK || projection == loka::core::EDIT_REENTRANT
+             || projection == loka::core::EDIT_ID_NOT_FOUND);
+      (void)projection;
       this->notice_.set(notice);
-      if (invocation.kind() == Dialog::SAVE_AS && this->dialog_.get() == invocation)
-        this->dialog_.set(invocation.next(Dialog::NONE));
+      this->dialog_.releaseWrite(invocation);
     }
     bool marked()
     {
@@ -516,7 +554,7 @@ namespace smirkdown
       const TextDocumentFact &fact = this->text_.fact()->get();
       if (fact.state() != TEXT_DOCUMENT_MARKED && this->notice_.get().equals(compositionNotice()))
         this->notice_.set(loka::core::String());
-      const bool edited = this->saved_.edited(fact.textRevision());
+      const bool edited = this->edited();
       if (entry->edited != edited)
       {
         Document row = *entry;
@@ -560,7 +598,7 @@ namespace smirkdown
     loka::app::CommandSet<FileCommand, FILE_COMMAND_COUNT> commands_;
     loka::app::scene::KeySnapshot<loka::app::CloseAsk> answered_;
     SavePoint saved_;
-    loka::app::scene::NodeState<Dialog> dialog_;
+    DialogSlot dialog_;
     loka::app::scene::NodeState<loka::app::FileChooserResult> saveResult_;
     loka::app::scene::NodeState<loka::core::String> notice_;
     loka::app::scene::NodeState<loka::app::ConfirmResult> confirmResult_;
