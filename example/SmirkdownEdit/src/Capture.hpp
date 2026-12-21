@@ -3,72 +3,77 @@
 
 #include "app/text/TextReader.hpp"
 #include "core/Utf8Decode.hpp"
-#include "core/resource/Blob.hpp"
-#include <algorithm>
-#include <limits>
+#include <cstring>
+#include <climits>
 
 namespace smirkdown
 {
-  /** Completed LF-normalized UTF-8. Characters count Unicode scalars. */
+  /** Counts for one completed read of a document revision. Serial zero denotes no capture. */
   class Snapshot
   {
-    typedef loka::core::resource::Blob Blob;
-
   public:
     Snapshot()
-        : revision_(0),
+        : serial_(0),
+          revision_(0),
           characters_(0),
           words_(0),
           lines_(0)
     {
     }
-    static Snapshot read(const loka::app::TextDocument &document)
+    Snapshot readNext(const loka::app::TextDocument &document) const
     {
       using namespace loka::app;
-      Blob bytes = Blob::Create();
-      if (!bytes.isValid())
-        return Snapshot();
-      std::size_t used = 0;
+      Snapshot next;
+      next.lines_ = 1;
+      TextReader reader(document);
+      enum
       {
-        TextReader reader(document);
-        char chunk[256];
+        chunkSize = 256,
+        maxCarry = 3
+      };
+      char bytes[chunkSize + maxCarry];
+      std::size_t carry = 0;
+      bool inWord = false;
+      for (;;)
+      {
         unsigned long n;
-        for (;;)
+        const TextReadResult result = reader.read(bytes + carry, chunkSize, n);
+        if (result == TEXT_READ_REFUSED)
+          return Snapshot();
+        if (result == TEXT_READ_END)
         {
-          const TextReadResult result = reader.read(chunk, sizeof chunk, n);
-          if (result == TEXT_READ_END)
-            break;
-          if (result == TEXT_READ_REFUSED)
+          if (carry)
             return Snapshot();
-          const std::size_t maximum = (std::numeric_limits<std::size_t>::max)();
-          if (n > maximum - used)
-            return Snapshot();
-          if (used + n > bytes.size())
-          {
-            const std::size_t doubled = bytes.size() <= maximum / 2 ? bytes.size() * 2 : maximum;
-            if (!bytes.tryResize((std::max)(used + n, doubled)))
-              return Snapshot();
-          }
-          std::memcpy(bytes.mutableData() + used, chunk, n);
-          used += n;
+          next.serial_ = this->serial_ == ULONG_MAX ? 1 : this->serial_ + 1;
+          next.revision_ = document.fact()->get().textRevision();
+          return next;
         }
+        const std::size_t length = carry + n;
+        std::size_t offset = 0;
+        unsigned int scalar;
+        while (loka::core::detail::DecodeUtf8Codepoint(bytes, length, offset, scalar))
+        {
+          ++next.characters_;
+          next.lines_ += scalar == '\n';
+          const bool word = !isWhitespace(scalar);
+          next.words_ += word && !inWord;
+          inWord = word;
+        }
+        // The decoder leaves offset at the lead byte of an unfinished scalar.
+        carry = length - offset;
+        if (carry > maxCarry)
+          return Snapshot();
+        if (carry)
+          std::memmove(bytes, bytes + offset, carry);
       }
-      if (!bytes.tryResize(used))
-        return Snapshot();
-      bytes.sealBytes();
-      return Snapshot(bytes, document.fact()->get().textRevision());
     }
     bool at(unsigned long revision) const
     {
-      return this->body_.isCompleted() && this->revision_ == revision;
+      return this->serial_ != 0 && this->revision_ == revision;
     }
     bool operator!=(const Snapshot &other) const
     {
-      return this->body_ != other.body_;
-    }
-    const Blob &body() const
-    {
-      return this->body_;
+      return this->serial_ != other.serial_;
     }
     unsigned long characters() const
     {
@@ -90,28 +95,7 @@ namespace smirkdown
              || (scalar >= 0x2000 && scalar <= 0x200a) || scalar == 0x2028 || scalar == 0x2029 || scalar == 0x202f
              || scalar == 0x205f || scalar == 0x3000;
     }
-    Snapshot(const Blob &bytes, unsigned long revision)
-        : body_(bytes),
-          revision_(revision),
-          characters_(0),
-          words_(0),
-          lines_(1)
-    {
-      bool inWord = false;
-      const char *data = reinterpret_cast<const char *>(bytes.data());
-      std::size_t offset = 0;
-      unsigned int scalar;
-      while (loka::core::detail::DecodeUtf8Codepoint(data, bytes.size(), offset, scalar))
-      {
-        ++this->characters_;
-        this->lines_ += scalar == '\n';
-        const bool word = !isWhitespace(scalar);
-        this->words_ += word && !inWord;
-        inWord = word;
-      }
-    }
-    Blob body_;
-    unsigned long revision_, characters_, words_, lines_;
+    unsigned long serial_, revision_, characters_, words_, lines_;
   };
 
   /** Selection publications leave capture alone, even after a refused attempt. */
@@ -134,8 +118,8 @@ namespace smirkdown
       }
       if (!snapshot.get().at(fact.textRevision()))
       {
-        const Snapshot next = Snapshot::read(document);
-        if (!next.body().isCompleted())
+        const Snapshot next = snapshot.get().readNext(document);
+        if (!next.at(fact.textRevision()))
         {
           stale.set(true);
           return;

@@ -3,6 +3,8 @@
 #include "platform/null/NullApp.hpp"
 #include "platform/null/NullPlatformContext.hpp"
 #include "support/TestVerify.hpp"
+#include "support/LokaAllocFailure.hpp"
+#include <algorithm>
 #include "support/TextDocumentAccess.hpp"
 #include "testing/app/AppTestAccess.hpp"
 #include "testing/scene/SceneTestFlow.hpp"
@@ -174,7 +176,9 @@ namespace
       Store::body(text, longBody);
       app.settle();
       LOKA_VERIFY(!(Shell::snapshot(root) != prior));
-      LOKA_VERIFY(Shell::stale(root));
+      const Snapshot retained = Shell::snapshot(root);
+      LOKA_VERIFY(retained.characters() == prior.characters() && retained.words() == prior.words()
+                  && retained.lines() == prior.lines() && Shell::stale(root));
       if (successfulChunks == 0)
       {
         const std::string visible = status(root);
@@ -194,8 +198,7 @@ namespace
       const Snapshot recovered = Shell::snapshot(root);
       LOKA_VERIFY(recovered.at(revision) && !Shell::stale(root));
       LOKA_VERIFY(recovered.characters() == longBody.size() && recovered.words() == 1 && recovered.lines() == 1);
-      LOKA_VERIFY(recovered.body().size() == longBody.size()
-                  && !std::memcmp(recovered.body().data(), longBody.data(), longBody.size()));
+      LOKA_VERIFY(recovered != prior);
     }
 
     Store::body(text, "\xe3\x80\x80"); // U+3000 IDEOGRAPHIC SPACE
@@ -204,6 +207,89 @@ namespace
     Store::body(text, "one\xe3\x80\x80two");
     app.settle();
     LOKA_VERIFY(status(root) == "Characters 7, words 2");
+  }
+
+  // Null normally stops before a split scalar. This fixture returns its LF-normalized
+  // store bytes in full chunks so the production capture sees continuation bytes first.
+  class ByteChunkController : public NullScenePlatformController
+  {
+  public:
+    ByteChunkController()
+        : body(0),
+          splits(0)
+    {
+    }
+    const std::string *body;
+    unsigned splits;
+    virtual scene::TextChunkResult readTextChunk(scene::TextStoreRow &row,
+                                                 unsigned long &offset,
+                                                 unsigned long end,
+                                                 char *out,
+                                                 unsigned long capacity,
+                                                 unsigned long &written)
+    {
+      if (!this->body)
+        return NullScenePlatformController::readTextChunk(row, offset, end, out, capacity, written);
+      if (end == scene::kTextNativeEnd)
+        end = static_cast<unsigned long>(this->body->size());
+      LOKA_VERIFY(offset <= end && end <= this->body->size());
+      written = (std::min)(end - offset, capacity);
+      if (!written)
+        return scene::TEXT_CHUNK_END;
+      if (offset == 256 && (static_cast<unsigned char>((*this->body)[offset]) & 0xc0) == 0x80)
+        ++this->splits;
+      std::memcpy(out, this->body->data() + offset, written);
+      offset += written;
+      return scene::TEXT_CHUNK_PROGRESS;
+    }
+  };
+
+  class ByteChunkContext : public NullPlatformContext
+  {
+  public:
+    ByteChunkController chunks;
+    virtual Window *createWindow(const WindowProps &props)
+    {
+      return new NullWindow(this, props, &this->chunks);
+    }
+  };
+
+  void streamingCapture()
+  {
+    ByteChunkContext context;
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    TextDocument &text = Shell::document(root);
+    context.chunks.body = &Store::committedText(text);
+
+    Store::body(text, std::string(253, 'a') + "\xf0\x9f\x98\x80" + "b");
+    app.settle();
+    LOKA_VERIFY(context.chunks.splits == 1 && status(root) == "Characters 255, words 1");
+    Store::body(text, std::string(255, 'a') + "\xe3\x80\x80" + "two");
+    app.settle();
+    LOKA_VERIFY(context.chunks.splits == 2 && status(root) == "Characters 259, words 2");
+    context.chunks.body = 0;
+
+    const unsigned long length = 32768;
+    Store::body(text, std::string(length, 'x'));
+    app.settle();
+    const Snapshot current = Shell::snapshot(root);
+    using namespace loka::core::testing;
+    failLokaAllocRaw("Blob", "Bytes", 0);
+    {
+      loka::core::resource::Blob control = loka::core::resource::Blob::Create();
+      LOKA_VERIFY(control.tryResize(length));
+      LOKA_VERIFY(lokaAllocMatchingAttempts() == 1 && lastMatchingAllocationBytes() == length);
+    }
+    const int before = lokaAllocRawAttempts();
+    const Snapshot measured = current.readNext(text);
+    LOKA_VERIFY(measured != current && measured.at(text.fact()->get().textRevision()));
+    LOKA_VERIFY(measured.characters() == length && measured.words() == 1 && measured.lines() == 1);
+    LOKA_VERIFY(lokaAllocRawAttempts() == before);
+    allowLokaAllocRaw();
   }
 
   void closeAskedBeforeMount()
@@ -252,6 +338,7 @@ namespace
 
 int main()
 {
+  streamingCapture();
   closeAskedBeforeMount();
   refusedAttachment();
   NullPlatformContext context;
