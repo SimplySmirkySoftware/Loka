@@ -288,6 +288,9 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     CXX_STANDARD_REQUIRED YES
   )
 
+  set(LOKA_NULL_TEST_SOURCES ${LOKA_SHARED_TEST_SOURCES})
+  list(FILTER LOKA_NULL_TEST_SOURCES INCLUDE REGEX "/tests/platform/null/.*\\.cpp$")
+
   if(TEST_BUILD AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(DocumentPage example/DocumentPage/main.cpp)
     target_link_libraries(DocumentPage PRIVATE LokaCommonShippingCompileTest)
@@ -307,6 +310,21 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     set_tests_properties(testDocumentImageParseBack PROPERTIES SKIP_RETURN_CODE 77)
 
     if(NOT CMAKE_CROSSCOMPILING)
+      # Boots the example's own config on the Null rail. The checked-in catalog
+      # stands in for the generated Pictures.hpp, so no host tool is involved.
+      add_executable(DocumentPageMapActivation
+        ${PROJECT_SOURCE_DIR}/tests/DocumentPageMapActivation.cpp
+        ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
+        ${LOKA_NULL_TEST_SOURCES})
+      target_include_directories(DocumentPageMapActivation PRIVATE
+        ${PROJECT_SOURCE_DIR}/example/DocumentPage
+        ${PROJECT_SOURCE_DIR}/tests/picture-pack/modern)
+      target_link_libraries(DocumentPageMapActivation PRIVATE LokaCommonTesting)
+      set_target_properties(DocumentPageMapActivation PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
+      target_compile_options(DocumentPageMapActivation PRIVATE -fno-exceptions -fno-rtti)
+      loka_enable_warnings(DocumentPageMapActivation)
+      add_test(NAME testDocumentPageMapActivation COMMAND DocumentPageMapActivation)
+
       set(docgen_tests ${PROJECT_SOURCE_DIR}/tests/docgen)
       set(docgen_guide ${PROJECT_SOURCE_DIR}/example/DocumentPage)
       set(docgen_output ${CMAKE_CURRENT_BINARY_DIR}/docgen)
@@ -588,11 +606,8 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
   # test executables. Asserts steady-state per-interaction allocations stay
   # under a fixed budget (a ceiling, not a target); prints the per-stack
   # census only when the ratchet trips.
-  # Reuse the shared Null rail inventory for the surface allocation fixture.
-  set(LOKA_ALLOC_PIN_NULL_SOURCES ${LOKA_SHARED_TEST_SOURCES})
-  list(FILTER LOKA_ALLOC_PIN_NULL_SOURCES INCLUDE REGEX "/tests/platform/null/.*\\.cpp$")
   add_executable(LokaAllocPinTests
-    ${LOKA_ALLOC_PIN_NULL_SOURCES}
+    ${LOKA_NULL_TEST_SOURCES}
     ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
     ${PROJECT_SOURCE_DIR}/tests/AllocPinMain.cpp
     ${PROJECT_SOURCE_DIR}/tests/AllocPinTests.cpp

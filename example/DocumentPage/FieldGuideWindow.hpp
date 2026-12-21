@@ -7,14 +7,14 @@
 namespace fieldguide
 {
   /** Owns the viewport reported by the guide's scroll view. */
-  class FieldGuideWindow : public BoundaryNodeFor<FieldGuideWindow>
+  class FieldGuideWindow : public StdCompositionBoundaryNodeBase<GuideProps<FieldGuideWindow> >
   {
     NodeState<loka::core::Frame> viewport_;
 
   public:
     /** The scene creates one viewport state per mounted window boundary. */
-    explicit FieldGuideWindow(const BoundaryPropsFor<FieldGuideWindow> &props)
-        : BoundaryNodeFor<FieldGuideWindow>(props)
+    explicit FieldGuideWindow(const GuideProps<FieldGuideWindow> &props)
+        : StdCompositionBoundaryNodeBase<GuideProps<FieldGuideWindow> >(props)
     {
       this->state(this->viewport_, loka::core::Frame(0, 0, 0, 0));
     }
@@ -22,7 +22,8 @@ namespace fieldguide
     /** Each mount declares one scroll view around the shared guide. */
     virtual void composeNode(NodeComposition &composition)
     {
-      composition.declare(ScrollView(this->viewport_) << scene::Boundary<FieldGuide>());
+      composition.declare(ScrollView(this->viewport_)
+                          << scene::Boundary<FieldGuide>(FieldGuide::PropsType(this->props.opener)));
     }
   };
 } // namespace fieldguide
