@@ -70,6 +70,7 @@ fi
 
 if [[ "${TARGET_SET:-}" == "standalone-release" ]]; then
   CMAKE_ARGS+=("-DLOKA_ENABLE_STANDALONE_TARGETS=ON")
+  CMAKE_ARGS+=("-DLOKA_FIELD_GUIDE=ON" "-DLOKA_LRPC=${ROOT_DIR}/build/host-tools/bin/lrpc")
   # The release ships SmirkyCard beside the loops (experimental).
   LOKA_BUILD_SMIRKYCARD=1
 fi

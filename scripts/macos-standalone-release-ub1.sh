@@ -69,6 +69,7 @@ if [[ "${PROFILE_NAME}" == "leopard" ]]; then
   esac
 fi
 
+loka_build_release_lrpc
 "${SCRIPT_DIR}/macos/${BUILD_SCRIPT_NAME}"
 
 BUILD_ROOT="${PROJECT_DIR}/build/${BUILD_ROOT_NAME}"

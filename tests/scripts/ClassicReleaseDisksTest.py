@@ -45,7 +45,7 @@ class ClassicReleaseDisksTest(unittest.TestCase):
         self.binaries = []
         self.files = []
         for cpu, example, name, files in disks.PAYLOADS:
-            binary = self.root / f"build/retro68/{cpu}/Release/example/{example}/{name}.bin"
+            binary = self.root / f"inputs/retro68/{cpu}/Release/example/{example}/{name}.bin"
             binary.parent.mkdir(parents=True, exist_ok=True)
             binary.write_bytes(fake_macbinary(name))
             self.binaries.append(binary)
@@ -59,6 +59,9 @@ class ClassicReleaseDisksTest(unittest.TestCase):
                 (manifest.parent / "disk-pictures.txt").write_bytes(b"# Pictures\r\n\n PB100 \t\r\n")
             self.files.append(files)
             for index, filename in enumerate(files):
+                if example == "DocumentPage":
+                    (binary.parent / filename).write_bytes(cpu.encode("ascii") + b" field guide")
+                    continue
                 data = self.root / "example" / example / filename
                 data.parent.mkdir(parents=True, exist_ok=True)
                 data.write_bytes(b"original\0bytes\r\n\x80\xff\n" + filename.encode("ascii") * (index + 1))
@@ -71,7 +74,8 @@ class ClassicReleaseDisksTest(unittest.TestCase):
                         RETRO68_ENV_FILE=str(self.root / "absent.env"))
 
     def invoke(self):
-        return subprocess.run([sys.executable, str(self.root / "scripts/release/classic-disks.py")],
+        return subprocess.run([sys.executable, str(self.root / "scripts/release/classic-disks.py"),
+                               "--build-root", str(self.root / "inputs")],
                               env=self.env, capture_output=True, text=True)
 
     def test_roundtrip(self):
@@ -81,9 +85,13 @@ class ClassicReleaseDisksTest(unittest.TestCase):
                          sorted(name + ".dsk" for _, _, name, _ in disks.PAYLOADS))
         self.assertEqual([(cpu, name) for cpu, example, name, _ in disks.PAYLOADS if example == "SmirkyCard"],
                          [("68k", "LokaSmirkyCard68K"), ("ppc", "LokaSmirkyCardPPC")])
+        self.assertEqual([(cpu, name, files) for cpu, example, name, files in disks.PAYLOADS
+                          if example == "DocumentPage"],
+                         [("68k", "LokaFieldGuide68K", ("PICTURES.LRP",)),
+                          ("ppc", "LokaFieldGuidePPC", ("PICTURES.LRP",))])
         with tempfile.TemporaryDirectory(dir=self.root / "build") as home:
             env = dict(os.environ, HOME=home)
-            for binary, files, (_, example, name, _) in zip(self.binaries, self.files, disks.PAYLOADS):
+            for binary, files, (cpu, example, name, _) in zip(self.binaries, self.files, disks.PAYLOADS):
                 image = self.output / (name + ".dsk")
                 self.assertEqual(image.stat().st_size, 800 * 1024)
                 mounted = subprocess.check_output([TOOLS["hmount"], str(image)], env=env, text=True)
@@ -97,7 +105,9 @@ class ClassicReleaseDisksTest(unittest.TestCase):
                         local = Path(home) / (Path(filename).name + ".bin")
                         subprocess.run([TOOLS["hcopy"], "-m", (":Pictures:" if filename.startswith("assets/") else ":") + Path(filename).name, str(local)], env=env, check=True)
                         data = disks.macbinary(local)
-                        self.assertEqual(data[2], (self.root / "example" / example / filename).read_bytes())
+                        expected = (cpu.encode("ascii") + b" field guide" if example == "DocumentPage"
+                                    else (self.root / "example" / example / filename).read_bytes())
+                        self.assertEqual(data[2], expected)
                         self.assertEqual(data[3], b"")
                         self.assertEqual(data[1], b"TEXTttxt" if filename.endswith(".JS") else b"????UNIX")
                 finally:
@@ -105,7 +115,9 @@ class ClassicReleaseDisksTest(unittest.TestCase):
 
     def test_missing_input_preflight(self):
         smirky = self.root / "example/SmirkyCard"
-        for path in [*self.binaries, self.root / "example/ScrapbookUI/ASSETS.LRP",
+        guide_packs = [binary.parent / "PICTURES.LRP" for binary in self.binaries
+                       if binary.parent.name == "DocumentPage"]
+        for path in [*self.binaries, *guide_packs, self.root / "example/ScrapbookUI/ASSETS.LRP",
                      smirky / "disk-scripts.txt", smirky / "MAIN.JS", smirky / "MINES.JS",
                      smirky / "VIEWER.JS"]:
             original = path.read_bytes()

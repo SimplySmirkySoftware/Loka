@@ -11,6 +11,7 @@ loka_target_manifest() {
     "LokaMineMacOS|default|executable|example/MineSweeper/LokaMineMacOS" \
     "LokaSimpleViewerMacOS|default,standalone-release|bundle|example/SimpleViewer/LokaSimpleViewerMacOS.app/Contents/MacOS/LokaSimpleViewerMacOS" \
     "LokaSimpleTextMacOS|default,standalone-release|bundle|example/SimpleText/LokaSimpleTextMacOS.app/Contents/MacOS/LokaSimpleTextMacOS" \
+    "LokaFieldGuideMacOS|standalone-release|bundle|example/DocumentPage/LokaFieldGuideMacOS.app/Contents/MacOS/LokaFieldGuideMacOS" \
     "LokaSmirkyCardMacOS|standalone-release|bundle|example/SmirkyCard/LokaSmirkyCardMacOS.app/Contents/MacOS/LokaSmirkyCardMacOS" \
     "LokaCardShowcaseMacOS|default|bundle|example/CardShowcase/LokaCardShowcaseMacOS.app/Contents/MacOS/LokaCardShowcaseMacOS" \
     "LokaSmirkBenchMacOS|default|executable|example/SmirkBench/LokaSmirkBenchMacOS" \

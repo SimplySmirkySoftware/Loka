@@ -321,7 +321,17 @@ if (-not $IsPackagedVerifier) {
     Assert-CompilerEnvironment $Architecture
     Push-Location $ProjectDirectory
     try {
-        & cmake --preset $configurePreset
+        if ($IsReleasePackage) {
+            $hostTree = Join-Path $buildRoot "host-tools"
+            & cmake -S tools -B $hostTree -G Ninja
+            if ($LASTEXITCODE) { throw "Host tool configure failed with exit code $LASTEXITCODE." }
+            & cmake --build $hostTree --target lrpc
+            if ($LASTEXITCODE) { throw "Host lrpc build failed with exit code $LASTEXITCODE." }
+            $lrpc = Join-Path $hostTree "bin/lrpc.exe"
+            & cmake --preset $configurePreset -DLOKA_FIELD_GUIDE=ON "-DLOKA_LRPC=$lrpc"
+        } else {
+            & cmake --preset $configurePreset -DLOKA_FIELD_GUIDE=OFF
+        }
         if ($LASTEXITCODE) {
             throw "CMake configure failed with exit code $LASTEXITCODE."
         }
@@ -345,6 +355,10 @@ if ($IsReleasePackage) {
     $loopAssets = Join-Path $loopExecutableRoot "scrapbook/ASSETS.LRP"
     $simpleViewer = Join-Path $buildRoot "example/SimpleViewer/LokaSimpleViewerWin32.exe"
     $simpleText = Join-Path $buildRoot "example/SimpleText/LokaSimpleTextWin32.exe"
+    $guideRoot = Join-Path $buildRoot "example/DocumentPage"
+    $guide = Join-Path $guideRoot "LokaFieldGuideWin32.exe"
+    $guidePack = Join-Path $guideRoot "PICTURES.LRP"
+    $reference = Join-Path $ProjectDirectory "example/DocumentPage/PICTURES.LRP"
     $smirkyCardRoot = Join-Path $buildRoot "example/SmirkyCard"
     $smirkyCard = Join-Path $smirkyCardRoot "LokaSmirkyCardWin32.exe"
     # Get-SmirkyCardFiles returns one array object; bind it before piping so
@@ -404,6 +418,17 @@ if ($IsReleasePackage) {
             (Join-Path $Destination "simpletext/LokaSimpleTextWin32.exe") $Architecture
         Assert-FileCopy $simpleText `
             (Join-Path $Destination "simpletext/LokaSimpleTextWin32.exe")
+        $guideDestination = Join-Path $Destination "fieldguide"
+        New-Item -ItemType Directory -Path $guideDestination | Out-Null
+        Copy-Item -LiteralPath $guide -Destination $guideDestination
+        Assert-ExecutableArchitecture (Join-Path $guideDestination "LokaFieldGuideWin32.exe") $Architecture
+        Assert-FileCopy $guide (Join-Path $guideDestination "LokaFieldGuideWin32.exe")
+        try {
+            Copy-Item -LiteralPath $guidePack -Destination $guideDestination
+            Assert-FileCopy $reference (Join-Path $guideDestination "PICTURES.LRP")
+        } catch {
+            throw "Field guide pack comparison failed: $guidePack and $reference. $_"
+        }
         # SmirkyCard reads its card scripts from beside the executable, as the
         # Win32 build places them.
         New-Item -ItemType Directory -Force -Path (Join-Path $Destination "smirkycard/Pictures") | Out-Null
@@ -439,12 +464,12 @@ if ($IsReleasePackage) {
             "The five StandaloneLoop applications run their UI tour repeatedly.`r`n" +
             "Open an application's folder and launch its executable.`r`n" +
             "Keep each executable with its folder: its LOG.TXT and resources belong there.`r`n" +
-            "Close a loop application's window to stop it. SimpleViewer and SimpleText remain interactive.`r`n" +
+            "Close a loop application's window to stop it. SimpleViewer, SimpleText and Field Guide remain interactive.`r`n" +
             "SmirkyCard (experimental) loads MAIN.JS beside it; its buttons open MINES.JS and VIEWER.JS.`r`n")
     }.GetNewClosure()
     Install-LokaPresentationStageDirectory `
         -StageRoot $stageRoot -Populate $populateRelease
-    Write-Output "Staged five autonomous loops plus SimpleViewer, SimpleText and SmirkyCard ($Architecture): $stageRoot"
+    Write-Output "Staged five autonomous loops plus SimpleViewer, SimpleText, Field Guide and SmirkyCard ($Architecture): $stageRoot"
     exit 0
 }
 

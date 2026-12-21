@@ -819,6 +819,9 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
             r"add_dependencies\(LokaStandaloneLoopWin32All\s+"
             r"LokaSimpleViewerWin32\s+LokaSimpleTextWin32\)",
         )
+        self.assertRegex(root_cmake,
+                         r"if\(TARGET LokaFieldGuideWin32\)\s+"
+                         r"add_dependencies\(LokaStandaloneLoopWin32All LokaFieldGuideWin32\)")
         source = pathlib.Path(
             PROJECT_DIR, "scripts/win32-standalone-flow.ps1"
         ).read_text()
@@ -835,7 +838,7 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
             '            (Join-Path $Destination "simpletext/LokaSimpleTextWin32.exe") $Architecture',
             'Assert-FileCopy $simpleText `\n'
             '            (Join-Path $Destination "simpletext/LokaSimpleTextWin32.exe")',
-            'SimpleViewer and SimpleText remain interactive.',
+            'SimpleViewer, SimpleText and Field Guide remain interactive.',
             'Staged five autonomous loops plus SimpleViewer, SimpleText',
         ):
             self.assertIn(fragment, release)
@@ -878,7 +881,7 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
             'Assert-FileCopy $smirkyCard `\n'
             '            (Join-Path $Destination "smirkycard/LokaSmirkyCardWin32.exe")',
             'SmirkyCard (experimental) loads MAIN.JS beside it',
-            'Staged five autonomous loops plus SimpleViewer, SimpleText and SmirkyCard',
+            'Staged five autonomous loops plus SimpleViewer, SimpleText, Field Guide and SmirkyCard',
         ):
             self.assertIn(fragment, release)
 

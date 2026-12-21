@@ -38,10 +38,29 @@ smirkycard_scripts() {
   done < "${FAKE_REPO}/example/SmirkyCard/disk-pictures.txt"
 }
 
+reference="${FAKE_REPO}/example/DocumentPage/PICTURES.LRP"
+mkdir -p "$(dirname "${reference}")" "${TEST_ROOT}/bin"
+cp "${REPO_DIR}/example/DocumentPage/PICTURES.LRP" "${reference}"
+export CC=target-cc CXX=target-cxx SDKROOT=target-sdk MACOSX_DEPLOYMENT_TARGET=target-version
+export OSX_SYSROOT=target-sysroot DEVELOPER_DIR=target-developer
+export LOKA_TEST_ORDER="${TEST_ROOT}/order"
+cat >"${TEST_ROOT}/bin/cmake" <<'CMAKE'
+#!/usr/bin/env bash
+set -eu
+[[ -z "${CC+x}${CXX+x}${SDKROOT+x}${MACOSX_DEPLOYMENT_TARGET+x}${ARCHS+x}${OSX_SYSROOT+x}${DEPLOYMENT_TARGET+x}${DEVELOPER_DIR+x}" ]] || {
+  echo "host CMake inherited the target environment" >&2
+  exit 1
+}
+echo "$*" >>"${LOKA_TEST_ORDER}"
+CMAKE
+chmod +x "${TEST_ROOT}/bin/cmake"
+export PATH="${TEST_ROOT}/bin:${PATH}"
+
 BUILD_LOG="${TEST_ROOT}/build.log"
 printf '%s\n' \
   '#!/usr/bin/env bash' \
   'set -euo pipefail' \
+  'echo "target $CC $CXX" >>"${LOKA_TEST_ORDER}"' \
   'printf "%s|%s|%s|%s\n" "${TARGET_SET:-}" "${ARCHS:-}" "${BUILD_DIR:-}" "${DEPLOYMENT_TARGET:-}" >"${LOKA_TEST_BUILD_LOG}"' \
   >"${FAKE_REPO}/scripts/macos/build-ub2.sh"
 chmod +x \
@@ -79,6 +98,9 @@ stage_fake_build() {
         printf '%s\n' "${marker}-assets" \
           >"${bundle_root}/Contents/Resources/ASSETS.LRP"
       fi
+      if [[ "${target_name}" == "LokaFieldGuideMacOS" ]]; then
+        cp "${reference}" "${bundle_root}/Contents/Resources/"
+      fi
       if [[ "${target_name}" == "LokaSmirkyCardMacOS" ]]; then
         while IFS= read -r script; do
           printf '%s\n' "${marker}-${script}" >"${bundle_root}/Contents/Resources/${script}"
@@ -99,12 +121,21 @@ BUILD_DIR="${BUILD_ROOT}" LOKA_TEST_BUILD_LOG="${BUILD_LOG}" \
   fail "the UB2 build did not select the complete standalone target set at the 10.13 floor"
 
 RELEASE_ROOT="${FAKE_REPO}/build/release/macos-ub2"
+expected_order="-S ${FAKE_REPO}/tools -B ${FAKE_REPO}/build/host-tools
+--build ${FAKE_REPO}/build/host-tools --target lrpc
+target target-cc target-cxx"
+[[ "$(cat "${LOKA_TEST_ORDER}")" == "${expected_order}" ]] ||
+  fail "expected one native lrpc build before the target build"
+guide_pack="LokaFieldGuideMacOS.app/Contents/Resources/PICTURES.LRP"
+cmp "${reference}" "${RELEASE_ROOT}/${guide_pack}" || fail "staged field guide pack differs"
+[[ -x "${RELEASE_ROOT}/LokaFieldGuideMacOS.app/Contents/MacOS/LokaFieldGuideMacOS" ]] ||
+  fail "the release omitted the field guide executable"
 [[ -x "${RELEASE_ROOT}/LokaSimpleTextMacOS.app/Contents/MacOS/LokaSimpleTextMacOS" ]] ||
   fail "the release omitted SimpleText"
 [[ "$(cat "${RELEASE_ROOT}/LokaSimpleTextMacOS.app/Contents/Info.plist")" == "metadata-LokaSimpleTextMacOS" ]] ||
   fail "the release lost SimpleText bundle metadata"
-[[ "$(find "${RELEASE_ROOT}" -maxdepth 1 -name '*.app' | wc -l | tr -d ' ')" == "8" ]] ||
-  fail "the release did not contain exactly eight application bundles"
+[[ "$(find "${RELEASE_ROOT}" -maxdepth 1 -name '*.app' | wc -l | tr -d ' ')" == "9" ]] ||
+  fail "the release did not contain exactly nine application bundles"
 [[ -x "${RELEASE_ROOT}/LokaSmirkyCardMacOS.app/Contents/MacOS/LokaSmirkyCardMacOS" ]] ||
   fail "the release omitted SmirkyCard"
 while IFS= read -r script; do
@@ -113,7 +144,7 @@ while IFS= read -r script; do
 done < <(smirkycard_scripts)
 grep -Fq 'LokaSmirkyCardMacOS (experimental) loads MAIN.JS from its bundle' "${RELEASE_ROOT}/README.txt" ||
   fail "the release README omitted SmirkyCard"
-grep -Fq 'LokaSimpleViewerMacOS and LokaSimpleTextMacOS remain interactive.' "${RELEASE_ROOT}/README.txt" ||
+grep -Fq 'LokaSimpleViewerMacOS, LokaSimpleTextMacOS and LokaFieldGuideMacOS remain interactive.' "${RELEASE_ROOT}/README.txt" ||
   fail "the release README omitted the interactive applications"
 [[ -x "${RELEASE_ROOT}/LokaSimpleViewerMacOS.app/Contents/MacOS/LokaSimpleViewerMacOS" ]] ||
   fail "the UB2 release omitted SimpleViewer"
@@ -150,6 +181,23 @@ set -e
 [[ "$(cat "${RELEASE_ROOT}/LokaSmirkyCardMacOS.app/Contents/Resources/CARD [ONE].JS")" == "custom-card" ]] ||
   fail "the release SmirkyCard bundle lost Resources/CARD [ONE].JS"
 
+built_pack="${BUILD_ROOT}/example/DocumentPage/${guide_pack}"
+touch "${RELEASE_ROOT}/prior-stage"
+for fault in different missing; do
+  if [[ "${fault}" == different ]]; then
+    printf 'X' | dd of="${built_pack}" bs=1 seek=4 conv=notrunc 2>/dev/null
+  else
+    rm "${built_pack}"
+  fi
+  if output="$(BUILD_DIR="${BUILD_ROOT}" LOKA_TEST_BUILD_LOG="${BUILD_LOG}" LOKA_LIPO_BIN="${FAKE_LIPO}" \
+    "${FAKE_REPO}/scripts/macos-standalone-release-ub2.sh" 2>&1)"; then
+    fail "accepted a ${fault} field guide pack"
+  fi
+  [[ "${output}" == *"${reference}"* && "${output}" == *"${guide_pack}"* ]] ||
+    fail "missing compared paths for ${fault} pack: ${output}"
+  [[ -f "${RELEASE_ROOT}/prior-stage" ]] || fail "replaced the previous stage"
+done
+cp "${reference}" "${built_pack}"
 cp "${RELEASE_ROOT}/README.txt" "${TEST_ROOT}/previous-readme"
 # A SmirkyCard bundle without one of its manifest scripts is refused.
 LAST_SCRIPT="$(smirkycard_scripts | tail -1)"

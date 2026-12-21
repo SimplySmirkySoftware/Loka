@@ -85,6 +85,12 @@ try {
     New-Item -ItemType Directory -Path $textDirectory | Out-Null
     $textExecutable = Join-Path $textDirectory "LokaSimpleTextWin32.exe"
     New-TestPe $textExecutable 0x61
+    $guideDirectory = Join-Path $BuildRoot "example/DocumentPage"
+    New-Item -ItemType Directory -Path $guideDirectory | Out-Null
+    $guideExecutable = Join-Path $guideDirectory "LokaFieldGuideWin32.exe"
+    New-TestPe $guideExecutable 0x63
+    $guidePack = Join-Path $ProjectDirectory "example/DocumentPage/PICTURES.LRP"
+    Copy-Item -LiteralPath $guidePack -Destination $guideDirectory
     $smirkyDirectory = Join-Path $BuildRoot "example/SmirkyCard"
     New-Item -ItemType Directory -Path $smirkyDirectory | Out-Null
     $smirkyExecutable = Join-Path $smirkyDirectory "LokaSmirkyCardWin32.exe"
@@ -223,6 +229,10 @@ try {
     Assert-BytesEqual $textExecutable `
         (Join-Path $StageRoot "simpletext/LokaSimpleTextWin32.exe") `
         "Release did not install SimpleText in its own directory."
+    Assert-BytesEqual $guidePack (Join-Path $StageRoot "fieldguide/PICTURES.LRP") `
+        "Release did not install the field guide pack."
+    Assert-BytesEqual $guideExecutable (Join-Path $StageRoot "fieldguide/LokaFieldGuideWin32.exe") `
+        "Release did not install the field guide executable."
     Assert-BytesEqual $smirkyExecutable `
         (Join-Path $StageRoot "smirkycard/LokaSmirkyCardWin32.exe") `
         "Release did not install SmirkyCard in its own directory."
@@ -236,7 +246,7 @@ try {
         throw "Release retained flat executables, shared sidecars, or stale Stage files."
     }
     $folders = @(Get-ChildItem -LiteralPath $StageRoot -Directory)
-    if ($folders.Count -ne 8) {
+    if ($folders.Count -ne 9) {
         throw "Release must contain one directory per application."
     }
     $transactionResidue = @(Get-ChildItem -LiteralPath $TestRoot -Force | Where-Object {
