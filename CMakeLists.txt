@@ -19,6 +19,7 @@ option(LOKA_MACOS_EXPLICIT_NO_ARC_FLAGS "Add explicit -fno-objc-arc flags to mac
 option(LOKA_MACOS_SUPPRESS_ARCLITE_LINK "Remove libarclite from generated macOS link settings" OFF)
 option(TEST_BUILD "Enable test build mode" OFF)
 option(LOKA_COMPILE_PINS "Register compile-refusal tests (Linux CI gate)" OFF)
+option(LOKA_SMIRKDOWN_EDIT "Build the SmirkdownEdit document editor example" OFF)
 option(LOKA_FIELD_GUIDE "Build the field guide document example, which needs lrpc (and LokaPictGen on Classic)" OFF)
 option(LOKA_PICTURE_PINS "Register the picture-pack pins, which need the host tools (lrpc, LokaPictGen)" OFF)
 option(LOKA_MAME_SCENARIOS "Register the MAME-backed scenario tests" OFF)
@@ -213,6 +214,10 @@ if(LOKA_CLASSIC_MAC)
   add_subdirectory(apple/toolbox)
 endif()
 
+if(LOKA_SMIRKDOWN_EDIT AND LOKA_MACOS AND LOKA_ENABLE_APPLE AND NOT CMAKE_CROSSCOMPILING)
+  add_subdirectory(example/SmirkdownEdit)
+endif()
+
 # Web registers the field guide before catalog finalization above.
 if(LOKA_FIELD_GUIDE AND (CMAKE_SYSTEM_NAME MATCHES "^Retro(68|PPC)$" OR
     (NOT CMAKE_CROSSCOMPILING AND (WIN32 OR (LOKA_MACOS AND LOKA_ENABLE_APPLE)))))
@@ -313,6 +318,17 @@ if(NOT WIN32 AND NOT APPLE AND NOT LOKA_CLASSIC_MAC)
     set_tests_properties(testDocumentImageParseBack PROPERTIES SKIP_RETURN_CODE 77)
 
     if(NOT CMAKE_CROSSCOMPILING)
+      add_executable(SmirkdownEditShell
+        ${PROJECT_SOURCE_DIR}/tests/SmirkdownEditShell.cpp
+        ${PROJECT_SOURCE_DIR}/tests/TestingHooks.cpp
+        ${LOKA_NULL_TEST_SOURCES})
+      target_include_directories(SmirkdownEditShell PRIVATE ${PROJECT_SOURCE_DIR}/example/SmirkdownEdit/src)
+      target_link_libraries(SmirkdownEditShell PRIVATE LokaCommonTesting)
+      set_target_properties(SmirkdownEditShell PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
+      target_compile_options(SmirkdownEditShell PRIVATE -fno-exceptions -fno-rtti)
+      loka_enable_warnings(SmirkdownEditShell)
+      add_test(NAME testSmirkdownEditShell COMMAND SmirkdownEditShell)
+
       # Boots the example's own config on the Null rail. The checked-in catalog
       # stands in for the generated Pictures.hpp, so no host tool is involved.
       add_executable(DocumentPageMapActivation

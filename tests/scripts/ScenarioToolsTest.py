@@ -1075,6 +1075,7 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
                 "Run (macOS Tutorial)",
                 "Run (macOS SmirkyCard)",
                 "Run (macOS FieldGuide)",
+                "Run (macOS SmirkdownEdit)",
                 "Run (Windows HelloWorld)",
                 "Run (Windows MineSweeper)",
                 "Run (Windows SimpleViewer)",
