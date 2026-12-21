@@ -248,8 +248,8 @@ namespace smirkdown
           .arm(SAVE_FOR_CLOSE, saveDialog)
           .otherwise(Fragment());
       c.declare(
-          VStack() << TextDocumentEditor(this->text_).attachment(this->attachment_).TEST_ID("SmirkdownEdit.Editor")
-                   << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
+          VStack() << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
+                   << TextDocumentEditor(this->text_).attachment(this->attachment_).TEST_ID("SmirkdownEdit.Editor")
                    << dialog);
     }
 
