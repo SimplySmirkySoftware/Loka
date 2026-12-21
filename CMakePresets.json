@@ -12,6 +12,7 @@
       "generator": "Ninja",
       "binaryDir": "build/macos/Debug",
       "cacheVariables": {
+        "LOKA_SMIRKDOWN_EDIT": "ON",
         "LOKA_FIELD_GUIDE": "ON",
         "LOKA_PICTURE_PINS": "ON",
         "CMAKE_BUILD_TYPE": "Debug",
@@ -45,6 +46,7 @@
       "inherits": "macos-debug",
       "binaryDir": "build/macos/Standalone/Debug",
       "cacheVariables": {
+        "LOKA_SMIRKDOWN_EDIT": "OFF",
         "LOKA_ENABLE_STANDALONE_TARGETS": "ON"
       }
     },
