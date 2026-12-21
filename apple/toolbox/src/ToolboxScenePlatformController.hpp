@@ -609,7 +609,7 @@ public:
   static void TextStateChangedThunk(void *userData);
 
 public:
-  /** Complete encoded advance query; only absent port or failed encoding refuses. */
+  /** Measures the static-display projection capped at 255 bytes. Refuses on absent port or failed encoding. */
   bool measureTextAdvance(const loka::app::TextStyle &style, const loka::core::String &text, short &width) const;
   /** Borrow the window's App-owned cache; absent ownership uses native measurement. */
   ToolboxCharWidthCache *charWidthCache() const

@@ -53,7 +53,8 @@ namespace
       ToolboxMacRomanDecode(native[i], scalar);
       if (offset == utf8.length())
         return false;
-      const ToolboxTextUnit unit = ToolboxNextTextUnit(utf8.bytes() + offset, utf8.length() - offset, false);
+      const ToolboxTextUnit unit =
+          ToolboxNextTextUnit(utf8.bytes() + offset, utf8.length() - offset, TOOLBOX_TEXT_ASCII);
       // The strict reader recovers malformed input as '?'; only the literal
       // ASCII '?' can round trip to that scalar.
       if (unit.scalar != scalar || (unit.scalar == '?' && utf8.bytes()[offset] != '?'))
@@ -348,7 +349,7 @@ bool ToolboxScenePlatformController::handleTextKey(char key)
     if (utf8.empty()) return true;
     std::size_t start = utf8.size() - 1;
     while (start && (static_cast<unsigned char>(utf8[start]) & 0xC0) == 0x80) --start;
-    const ToolboxTextUnit tail = ToolboxNextTextUnit(utf8.data() + start, utf8.size() - start, true);
+    const ToolboxTextUnit tail = ToolboxNextTextUnit(utf8.data() + start, utf8.size() - start, TOOLBOX_TEXT_ROMAN);
     // A malformed byte recovers as '?'; only a literal '?' may have that shape.
     if (tail.consumed != utf8.size() - start
         || (tail.scalar == '?' && utf8[start] != '?'))
