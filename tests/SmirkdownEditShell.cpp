@@ -206,6 +206,28 @@ namespace
     LOKA_VERIFY(status(root) == "Characters 7, words 2");
   }
 
+  void closeAskedBeforeMount()
+  {
+    NullPlatformContext context;
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    DocumentRoster<Document, kMaxDocuments> &documents = *app.root().props.documents();
+    const loka::core::ItemId first = documents.idAt(0);
+    const loka::core::ItemId next = documents.open(untitled());
+    LOKA_VERIFY(!next.isNone() && documents.close(first) == loka::core::EDIT_OK);
+
+    // Quit asks the first roster row even while its window is awaiting admission.
+    app.requestQuit();
+    const CloseAsk ask = documents.closeAsked().get();
+    LOKA_VERIFY(ask.id == next && documents.find(next) && !documents.find(next)->edited);
+    LOKA_VERIFY(app.adoptedWindows().size() == 1 && app.root().props.document() == first);
+    app.settle();
+    LOKA_VERIFY(app.adoptedWindows().size() == 2 && !documents.find(next) && app.liveCount() == 0);
+    LOKA_VERIFY(documents.closeAsked().get() == ask);
+  }
+
   void refusedAttachment()
   {
     NullPlatformContext context;
@@ -230,6 +252,7 @@ namespace
 
 int main()
 {
+  closeAskedBeforeMount();
   refusedAttachment();
   NullPlatformContext context;
   SmirkdownEditAppConfig config(&context);
@@ -246,8 +269,9 @@ int main()
   const Document *initial = documents.find(id);
   LOKA_VERIFY(initial && !initial->edited && initial->title.equals(loka::core::String("Untitled")));
   scene::Node *editor = find(&root, "SmirkdownEdit.Editor");
-  LOKA_VERIFY(editor && editor->nodeTypeKey() == scene::NodeTypeToken<TextDocumentEditorNode>()
-              && static_cast<TextDocumentEditorNode *>(editor)->props.presentation_.wrap());
+  LOKA_VERIFY(editor && editor->nodeTypeKey() == scene::NodeTypeToken<TextDocumentEditorNode>());
+  const TextViewPresentation &presentation = static_cast<TextDocumentEditorNode *>(editor)->props.presentation_;
+  LOKA_VERIFY(presentation.wrap() && !presentation.readOnly());
   const MenuDefinition *file = app.window(0).scene()->menuBar()->menusHead();
   while (file && !file->title.equals(loka::core::String("File")))
     file = file->nextInComposition;

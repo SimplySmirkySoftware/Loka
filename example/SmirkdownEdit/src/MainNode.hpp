@@ -182,7 +182,7 @@ namespace smirkdown
               PolicyScopeDefinition().destroyOnDetach()
               << ConfirmDialog(ConfirmDialogOptions(String::Literal("Save changes before closing this document?")))
                      .result(this->confirmResult_)
-                     .testId("SmirkdownEdit.ConfirmClose"));
+                     .TEST_ID("SmirkdownEdit.ConfirmClose"));
       c.declare(
           VStack() << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
                    << TextDocumentEditor(this->text_).attachment(this->attachment_).TEST_ID("SmirkdownEdit.Editor")
