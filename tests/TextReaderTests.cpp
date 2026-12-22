@@ -10,7 +10,20 @@
 #include "app/text/TextDocumentPublisher.hpp"
 #include <cstring>
 #include <vector>
-#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(NDEBUG)
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define LOKA_TEXT_CHUNK_PIN_ASAN 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__)
+#define LOKA_TEXT_CHUNK_PIN_ASAN 1
+#endif
+#if defined(__linux__) && !defined(NDEBUG) && !defined(LOKA_TEXT_CHUNK_PIN_ASAN)
+#define LOKA_TEXT_CHUNK_FORK_PIN 1
+#endif
+#ifdef LOKA_TEXT_CHUNK_FORK_PIN
+#include <cerrno>
+#include <cstdlib>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <signal.h>
@@ -532,28 +545,82 @@ void testTextChunkPendingAndStale()
 
 namespace
 {
-#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(NDEBUG)
-  int chunkQueryChildStatus(TextDocument &document, const TextChunk &chunk, unsigned long offset)
+  const char kExtentDiagnostic[] = "chunk exceeds this document's replacement extent";
+  const char kReplayDiagnostic[] = "interior replay contradicts the issued chunk";
+
+#ifdef LOKA_TEXT_CHUNK_FORK_PIN
+  struct ChunkChildResult
   {
+    int status;
+    std::string message;
+
+    bool matchesAssertion(const char *expected) const
+    {
+      return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT && message.find(expected) != std::string::npos;
+    }
+  };
+
+  struct ChunkQueryProbe
+  {
+    TextDocument &document;
+    const TextChunk &chunk;
+    unsigned long offset;
+
+    void operator()() const
+    {
+      TextPosition pos;
+      if (!document.queryPosition(chunk, offset, pos))
+        _exit(1);
+    }
+  };
+
+  template <class Probe> ChunkChildResult runChunkChild(Probe probe)
+  {
+    int output[2];
+    LOKA_VERIFY(pipe(output) == 0);
     const pid_t pid = fork();
     LOKA_VERIFY(pid >= 0);
     if (pid == 0)
     {
-      TextPosition pos;
-      _exit(document.queryPosition(chunk, offset, pos) ? 0 : 1);
+      close(output[0]);
+      if (dup2(output[1], STDERR_FILENO) < 0)
+        _exit(2);
+      if (output[1] != STDERR_FILENO)
+        close(output[1]);
+      probe();
+      _exit(0);
     }
-    int status = 0;
-    LOKA_VERIFY(waitpid(pid, &status, 0) == pid);
-    return status;
+    close(output[1]);
+    ChunkChildResult result;
+    char buffer[512];
+    ssize_t count;
+    do
+    {
+      count = read(output[0], buffer, sizeof buffer);
+      if (count > 0)
+        result.message.append(buffer, static_cast<std::size_t>(count));
+    } while (count > 0 || (count < 0 && errno == EINTR));
+    close(output[0]);
+    LOKA_VERIFY(count == 0);
+    pid_t waited;
+    do
+    {
+      waited = waitpid(pid, &result.status, 0);
+    } while (waited < 0 && errno == EINTR);
+    LOKA_VERIFY(waited == pid);
+    return result;
   }
 #endif
 
-  void checkChunkContradiction(TextDocument &document, const TextChunk &chunk, unsigned long offset)
+  void
+  checkChunkContradiction(TextDocument &document, const TextChunk &chunk, unsigned long offset, const char *expected)
   {
-#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(NDEBUG)
-    const int status = chunkQueryChildStatus(document, chunk, offset);
-    LOKA_VERIFY(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+#ifdef LOKA_TEXT_CHUNK_FORK_PIN
+    const ChunkQueryProbe probe = {document, chunk, offset};
+    const ChunkChildResult result = runChunkChild(probe);
+    LOKA_VERIFY(result.matchesAssertion(expected));
 #elif defined(NDEBUG)
+    (void)expected;
     std::puts("[skip] chunk assertion child requires debug assertions; checking release refusal instead.");
     const TextPosition sentinel = document.fact()->get().caret();
     LOKA_VERIFY(!sentinel.isNone());
@@ -563,6 +630,7 @@ namespace
     (void)document;
     (void)chunk;
     (void)offset;
+    (void)expected;
     std::puts("[skip] chunk assertion checks require a Linux debug build without AddressSanitizer.");
 #endif
   }
@@ -580,7 +648,7 @@ namespace
     b.body(targetBody);
     LOKA_VERIFY(b.text().fact()->get().textRevision() == a.text().fact()->get().textRevision());
     b.controller.unsupported = expected == TEXT_CHUNK_REFUSED_UNSUPPORTED;
-    checkChunkContradiction(b.text(), chunk, offset);
+    checkChunkContradiction(b.text(), chunk, offset, kReplayDiagnostic);
 #ifdef NDEBUG
     const std::vector<ReaderController::ChunkCall> &calls = b.controller.traffic;
     if (expected == TEXT_CHUNK_END)
@@ -606,11 +674,23 @@ void testTextChunkInteriorReplay()
   TextPosition pos;
   LOKA_VERIFY(a.text().queryPosition(chunk, n - 1, pos) && pos == native(a.text(), 5));
 
-#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(NDEBUG)
-  const int status = chunkQueryChildStatus(a.text(), chunk, n - 1);
+#ifdef LOKA_TEXT_CHUNK_FORK_PIN
+  const ChunkQueryProbe probe = {a.text(), chunk, n - 1};
+  const int status = runChunkChild(probe).status;
   LOKA_VERIFY(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 #else
   std::puts("[skip] chunk assertion child control requires a Linux debug build without AddressSanitizer.");
+#endif
+}
+
+void testTextChunkUnrelatedAbort()
+{
+#ifdef LOKA_TEXT_CHUNK_FORK_PIN
+  const ChunkChildResult result = runChunkChild(&std::abort);
+  LOKA_VERIFY(WIFSIGNALED(result.status) && WTERMSIG(result.status) == SIGABRT);
+  LOKA_VERIFY(!result.matchesAssertion(kExtentDiagnostic) && !result.matchesAssertion(kReplayDiagnostic));
+#else
+  std::puts("[skip] unrelated abort control requires a Linux debug build without AddressSanitizer.");
 #endif
 }
 
@@ -656,7 +736,7 @@ void testTextChunkReplacementExtent()
   replaceBody(b, "x");
   LOKA_VERIFY(b.text().fact()->get().textRevision() == a.text().fact()->get().textRevision());
   LOKA_VERIFY(b.text().fact()->get().queryChangedRange(start, end) && end == native(b.text(), 1));
-  checkChunkContradiction(b.text(), whole, 0);
+  checkChunkContradiction(b.text(), whole, 0, kExtentDiagnostic);
 #ifdef NDEBUG
   LOKA_VERIFY(b.controller.traffic.empty());
   TextReader range(a.text(), native(a.text(), 2), native(a.text(), 4));

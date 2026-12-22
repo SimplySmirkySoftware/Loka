@@ -22,6 +22,7 @@ void testTextChunkRangeAndLifetime();
 void testTextChunkRefusals();
 void testTextChunkPendingAndStale();
 void testTextChunkInteriorReplay();
+void testTextChunkUnrelatedAbort();
 void testTextChunkReplayAtEnd();
 void testTextChunkReplayPrematureEnd();
 void testTextChunkReplayInvalidRange();
