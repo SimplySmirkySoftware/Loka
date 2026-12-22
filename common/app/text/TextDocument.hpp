@@ -10,7 +10,7 @@ namespace loka
     {
       class TextDocumentReplyAccess;
       class TextDocumentViewAccess;
-    }
+    } // namespace detail
     namespace scene
     {
       class TextDocumentRegistration;
@@ -58,8 +58,10 @@ namespace loka
       bool queryUtf8Offset(const TextPosition &position, unsigned long &out) const;
       bool queryUtf16Offset(const TextPosition &position, unsigned long &out) const;
       bool queryPositionAtUtf8(unsigned long offset, TextPosition &out) const;
-      /** Position at a normalized byte boundary of a chunk issued by a reader of this document
-          (caller precondition). Refusal leaves out untouched. */
+      /** Position at a UTF-8 scalar boundary of the normalized chunk, expressed as a byte offset.
+          The chunk must come from this document, and its published replacement extent or an invalid
+          span during replay can reveal misuse (debug assertion, otherwise refusal).
+          Refusal leaves out untouched. */
       bool queryPosition(const TextChunk &chunk, unsigned long offset, TextPosition &out) const;
       bool queryOrder(const TextPosition &a, const TextPosition &b, int &out) const;
 
@@ -67,6 +69,7 @@ namespace loka
       TextDocument(const TextDocument &);
       TextDocument &operator=(const TextDocument &);
       bool canQuery() const;
+      static bool withinReplacementExtent(const TextChunk &chunk, const TextDocumentFact &fact);
       bool queryNativeOffset(const TextPosition &position, unsigned long &out) const;
       static TextPosition position(unsigned long revision, unsigned long offset)
       {

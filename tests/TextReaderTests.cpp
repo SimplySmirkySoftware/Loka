@@ -149,6 +149,21 @@ namespace
   {
     return TextPositionTestAccess::make(doc.fact()->get().textRevision(), offset);
   }
+  void replaceBody(ReaderFixture &f, const char *body)
+  {
+    loka::core::resource::Blob bytes = loka::core::resource::Blob::Create();
+    LOKA_VERIFY(bytes.tryAssign(reinterpret_cast<const unsigned char *>(body), std::strlen(body)));
+    bytes.sealBytes();
+    TextReplacement replacement;
+    LOKA_VERIFY(TextReplacement::FromUtf8(bytes, TextPlacement::End(), replacement) == TEXT_DOCUMENT_OK);
+    const unsigned long before = f.text().fact()->get().textRevision();
+    LOKA_VERIFY(f.text().replace(replacement) == POST_ACCEPTED);
+    f.app.reconcileAtCompletion();
+    LOKA_VERIFY(f.text().replaceReply()->get().kind() == Reply<TextReplacement>::GRANTED);
+    const TextDocumentFact &fact = f.text().fact()->get();
+    LOKA_VERIFY(fact.state() == TEXT_DOCUMENT_READY && fact.textRevision() == before + 1);
+    LOKA_VERIFY(fact.origin().revision() == fact.textRevision());
+  }
 } // namespace
 void testTextReaderChunks()
 {
@@ -426,7 +441,8 @@ void testTextChunkRangeAndLifetime()
     LOKA_VERIFY(range.read(out, 4, n, last) == TEXT_READ_MORE && std::string(out, n) == "\xf0\x9f\x98\x80");
     LOKA_VERIFY(f.text().queryPosition(first, 3, start) && start == native(f.text(), 7));
     LOKA_VERIFY(f.text().queryPosition(first, 4, start) && start == native(f.text(), 9));
-    LOKA_VERIFY(!f.text().queryPosition(last, 1, start) && start == native(f.text(), 9));
+    start = native(f.text(), 4);
+    LOKA_VERIFY(!f.text().queryPosition(last, 1, start) && start == native(f.text(), 4));
     LOKA_VERIFY(range.read(out, 4, n, last) == TEXT_READ_MORE && std::string(out, n) == "DEF\n");
     LOKA_VERIFY(range.read(out, 4, n, last) == TEXT_READ_END && n == 0);
     LOKA_VERIFY(f.text().queryPosition(last, 4, end) && end == native(f.text(), 17));
@@ -467,8 +483,11 @@ void testTextChunkRefusals()
   failTextChunkReads(1);
   LOKA_VERIFY(reader.read(out, 4, n, chunk) == TEXT_READ_REFUSED && n == 0);
   LOKA_VERIFY(f.text().queryPosition(chunk, 2, pos) && pos == native(f.text(), 2));
+  const TextPosition expectedCaret = native(f.text(), 3);
+  LOKA_VERIFY(f.text().fact()->get().caret() != expectedCaret);
   TextDocumentAccess::selection(f.text(), 3, 3);
   f.app.reconcileAtCompletion();
+  LOKA_VERIFY(f.text().fact()->get().caret() == expectedCaret);
   LOKA_VERIFY(f.text().queryPosition(chunk, 2, pos) && pos == native(f.text(), 2));
   TextDocumentAccess::uncommitted(f.text(), "marked");
   f.app.reconcileAtCompletion();
@@ -487,23 +506,68 @@ void testTextChunkPendingAndStale()
   LOKA_VERIFY(reader.read(out, 4, n, chunk) == TEXT_READ_MORE);
   const TextPosition before = native(f.text(), 3);
   TextPosition pos = before;
+  const TextChunk saved = chunk;
   TextDocumentAccess::body(f.text(), "same");
   LOKA_VERIFY(!f.text().queryPosition(chunk, n, pos) && pos == before);
   LOKA_VERIFY(!f.text().queryPosition(chunk, 2, pos) && pos == before);
   f.app.reconcileAtCompletion();
+  LOKA_VERIFY(!f.text().queryPosition(saved, 0, pos) && pos == before);
   LOKA_VERIFY(reader.read(out, 4, n, chunk) == TEXT_READ_REFUSED);
-  LOKA_VERIFY(!f.text().queryPosition(chunk, 0, pos) && pos == before);
 
   TextReader fresh(f.text());
   LOKA_VERIFY(fresh.read(out, 4, n, chunk) == TEXT_READ_MORE);
-  loka::core::resource::Blob bytes = loka::core::resource::Blob::Create();
-  LOKA_VERIFY(bytes.tryAssign(reinterpret_cast<const unsigned char *>(out), n));
-  bytes.sealBytes();
-  TextReplacement replacement;
-  LOKA_VERIFY(TextReplacement::FromUtf8(bytes, TextPlacement::End(), replacement) == TEXT_DOCUMENT_OK);
-  LOKA_VERIFY(f.text().replace(replacement) == POST_ACCEPTED);
-  f.app.reconcileAtCompletion();
+  LOKA_VERIFY(std::string(out, n) == "same");
+  replaceBody(f, "same");
   LOKA_VERIFY(!f.text().queryPosition(chunk, 2, pos) && pos == before);
+}
+
+void testTextChunkReplacementExtent()
+{
+  ReaderFixture a;
+  replaceBody(a, "abcd");
+  TextReader reader(a.text());
+  char out[4];
+  unsigned long n;
+  TextChunk whole;
+  LOKA_VERIFY(reader.read(out, sizeof out, n, whole) == TEXT_READ_MORE && n == 4);
+  TextPosition start, end;
+  LOKA_VERIFY(a.text().fact()->get().queryChangedRange(start, end) && end == native(a.text(), 4));
+  LOKA_VERIFY(a.text().queryPosition(whole, 4, end) && end == native(a.text(), 4));
+
+#ifdef NDEBUG
+  TextReader range(a.text(), native(a.text(), 2), end);
+  TextChunk suffix;
+  LOKA_VERIFY(range.read(out, sizeof out, n, suffix) == TEXT_READ_MORE && n == 2);
+  ReaderFixture b;
+  replaceBody(b, "x");
+  LOKA_VERIFY(b.text().fact()->get().textRevision() == a.text().fact()->get().textRevision());
+  LOKA_VERIFY(b.text().fact()->get().queryChangedRange(start, end) && end == native(b.text(), 1));
+  const TextPosition sentinel = end;
+  const std::size_t calls = b.controller.traffic.size();
+  LOKA_VERIFY(!b.text().queryPosition(whole, 4, end) && end == sentinel);
+  LOKA_VERIFY(!b.text().queryPosition(suffix, 0, end) && end == sentinel);
+  LOKA_VERIFY(b.controller.traffic.size() == calls);
+  TextDocumentAccess::selection(b.text(), 0, 0);
+  b.app.reconcileAtCompletion();
+  LOKA_VERIFY(!b.text().fact()->get().queryChangedRange(start, end));
+  LOKA_VERIFY(!b.text().queryPosition(whole, 2, end) && end == sentinel);
+  LOKA_VERIFY(b.controller.traffic.size() == calls + 1);
+#else
+  std::puts("[skip] foreign chunk spans assert in debug; recovery runs in testing-release");
+#endif
+
+  TextDocumentAccess::selection(a.text(), 0, 0);
+  a.app.reconcileAtCompletion();
+  LOKA_VERIFY(!a.text().fact()->get().queryChangedRange(start, end));
+  LOKA_VERIFY(a.text().queryPosition(whole, 4, end) && end == native(a.text(), 4));
+
+  // This edit covers only the first byte. The chunk still spans the whole body.
+  TextDocumentAccess::edit(a.text(), TextChangedRange(0, 1, 1));
+  a.app.reconcileAtCompletion();
+  TextReader edited(a.text());
+  LOKA_VERIFY(edited.read(out, sizeof out, n, whole) == TEXT_READ_MORE && n == 4);
+  LOKA_VERIFY(a.text().fact()->get().queryChangedRange(start, end) && end == native(a.text(), 1));
+  LOKA_VERIFY(a.text().queryPosition(whole, 4, end) && end == native(a.text(), 4));
 }
 
 void testTextChunkHeadingStarts()

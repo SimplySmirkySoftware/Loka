@@ -21,6 +21,7 @@ void testTextChunkReplay();
 void testTextChunkRangeAndLifetime();
 void testTextChunkRefusals();
 void testTextChunkPendingAndStale();
+void testTextChunkReplacementExtent();
 void testTextChunkHeadingStarts();
 void testTextChunkDoor();
 void testTextPublisherDocumentDestroyedDuringCommit();

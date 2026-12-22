@@ -85,21 +85,22 @@ namespace loka
           }
         }
       }
-      bool recoverNative(scene::TextStoreRow &row,
-                         unsigned long &cursor,
-                         unsigned long end,
-                         unsigned long bytes,
-                         char (&scratch)[kQueryScratchBytes])
+      scene::TextChunkResult recoverNative(scene::TextStoreRow &row,
+                                           unsigned long &cursor,
+                                           unsigned long end,
+                                           unsigned long bytes,
+                                           char (&scratch)[kQueryScratchBytes])
       {
         while (bytes)
         {
           const unsigned long capacity = bytes < sizeof scratch ? bytes : sizeof scratch;
           unsigned long n = 0;
-          if (row.controller().readTextChunk(row, cursor, end, scratch, capacity, n) != scene::TEXT_CHUNK_PROGRESS)
-            return false;
+          const scene::TextChunkResult result = row.controller().readTextChunk(row, cursor, end, scratch, capacity, n);
+          if (result != scene::TEXT_CHUNK_PROGRESS)
+            return result;
           bytes -= n;
         }
-        return true;
+        return scene::TEXT_CHUNK_PROGRESS;
       }
     } // namespace
     bool TextDocument::queryLength(unsigned long &out) const
@@ -151,23 +152,43 @@ namespace loka
         return false;
       unsigned long cursor = 0;
       char scratch[kQueryScratchBytes];
-      if (!recoverNative(*this->registration_.remote()->store(), cursor, scene::kTextNativeEnd, bytes, scratch))
+      if (recoverNative(*this->registration_.remote()->store(), cursor, scene::kTextNativeEnd, bytes, scratch)
+          != scene::TEXT_CHUNK_PROGRESS)
         return false;
       out = position(this->fact()->get().textRevision(), cursor);
       return true;
     }
+    bool TextDocument::withinReplacementExtent(const TextChunk &chunk, const TextDocumentFact &fact)
+    {
+      TextPosition start, end;
+      if (!fact.textRevision() || fact.origin().revision() != fact.textRevision()
+          || !fact.queryChangedRange(start, end))
+        return true;
+      // A successful chunk has ordered native endpoints, so its end bounds both.
+      return chunk.nativeEnd_ <= end.offset_;
+    }
     bool TextDocument::queryPosition(const TextChunk &chunk, unsigned long offset, TextPosition &out) const
     {
-      if (!this->canQuery() || !chunk.bytes_ || chunk.revision_ != this->fact()->get().textRevision()
-          || offset > chunk.bytes_)
+      if (!this->canQuery())
         return false;
+      const TextDocumentFact &fact = this->fact()->getRef();
+      if (!chunk.bytes_ || chunk.revision_ != fact.textRevision() || offset > chunk.bytes_)
+        return false;
+      if (!withinReplacementExtent(chunk, fact))
+      {
+        assert(false && "chunk exceeds this document's replacement extent");
+        return false;
+      }
       unsigned long cursor = chunk.nativeStart_;
       if (offset == chunk.bytes_)
         cursor = chunk.nativeEnd_;
       else if (offset != 0)
       {
         char scratch[kQueryScratchBytes];
-        if (!recoverNative(*this->registration_.remote()->store(), cursor, chunk.nativeEnd_, offset, scratch))
+        const scene::TextChunkResult result =
+            recoverNative(*this->registration_.remote()->store(), cursor, chunk.nativeEnd_, offset, scratch);
+        assert(result != scene::TEXT_CHUNK_REFUSED_RANGE && "invalid chunk span for this document");
+        if (result != scene::TEXT_CHUNK_PROGRESS)
           return false;
       }
       out = position(chunk.revision_, cursor);
@@ -213,14 +234,16 @@ namespace loka
         if (beginningPrefix < n)
         {
           beginning = before;
-          if (!recoverNative(row, beginning, scene::kTextNativeEnd, beginningPrefix, scratch)
-              || !recoverNative(row, beginning, scene::kTextNativeEnd, 1, scratch))
+          if (recoverNative(row, beginning, scene::kTextNativeEnd, beginningPrefix, scratch)
+                  != scene::TEXT_CHUNK_PROGRESS
+              || recoverNative(row, beginning, scene::kTextNativeEnd, 1, scratch) != scene::TEXT_CHUNK_PROGRESS)
             return false;
         }
         if (separatorPrefix < n)
         {
           unsigned long separator = before;
-          if (!recoverNative(row, separator, scene::kTextNativeEnd, separatorPrefix, scratch))
+          if (recoverNative(row, separator, scene::kTextNativeEnd, separatorPrefix, scratch)
+              != scene::TEXT_CHUNK_PROGRESS)
             return false;
           start = position(this->fact()->get().textRevision(), beginning);
           end = position(this->fact()->get().textRevision(), separator);
