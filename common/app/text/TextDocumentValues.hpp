@@ -81,6 +81,31 @@ namespace loka
       friend struct testing::TextPositionTestAccess;
     };
 
+    /** Native span and normalized byte count of one successful read at one revision. */
+    class TextChunk
+    {
+    public:
+      TextChunk()
+          : nativeStart_(0),
+            nativeEnd_(0),
+            bytes_(0),
+            revision_(0)
+      {
+      }
+
+    private:
+      TextChunk(unsigned long start, unsigned long end, unsigned long bytes, unsigned long revision)
+          : nativeStart_(start),
+            nativeEnd_(end),
+            bytes_(bytes),
+            revision_(revision)
+      {
+      }
+      unsigned long nativeStart_, nativeEnd_, bytes_, revision_;
+      friend class TextReader;
+      friend class TextDocument;
+    };
+
     /** Result of taking a document caret request. */
     enum TextRequestResult
     {
