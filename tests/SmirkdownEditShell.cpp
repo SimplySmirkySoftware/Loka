@@ -5,6 +5,11 @@
 #include "support/TestVerify.hpp"
 #include "support/LokaAllocFailure.hpp"
 #include <algorithm>
+#include <unistd.h>
+#include <cerrno>
+#include <sys/stat.h>
+#include "app/text/Utf8Scan.hpp"
+#include "testing/app/TextDocumentFileTestHooks.hpp"
 #include "support/TextDocumentAccess.hpp"
 #include "testing/app/AppTestAccess.hpp"
 #include "testing/scene/SceneTestFlow.hpp"
@@ -17,6 +22,36 @@ public:
   static TextDocument &document(MainNode &root)
   {
     return root.text_;
+  }
+  static loka::core::State<Dialog> &dialog(MainNode &root)
+  {
+    return *root.dialog_.state();
+  }
+  // The whole Keyed generation retires even if the inner arm loses its policy.
+  // Inspect the declaration separately from the presentation-lifetime pins.
+  static void checkDialogPolicy(MainNode &root)
+  {
+    scene::NodeComposition declaration;
+    root.declareDialog(declaration);
+    scene::IBranchSeatDefinition *seat = declaration.root()->asBranchSeatDefinition();
+    unsigned arm;
+    LOKA_VERIFY(seat && seat->selectArm(arm));
+    scene::IBranchPolicyScopeDefinition *scope = seat->armDefinition(arm)->asBranchPolicyScopeDefinition();
+    LOKA_VERIFY(scope && scope->branchPolicies().destroyOnDetach);
+  }
+  static void complete(MainNode &root, const loka::file::File &file, TextDocumentResult result)
+  {
+    loka::core::Operation turn;
+    loka::core::StateTrackerGuard guard(root.tracker());
+    root.completeSave(root.dialog_.get(), *root.liveRow(), file, root.text_.fact()->get().textRevision(), result);
+  }
+  static loka::core::String notice(MainNode &root)
+  {
+    return root.notice_.get();
+  }
+  static void onNextNotice(MainNode &root, void (*callback)(void *), void *data)
+  {
+    root.notice_.state()->bind(callback, data, false, true);
   }
   static Snapshot snapshot(MainNode &root)
   {
@@ -55,6 +90,48 @@ namespace
     return bytes;
   }
 
+  typedef DocumentRoster<Document, kMaxDocuments> Rows;
+
+  class CountingRoster : public Rows
+  {
+  public:
+    CountingRoster()
+        : declines(0)
+    {
+    }
+    virtual void declineClose(const CloseAsk &ask)
+    {
+      ++this->declines;
+      Rows::declineClose(ask);
+    }
+    unsigned declines;
+  };
+
+  // The shipping configuration owns a concrete roster. Mount the same root
+  // against a forwarding roster for tests that distinguish calls from publications.
+  class CountingConfig : public AppConfigurable
+  {
+  public:
+    explicit CountingConfig(PlatformContext *context)
+        : AppConfigurable(context)
+    {
+      this->rows.open(untitled());
+    }
+    virtual void compose(AppComposition &c)
+    {
+      c << DocumentWindows(this->rows, &window, this);
+    }
+    CountingRoster rows;
+
+  private:
+    static WindowProps window(loka::core::ItemId id, const Document &, void *data)
+    {
+      CountingConfig &config = *static_cast<CountingConfig *>(data);
+      return WindowProps().visible(true).scene(scene::Boundary<MainNode>(
+          MainProps().platformContext(config.getPlatformContext()).documents(&config.rows).document(id)));
+    }
+  };
+
   class AppFixture : public NullApp
   {
   public:
@@ -84,7 +161,7 @@ namespace
     {
       return *static_cast<MainNode *>(loka::dsl::testing::SceneTestAccess::rootBoundary(*this->window(index).scene()));
     }
-    void command(FileCommand cmd, unsigned index = 0)
+    void dispatch(FileCommand cmd, unsigned index = 0)
     {
       NullWindow *window = &this->window(index);
       NullMenuAttachment &menu = window->scenePlatformController()->menuAttachment();
@@ -94,18 +171,44 @@ namespace
         loka::core::Operation turn;
         menu.dispatch(3 + cmd, window); // About and Quit precede File.
       }
+    }
+    void command(FileCommand cmd, unsigned index = 0)
+    {
+      this->dispatch(cmd, index);
       this->settle();
+    }
+    OpenFileDialogProps chooser(unsigned index = 0)
+    {
+      scene::Node *node = find(&this->root(index), "SmirkdownEdit.Save");
+      LOKA_VERIFY(node && node->asOpenFileDialogNode());
+      return node->asOpenFileDialogNode()->props;
+    }
+    DialogResultTransport::Registration *
+    seal(const OpenFileDialogProps &props, const FileChooserResult &answer, unsigned index = 0)
+    {
+      NullWindow &w = this->window(index);
+      DialogResultTransport::Registration *registration = w.dialogResults().reserve(props);
+      DialogResultTransport::ReturnPort port(registration);
+      LOKA_VERIFY(port.seal(answer) == &w);
+      return registration;
+    }
+    void choose(const FileChooserResult &answer, unsigned index = 0)
+    {
+      DialogResultTransport::Registration *registration = this->seal(this->chooser(index), answer, index);
+      this->settle();
+      delete registration;
     }
     void confirm(const ConfirmResult &answer, unsigned index = 0)
     {
       scene::Node *node = find(&this->root(index), "SmirkdownEdit.ConfirmClose");
       LOKA_VERIFY(node && node->asConfirmDialogNode());
-      {
-        loka::core::Operation turn;
-        loka::core::StateTrackerGuard guard(this->root(index).tracker());
-        node->asConfirmDialogNode()->props.result_.set(answer, true);
-      }
+      NullWindow &w = this->window(index);
+      DialogResultTransport::ConfirmRegistration *registration =
+          w.dialogResults().reserve(node->asConfirmDialogNode()->props);
+      DialogResultTransport::ConfirmReturnPort port(registration);
+      LOKA_VERIFY(port.seal(answer) == &w);
       this->settle();
+      delete registration;
     }
     CloseAsk ask(unsigned index = 0)
     {
@@ -118,6 +221,755 @@ namespace
       return documents.closeAsked().get();
     }
   };
+
+  typedef FileChooserResult Choice;
+
+  Choice target(const char *name)
+  {
+    return Choice::File(loka::file::File::Application() << loka::file::File(name));
+  }
+
+  std::string savedBytes(const std::string &path)
+  {
+    std::FILE *file = std::fopen(path.c_str(), "rb");
+    LOKA_VERIFY(file);
+    std::string result;
+    int c;
+    while ((c = std::fgetc(file)) != EOF)
+      result += static_cast<char>(c);
+    LOKA_VERIFY(!std::ferror(file) && std::fclose(file) == 0);
+    return result;
+  }
+
+  // This callback runs inside delivery, before App applies the pending scene.
+  void reenterSaveAs(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    LOKA_VERIFY(Shell::dialog(app.root()).get().kind() == Dialog::NONE);
+    LOKA_VERIFY(app.chooser().options_.defaultName().equals(loka::core::String("Untitled.md")));
+    app.dispatch(SAVE_AS_DOCUMENT);
+  }
+
+  void checkPublishingArm(void *data)
+  {
+    MainNode &root = *static_cast<MainNode *>(data);
+    LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::SAVE_AS);
+  }
+
+  void beforeFailureNotice(void *data)
+  {
+    MainNode &root = *static_cast<MainNode *>(data);
+    LOKA_VERIFY(root.props.documents()->find(root.props.document())->edited && Shell::notice(root).empty());
+    checkPublishingArm(data);
+  }
+  void afterFailureNotice(void *data)
+  {
+    MainNode &root = *static_cast<MainNode *>(data);
+    LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::NONE
+                && Shell::notice(root).equals(loka::core::String("Not saved. The file may be incomplete.")));
+  }
+  class ChooserRetirement : public scene::NodeContext
+  {
+  public:
+    explicit ChooserRetirement(bool &retired)
+        : retired_(retired)
+    {
+    }
+    virtual void onFactChanged(scene::NodeLifecycleFact, scene::NodeLifecycleFact next)
+    {
+      if (next == scene::NODE_FACT_RETIRED)
+      {
+        LOKA_VERIFY(this->owner()->lifecycleFact() == next);
+        this->retired_ = true;
+      }
+    }
+
+  private:
+    bool &retired_;
+  };
+
+  struct CloseDuringSave
+  {
+    explicit CloseDuringSave(AppFixture &fixture)
+        : app(fixture)
+    {
+    }
+    AppFixture &app;
+    CloseAsk ask;
+
+    static void raise(void *data)
+    {
+      CloseDuringSave &probe = *static_cast<CloseDuringSave *>(data);
+      MainNode &root = probe.app.root();
+      LOKA_VERIFY(Shell::notice(root).equals(loka::core::String("Not saved. The file may be incomplete.")));
+      LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::NONE
+                  && root.props.documents()->find(root.props.document())->edited);
+      probe.app.window(0).simulateCloseAsked();
+      probe.ask = root.props.documents()->closeAsked().get();
+      LOKA_VERIFY(probe.ask.id == root.props.document() && Shell::dialog(root).get().ask() == probe.ask);
+    }
+    static void afterChoice(void *data)
+    {
+      AppFixture &app = static_cast<CloseDuringSave *>(data)->app;
+      LOKA_VERIFY(find(&app.root(), "SmirkdownEdit.Save") && !find(&app.root(), "SmirkdownEdit.ConfirmClose"));
+      raise(data);
+    }
+    void cancelMounted()
+    {
+      MainNode &root = this->app.root();
+      LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::CONFIRM && Shell::dialog(root).get().ask() == this->ask);
+      this->app.settle();
+      LOKA_VERIFY(find(&root, "SmirkdownEdit.ConfirmClose") && !this->ask.id.isNone());
+      LOKA_VERIFY(root.props.documents()->closeAnswer().get() != CloseAnswer(this->ask.id, this->ask.seq));
+      this->app.confirm(ConfirmResult::Cancel());
+      LOKA_VERIFY(root.props.documents()->closeAnswer().get() == CloseAnswer(this->ask.id, this->ask.seq)
+                  && !find(&root, "SmirkdownEdit.ConfirmClose") && root.props.documents()->find(this->ask.id));
+    }
+  };
+
+  // The writer's one-shot between-pass hook lets the fixture change invocation
+  // without recursively admitting a window during I/O.
+  void cancelBetweenPasses(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    app.chooser().result_.set(Choice::Canceled(), true);
+    LOKA_VERIFY(Shell::dialog(app.root()).get().kind() == Dialog::NONE);
+  }
+  void reopenBetweenPasses(void *data)
+  {
+    cancelBetweenPasses(data);
+    static_cast<AppFixture *>(data)->dispatch(SAVE_AS_DOCUMENT);
+  }
+  void savePins()
+  {
+    char directory[] = "smirkdown-save-XXXXXX";
+    LOKA_VERIFY(mkdtemp(directory));
+    const std::string a = std::string(directory) + "/alpha.md";
+    const std::string b = std::string(directory) + "/beta.md";
+    const Choice alpha = target("alpha.md"), beta = target("beta.md");
+    NullPlatformContext context;
+    context.setApplicationDirectory(loka::core::String(directory));
+    CountingConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    TextDocument &text = Shell::document(root);
+    DocumentRoster<Document, kMaxDocuments> &rows = *root.props.documents();
+    const loka::core::ItemId id = root.props.document();
+    const std::string body = "before\n\xc3\xa9\n";
+    Store::body(text, body);
+    app.settle();
+    app.command(SAVE_DOCUMENT);
+    Shell::checkDialogPolicy(root);
+    OpenFileDialogProps props = app.chooser();
+    LOKA_VERIFY(props.options_.purpose() == FILE_DIALOG_SAVE
+                && props.options_.filterPolicy() == FILE_DIALOG_FILTER_ALL_FILES_TEXT
+                && props.options_.defaultName().equals(loka::core::String("Untitled.md")));
+    loka::core::EmitterState reenter;
+    reenter.bind(&reenterSaveAs, &app, false);
+    bool retired = false;
+    scene::Node *chooser = find(&root, "SmirkdownEdit.Save");
+    LOKA_VERIFY(!chooser->getContext() && chooser->adoptContext(new ChooserRetirement(retired)));
+    props.onResult_ = &reenter;
+    DialogResultTransport::Registration *first = app.seal(props, alpha);
+    loka::core::State<loka::core::ListRevision> &revision =
+        const_cast<loka::core::State<loka::core::ListRevision> &>(rows.revision());
+    revision.bind(&checkPublishingArm, &root, false);
+    app.settle();
+    revision.unbind(&checkPublishingArm, &root);
+    delete first;
+    chooser = find(&root, "SmirkdownEdit.Save");
+    LOKA_VERIFY(retired && chooser && chooser->lifecycleFact() == scene::NODE_FACT_ATTACHED);
+    LOKA_VERIFY(savedBytes(a) == body && !rows.find(id)->edited && rows.find(id)->destination.compare(alpha.item) == 0
+                && rows.find(id)->title.equals(loka::core::String("alpha.md")));
+    LOKA_VERIFY(app.chooser().options_.defaultName().equals(rows.find(id)->title));
+    // Retained props refresh redeclares root bindings while the delivered choice still occupies its channel.
+    {
+      loka::core::Operation turn;
+      LOKA_VERIFY(scene::Boundary<MainNode>(root.props).applyPropsToNode(&root));
+    }
+    app.settle();
+    LOKA_VERIFY(find(&root, "SmirkdownEdit.Save"));
+    app.choose(Choice::Canceled());
+    LOKA_VERIFY(!find(&root, "SmirkdownEdit.Save"));
+
+    app.command(SAVE_AS_DOCUMENT);
+    app.choose(beta);
+    LOKA_VERIFY(rows.find(id)->destination.compare(beta.item) == 0 && savedBytes(b) == body
+                && !find(&root, "SmirkdownEdit.Save"));
+    app.command(SAVE_AS_DOCUMENT);
+    LOKA_VERIFY(app.chooser().options_.defaultName().equals(loka::core::String("beta.md")));
+    app.choose(alpha);
+    LOKA_VERIFY(std::remove(b.c_str()) == 0);
+    const Choice refusals[] = {Choice::Canceled(), Choice(), Choice::Error(17), Choice::Folder(beta.item)};
+    for (unsigned i = 0; i < sizeof(refusals) / sizeof(refusals[0]); ++i)
+    {
+      app.command(SAVE_AS_DOCUMENT);
+      app.choose(refusals[i]);
+      LOKA_VERIFY(!find(&root, "SmirkdownEdit.Save") && !rows.find(id)->edited
+                  && rows.find(id)->destination.compare(alpha.item) == 0 && savedBytes(a) == body
+                  && access(b.c_str(), F_OK) == -1);
+      if (refusals[i].kind == Choice::RESULT_ERROR)
+        LOKA_VERIFY(status(root).find("Save dialog failed.") != std::string::npos);
+    }
+
+    for (unsigned i = 0; i < 2; ++i)
+    {
+      Store::uncommitted(text, "");
+      app.settle();
+      if (!i)
+      {
+        app.command(NEW_DOCUMENT);
+        LOKA_VERIFY(rows.count() == 2);
+        app.command(CLOSE_DOCUMENT, 1);
+      }
+      if (!i)
+      {
+        std::FILE *sentinel = std::fopen(a.c_str(), "wb");
+        LOKA_VERIFY(sentinel && std::fputs("marked sentinel", sentinel) >= 0 && std::fclose(sentinel) == 0);
+      }
+      app.command(i ? SAVE_AS_DOCUMENT : SAVE_DOCUMENT);
+      LOKA_VERIFY(savedBytes(a) == "marked sentinel");
+      LOKA_VERIFY(status(root).find("Not now") != std::string::npos && !find(&root, "SmirkdownEdit.Save"));
+      Store::uncommitted(text, 0);
+      app.settle();
+      LOKA_VERIFY(status(root).find("Not now") == std::string::npos);
+    }
+
+    app.command(SAVE_AS_DOCUMENT);
+    scene::Node *mounted = find(&root, "SmirkdownEdit.Save");
+    Store::uncommitted(text, "");
+    app.settle();
+    const CloseAsk busy = app.ask();
+    app.command(SAVE_DOCUMENT);
+    app.command(SAVE_AS_DOCUMENT);
+    LOKA_VERIFY(rows.closeAnswer().get() == CloseAnswer(id, busy.seq) && find(&root, "SmirkdownEdit.Save") == mounted
+                && status(root).find("Not now") == std::string::npos);
+    app.choose(beta);
+    LOKA_VERIFY(!find(&root, "SmirkdownEdit.Save") && status(root).find("Not now") != std::string::npos
+                && access(b.c_str(), F_OK) == -1 && savedBytes(a) == "marked sentinel" && !rows.find(id)->edited);
+    Store::uncommitted(text, 0);
+    app.settle();
+    app.command(SAVE_AS_DOCUMENT);
+    app.choose(alpha); // own destination is allowed
+    LOKA_VERIFY(!rows.find(id)->edited && Shell::notice(root).empty());
+
+    // Pass one reads the small document then END. Pass two fails after B was truncated.
+    app.command(SAVE_AS_DOCUMENT);
+    revision.bind(&beforeFailureNotice, &root, false);
+    Shell::dialog(root).bind(&afterFailureNotice, &root, false, true);
+    testing::failTextChunkReadsAfter(2, 1);
+    const unsigned beforeClose = config.rows.declines;
+    CloseDuringSave trailingClose(app);
+    loka::core::EmitterState afterChoice;
+    afterChoice.bind(&CloseDuringSave::afterChoice, &trailingClose, false);
+    OpenFileDialogProps failingChooser = app.chooser();
+    failingChooser.onResult_ = &afterChoice;
+    DialogResultTransport::Registration *failure = app.seal(failingChooser, beta);
+    app.settle();
+    delete failure;
+    revision.unbind(&beforeFailureNotice, &root);
+    LOKA_VERIFY(rows.find(id)->edited && rows.find(id)->destination.compare(alpha.item) == 0
+                && rows.find(id)->title.equals(loka::core::String("alpha.md")) && savedBytes(b).empty());
+    LOKA_VERIFY(status(root).find("Not saved. The file may be incomplete.") != std::string::npos);
+    Shell::checkDialogPolicy(root);
+    LOKA_VERIFY(find(&root, "SmirkdownEdit.ConfirmClose")
+                    ->asConfirmDialogNode()
+                    ->props.options_.message()
+                    .equals(loka::core::String("Save changes to alpha.md?")));
+    LOKA_VERIFY(config.rows.declines == beforeClose);
+    trailingClose.cancelMounted();
+    LOKA_VERIFY(config.rows.declines == beforeClose + 1);
+    Store::body(text, "fresh");
+    app.settle();
+    app.command(SAVE_DOCUMENT);
+    LOKA_VERIFY(savedBytes(a) == "fresh" && savedBytes(b).empty() && !rows.find(id)->edited
+                && status(root).find("Not saved") == std::string::npos);
+
+    // Real first-pass refusal preserves the trusted checkpoint and both destinations.
+    app.command(SAVE_AS_DOCUMENT);
+    testing::failTextChunkReads(1);
+    app.choose(beta);
+    LOKA_VERIFY(!rows.find(id)->edited && savedBytes(b).empty() && savedBytes(a) == "fresh"
+                && status(root).find("Not saved. Out of memory.") != std::string::npos);
+
+    const TextDocumentResult failures[] = {TEXT_DOCUMENT_OPEN_FAILED,
+                                           TEXT_DOCUMENT_FLUSH_FAILED,
+                                           TEXT_DOCUMENT_PREPARE_FAILED,
+                                           TEXT_DOCUMENT_CLOSE_FAILED};
+    for (unsigned i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i)
+    {
+      if (failures[i] == TEXT_DOCUMENT_FLUSH_FAILED)
+      {
+        struct stat device;
+        if (stat("/dev/full", &device) != 0)
+        {
+          LOKA_VERIFY(errno == ENOENT);
+          std::puts("[skip] /dev/full absent: real SmirkdownEdit FLUSH_FAILED");
+          continue;
+        }
+        LOKA_VERIFY(S_ISCHR(device.st_mode));
+      }
+      app.command(SAVE_AS_DOCUMENT);
+      if (failures[i] == TEXT_DOCUMENT_OPEN_FAILED)
+        app.choose(target("missing/child.md"));
+      else if (failures[i] == TEXT_DOCUMENT_FLUSH_FAILED)
+      {
+        LOKA_VERIFY(symlink("/dev/full", (std::string(directory) + "/full").c_str()) == 0);
+        app.choose(target("full"));
+        LOKA_VERIFY(unlink((std::string(directory) + "/full").c_str()) == 0);
+      }
+      else
+        Shell::complete(root, beta.item, failures[i]); // Generic prepare always succeeds; no fclose failure injector.
+      LOKA_VERIFY(rows.find(id)->edited && rows.find(id)->destination.compare(alpha.item) == 0
+                  && status(root).find("Not saved. The file may be incomplete.") != std::string::npos);
+      app.dispatch(CLOSE_DOCUMENT);
+      LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::CONFIRM);
+      app.settle();
+      app.confirm(ConfirmResult::Cancel());
+      app.command(SAVE_DOCUMENT);
+      LOKA_VERIFY(!rows.find(id)->edited && status(root).find("Not saved") == std::string::npos);
+    }
+
+    app.command(SAVE_AS_DOCUMENT);
+    Shell::complete(root, beta.item, TEXT_DOCUMENT_CAPACITY);
+    app.settle();
+    LOKA_VERIFY(!rows.find(id)->edited && rows.find(id)->destination.compare(alpha.item) == 0
+                && !find(&root, "SmirkdownEdit.Save")
+                && Shell::notice(root).equals(loka::core::String("Not saved. Document error ")
+                                              + loka::core::String::FromInt(TEXT_DOCUMENT_CAPACITY)));
+
+    Store::body(text, "latest");
+    app.settle();
+    LOKA_VERIFY(rows.find(id)->edited && rows.find(id)->destination.compare(alpha.item) == 0
+                && rows.find(id)->title.equals(loka::core::String("alpha.md")));
+    app.command(SAVE_DOCUMENT);
+    LOKA_VERIFY(savedBytes(a) == "latest" && !rows.find(id)->edited);
+
+    app.command(SAVE_AS_DOCUMENT);
+    testing::observeTextDocumentSavePasses(&cancelBetweenPasses, &app);
+    app.choose(beta);
+    LOKA_VERIFY(rows.find(id)->destination.compare(beta.item) == 0
+                && rows.find(id)->title.equals(loka::core::String("beta.md")));
+    app.command(SAVE_AS_DOCUMENT);
+    const Dialog initiating = Shell::dialog(root).get();
+    testing::observeTextDocumentSavePasses(&reopenBetweenPasses, &app);
+    app.choose(alpha);
+    LOKA_VERIFY(rows.find(id)->destination.compare(alpha.item) == 0
+                && Shell::dialog(root).get().kind() == Dialog::SAVE_AS && Shell::dialog(root).get() != initiating
+                && find(&root, "SmirkdownEdit.Save"));
+    app.choose(Choice::Canceled());
+    LOKA_VERIFY(savedBytes(b) == "latest");
+
+    app.command(NEW_DOCUMENT);
+    Store::body(Shell::document(app.root(1)), "second");
+    app.settle();
+    app.command(SAVE_AS_DOCUMENT, 1);
+    const OpenFileDialogProps secondProps = app.chooser(1);
+    app.choose(target("alpha.md"), 1);
+    LOKA_VERIFY(savedBytes(a) == "latest" && rows.find(rows.idAt(1))->edited
+                && !rows.find(rows.idAt(1))->hasDestination()
+                && status(app.root(1)).find("That file is open in another window.") != std::string::npos
+                && !find(&app.root(1), "SmirkdownEdit.Save"));
+
+    // A stale channel delivered under CONFIRM cannot perform Save As or consume the ask.
+    app.ask(1);
+    DialogResultTransport::Registration *stale = app.seal(secondProps, beta, 1);
+    app.settle();
+    delete stale;
+    LOKA_VERIFY(savedBytes(b) == "latest" && find(&app.root(1), "SmirkdownEdit.ConfirmClose"));
+    {
+      loka::core::Operation turn;
+      LOKA_VERIFY(scene::Boundary<MainNode>(app.root(1).props).applyPropsToNode(&app.root(1)));
+    }
+    app.settle();
+    LOKA_VERIFY(find(&app.root(1), "SmirkdownEdit.ConfirmClose"));
+    const ConfirmDialogProps confirm = find(&app.root(1), "SmirkdownEdit.ConfirmClose")->asConfirmDialogNode()->props;
+    DialogResultTransport::ConfirmRegistration *noChoice = app.window(1).dialogResults().reserve(confirm);
+    {
+      DialogResultTransport::ConfirmReturnPort port(noChoice);
+      LOKA_VERIFY(!port.seal(ConfirmResult::none()));
+    }
+    delete noChoice;
+    {
+      loka::core::Operation turn;
+      // Transport rejects NONE. Exercise the defensive exit at the mounted channel.
+      ConfirmDialogProps mountedProps = confirm;
+      mountedProps.result_.set(ConfirmResult::none(), true);
+    }
+    app.settle();
+    LOKA_VERIFY(!find(&app.root(1), "SmirkdownEdit.ConfirmClose"));
+    app.ask(1);
+    app.confirm(ConfirmResult::Error(9), 1);
+    LOKA_VERIFY(status(app.root(1)).find("Confirmation dialog failed.") != std::string::npos
+                && !find(&app.root(1), "SmirkdownEdit.ConfirmClose"));
+    app.command(SAVE_AS_DOCUMENT, 1);
+    DialogResultTransport::ConfirmRegistration *wrong = app.window(1).dialogResults().reserve(confirm);
+    DialogResultTransport::ConfirmReturnPort wrongPort(wrong);
+    LOKA_VERIFY(wrongPort.seal(ConfirmResult::Discard()) == &app.window(1));
+    app.settle();
+    delete wrong;
+    LOKA_VERIFY(app.liveCount() == 2 && app.chooser(1).options_.purpose() == FILE_DIALOG_SAVE);
+
+    Store::body(Shell::document(app.root(1)), std::string(1100, 'x') + "\xff");
+    app.settle();
+    app.choose(beta, 1);
+    LOKA_VERIFY(status(app.root(1)).find("Not saved. Not a text file.") != std::string::npos
+                && rows.find(rows.idAt(1))->edited && savedBytes(b) == "latest");
+    Store::body(Shell::document(app.root(1)), "second");
+    app.settle();
+    app.command(SAVE_AS_DOCUMENT, 1);
+    // H11 seals the real window return port while live, then removes the roster row before admission.
+    std::FILE *sentinel = std::fopen(b.c_str(), "wb");
+    LOKA_VERIFY(sentinel && std::fputs("withdrawn", sentinel) >= 0 && std::fclose(sentinel) == 0);
+    DialogResultTransport::Registration *pending = app.seal(app.chooser(1), beta, 1);
+    LOKA_VERIFY(rows.close(rows.idAt(1)) == loka::core::EDIT_OK);
+    app.settle();
+    delete pending;
+    LOKA_VERIFY(savedBytes(b) == "withdrawn" && app.liveCount() == 1 && rows.count() == 1);
+    LOKA_VERIFY(std::remove(a.c_str()) == 0 && std::remove(b.c_str()) == 0 && rmdir(directory) == 0);
+  }
+
+  struct WriteObservers
+  {
+    AppFixture &app;
+    const CountingRoster &rows;
+    bool chooser, fail;
+    unsigned busyAsks;
+    CloseAsk releaseAsk;
+
+    void askWhileBusy()
+    {
+      MainNode &root = this->app.root();
+      const CloseAsk previous = this->rows.closeAsked().get();
+      ++this->busyAsks;
+      this->app.window(0).simulateCloseAsked();
+      const CloseAsk ask = this->rows.closeAsked().get();
+      LOKA_VERIFY(ask.id == root.props.document() && ask.seq != previous.seq);
+      LOKA_VERIFY(this->rows.declines == this->busyAsks
+                  && this->rows.closeAnswer().get() == CloseAnswer(ask.id, ask.seq) && this->rows.find(ask.id));
+    }
+
+    static void row(void *data)
+    {
+      WriteObservers &probe = *static_cast<WriteObservers *>(data);
+      LOKA_VERIFY(probe.busyAsks == 0);
+      probe.askWhileBusy();
+    }
+    static void notice(void *data)
+    {
+      WriteObservers &probe = *static_cast<WriteObservers *>(data);
+      LOKA_VERIFY(probe.busyAsks == 1);
+      probe.askWhileBusy();
+    }
+    static void released(void *data)
+    {
+      WriteObservers &probe = *static_cast<WriteObservers *>(data);
+      MainNode &root = probe.app.root();
+      const CountingRoster &rows = probe.rows;
+      const loka::core::ItemId id = root.props.document();
+      LOKA_VERIFY(probe.busyAsks == 2 && Shell::dialog(root).get().kind() == Dialog::NONE);
+      LOKA_VERIFY(rows.find(id)->edited == probe.fail
+                  && Shell::notice(root).equals(probe.fail
+                                                    ? loka::core::String("Not saved. The file may be incomplete.")
+                                                    : loka::core::String()));
+      probe.app.dispatch(NEW_DOCUMENT);
+      LOKA_VERIFY(rows.count() == 2 && rows.find(id));
+      const CloseAsk previous = rows.closeAsked().get();
+      probe.app.window(0).simulateCloseAsked();
+      probe.releaseAsk = rows.closeAsked().get();
+      LOKA_VERIFY(probe.releaseAsk.id == id && probe.releaseAsk.seq != previous.seq && probe.rows.declines == 2);
+    }
+    static void bindDuringWrite(void *data)
+    {
+      WriteObservers &probe = *static_cast<WriteObservers *>(data);
+      MainNode &root = probe.app.root();
+      const Dialog invocation = Shell::dialog(root).get();
+      LOKA_VERIFY(invocation.kind() == (probe.chooser ? Dialog::SAVE_AS : Dialog::WRITING));
+      probe.app.dispatch(NEW_DOCUMENT);
+      LOKA_VERIFY(root.props.documents()->count() == 1 && Shell::dialog(root).get() == invocation);
+      const_cast<loka::core::State<loka::core::ListRevision> &>(root.props.documents()->revision())
+          .bind(&row, data, false, true);
+      Shell::onNextNotice(root, &notice, data);
+      Shell::dialog(root).bind(&released, data, false, true);
+      if (probe.fail)
+        testing::failTextChunkReads(1);
+    }
+  };
+
+  void asksDuringWrite(bool chooser, bool fail)
+  {
+    char directory[] = "smirkdown-observers-XXXXXX";
+    LOKA_VERIFY(mkdtemp(directory));
+    const std::string path = std::string(directory) + "/file.md";
+    NullPlatformContext context;
+    context.setApplicationDirectory(loka::core::String(directory));
+    CountingConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    Store::body(Shell::document(root), "saved body");
+    app.settle();
+    app.command(SAVE_DOCUMENT);
+    app.choose(target("file.md"));
+    const DocumentRoster<Document, kMaxDocuments> &rows = *root.props.documents();
+    // Ensure both failure and success change the notice and actually notify.
+    app.command(SAVE_AS_DOCUMENT);
+    app.choose(Choice::Error(1));
+    WriteObservers probe = {app, config.rows, chooser, fail, 0, CloseAsk::none()};
+    testing::observeTextDocumentSavePasses(&WriteObservers::bindDuringWrite, &probe);
+    if (probe.chooser)
+    {
+      app.command(SAVE_AS_DOCUMENT);
+      app.choose(target("file.md"));
+    }
+    else
+      app.command(SAVE_DOCUMENT);
+    LOKA_VERIFY(probe.busyAsks == 2 && probe.rows.declines == 2 && !probe.releaseAsk.id.isNone());
+    if (fail)
+    {
+      LOKA_VERIFY(rows.find(probe.releaseAsk.id) && Shell::dialog(root).get().ask() == probe.releaseAsk
+                  && find(&root, "SmirkdownEdit.ConfirmClose"));
+      app.confirm(ConfirmResult::Cancel());
+      LOKA_VERIFY(probe.rows.declines == 3
+                  && rows.closeAnswer().get() == CloseAnswer(probe.releaseAsk.id, probe.releaseAsk.seq)
+                  && rows.find(probe.releaseAsk.id)->edited && !find(&root, "SmirkdownEdit.ConfirmClose"));
+    }
+    else
+      LOKA_VERIFY(!rows.find(probe.releaseAsk.id) && rows.count() == 1 && app.liveCount() == 1);
+    LOKA_VERIFY(savedBytes(path) == (fail ? "" : "saved body"));
+    LOKA_VERIFY(std::remove(path.c_str()) == 0 && rmdir(directory) == 0);
+  }
+
+  // Section 2.7: keep this window's roster update on the stack solely to exercise
+  // the example's refusal branch. Pumping admission here would deliver too late.
+  void duringRosterUpdate(MainNode &root, void (*action)(void *), void *data)
+  {
+    Rows &rows = *root.props.documents();
+    const loka::core::ItemId id = root.props.document();
+    const_cast<loka::core::State<loka::core::ListRevision> &>(rows.revision()).bind(action, data, false, true);
+    loka::core::Operation turn;
+    LOKA_VERIFY(rows.update(id, *rows.find(id)) == loka::core::EDIT_OK);
+  }
+
+  void askOnClose(void *data)
+  {
+    static_cast<AppFixture *>(data)->window(0).simulateCloseAsked();
+  }
+
+  void discardDuringUpdate(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    ConfirmDialogProps props = find(&app.root(), "SmirkdownEdit.ConfirmClose")->asConfirmDialogNode()->props;
+    props.result_.set(ConfirmResult::Discard(), true);
+  }
+
+  void askAtDiscardRelease(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    MainNode &root = app.root();
+    Rows &rows = *root.props.documents();
+    app.window(0).simulateCloseAsked();
+    const CloseAsk fresh = rows.closeAsked().get();
+    LOKA_VERIFY(!rows.find(root.props.document())
+                || (fresh.id == root.props.document() && rows.closeAnswer().get() == CloseAnswer(fresh.id, fresh.seq)
+                    && Shell::dialog(root).get().kind() != Dialog::CONFIRM));
+  }
+
+  void confirmDuringRemoval(void *data)
+  {
+    MainNode &root = *static_cast<MainNode *>(data);
+    LOKA_VERIFY(!root.props.documents()->find(root.props.document())
+                && Shell::dialog(root).get().kind() == Dialog::CONFIRM);
+  }
+
+  void removalPins()
+  {
+    NullPlatformContext context;
+    CountingConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    CountingRoster &rows = config.rows;
+    const loka::core::ItemId id = root.props.document();
+    const loka::core::State<CloseAnswer> &answer = rows.closeAnswer();
+    // A clean native ask has no mounted confirmation from which to recover its sequence.
+    duringRosterUpdate(root, &askOnClose, &app);
+    const CloseAsk clean = rows.closeAsked().get();
+    LOKA_VERIFY(clean.id == id && rows.declines == 1 && answer.get() == CloseAnswer(id, clean.seq) && rows.find(id));
+
+    Store::body(Shell::document(root), "edited");
+    app.settle();
+    const CloseAsk canceled = app.ask();
+    const unsigned beforeCancel = rows.declines;
+    app.confirm(ConfirmResult::Cancel());
+    LOKA_VERIFY(rows.declines == beforeCancel + 1 && answer.get() == CloseAnswer(id, canceled.seq) && rows.find(id));
+
+    const CloseAsk original = app.ask();
+    const unsigned beforeBusy = rows.declines;
+    const CloseAsk busy = app.ask(); // The latest ask differs from the one the mounted confirmation carries.
+    LOKA_VERIFY(rows.declines == beforeBusy + 1 && answer.get() == CloseAnswer(busy.id, busy.seq));
+    const unsigned beforeDiscard = rows.declines;
+    duringRosterUpdate(root, &discardDuringUpdate, &app);
+    app.settle();
+    LOKA_VERIFY(rows.declines == beforeDiscard + 1 && answer.get() == CloseAnswer(original.id, original.seq)
+                && rows.find(id) && Shell::dialog(root).get().kind() == Dialog::NONE
+                && !find(&root, "SmirkdownEdit.ConfirmClose"));
+
+    const unsigned beforeAccepted = rows.declines;
+    app.ask();
+    Shell::dialog(root).bind(&askAtDiscardRelease, &app, false, true);
+    const_cast<loka::core::State<loka::core::ListRevision> &>(rows.revision())
+        .bind(&confirmDuringRemoval, &root, false, true);
+    app.confirm(ConfirmResult::Discard());
+    LOKA_VERIFY(!rows.find(id) && app.liveCount() == 0 && rows.declines == beforeAccepted);
+  }
+
+  void withdrawAtWriting(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    MainNode &root = app.root();
+    LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::WRITING);
+    LOKA_VERIFY(root.props.documents()->close(root.props.document()) == loka::core::EDIT_OK);
+  }
+
+  void retargetAtWriting(void *data)
+  {
+    MainNode &root = static_cast<AppFixture *>(data)->root();
+    LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::WRITING);
+    Document row = *root.props.documents()->find(root.props.document());
+    row.destination = target("other.md").item;
+    LOKA_VERIFY(root.props.documents()->update(root.props.document(), row) == loka::core::EDIT_OK);
+  }
+
+  void markAtWriting(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    MainNode &root = app.root();
+    LOKA_VERIFY(Shell::dialog(root).get().kind() == Dialog::WRITING);
+    TextDocument &text = Shell::document(root);
+    Store::uncommitted(text, "");
+    Store::complete(app.window(0).scene()->textDocuments(), *app.window(0).scenePlatformController());
+    LOKA_VERIFY(text.fact()->get().state() == TEXT_DOCUMENT_MARKED);
+  }
+
+#ifdef NDEBUG
+  void chooseDuringUpdate(void *data)
+  {
+    // Section 2.7 E1 violation: use the mounted result channel to reach the
+    // refused update without recursively admitting the window.
+    static_cast<AppFixture *>(data)->chooser().result_.set(target("other.md"), true);
+  }
+#endif
+
+  void writeEntryPins()
+  {
+    char directory[] = "smirkdown-entry-XXXXXX";
+    LOKA_VERIFY(mkdtemp(directory));
+    const std::string path = std::string(directory) + "/old.md";
+    NullPlatformContext context;
+    context.setApplicationDirectory(loka::core::String(directory));
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    Rows &rows = *root.props.documents();
+    const loka::core::ItemId id = root.props.document();
+    Store::body(Shell::document(root), "sentinel");
+    app.settle();
+    app.command(SAVE_DOCUMENT);
+    app.choose(target("old.md"));
+    Store::body(Shell::document(root), "replacement");
+    app.settle();
+    Shell::dialog(root).bind(&markAtWriting, &app, false, true);
+    app.command(SAVE_DOCUMENT);
+    LOKA_VERIFY(savedBytes(path) == "sentinel" && status(root).find("Not now") != std::string::npos
+                && Shell::dialog(root).get().kind() == Dialog::NONE);
+    Store::uncommitted(Shell::document(root), 0);
+    app.settle();
+
+#ifdef NDEBUG
+    app.command(SAVE_AS_DOCUMENT);
+    duringRosterUpdate(root, &chooseDuringUpdate, &app);
+    app.settle();
+    const std::string other = std::string(directory) + "/other.md";
+    LOKA_VERIFY(savedBytes(other) == "replacement" && savedBytes(path) == "sentinel"
+                && root.props.documents()->find(root.props.document())->destination.compare(target("old.md").item)
+                       == 0);
+    LOKA_VERIFY(Shell::notice(root).equals(
+        loka::core::String("Saved, but this window could not record the new file. Use Save As again.")));
+    app.command(CLOSE_DOCUMENT);
+    LOKA_VERIFY(rows.find(id) && find(&root, "SmirkdownEdit.ConfirmClose"));
+    app.confirm(ConfirmResult::Cancel());
+    LOKA_VERIFY(std::remove(other.c_str()) == 0);
+#else
+    std::puts("[skip] changed-destination projection refusal asserts in debug; recovery runs in testing-release");
+#endif
+
+    Shell::dialog(root).bind(&retargetAtWriting, &app, false, true);
+    app.command(SAVE_DOCUMENT);
+    LOKA_VERIFY(savedBytes(path) == "sentinel" && Shell::dialog(root).get().kind() == Dialog::NONE);
+    Document row = *rows.find(id);
+    row.destination = target("old.md").item;
+    LOKA_VERIFY(rows.update(id, row) == loka::core::EDIT_OK);
+    Shell::dialog(root).bind(&withdrawAtWriting, &app, false, true);
+    app.dispatch(SAVE_DOCUMENT);
+    LOKA_VERIFY(!rows.find(id) && Shell::dialog(root).get().kind() == Dialog::NONE && savedBytes(path) == "sentinel");
+    app.settle();
+    LOKA_VERIFY(app.liveCount() == 0 && std::remove(path.c_str()) == 0 && rmdir(directory) == 0);
+  }
+
+  // Section 2.7: this existing R-B pin enters B through its mounted menu while A's roster update still owns
+  // publication.
+  void failOtherWindowSave(void *data)
+  {
+    AppFixture &app = *static_cast<AppFixture *>(data);
+    testing::failTextChunkReadsAfter(2, 1);
+    app.dispatch(SAVE_DOCUMENT, 1);
+  }
+
+  void nestedSaveProjection()
+  {
+    char directory[] = "smirkdown-reentrant-XXXXXX";
+    LOKA_VERIFY(mkdtemp(directory));
+    const std::string a = std::string(directory) + "/a.md", b = std::string(directory) + "/b.md";
+    NullPlatformContext context;
+    context.setApplicationDirectory(loka::core::String(directory));
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    app.command(NEW_DOCUMENT);
+    for (unsigned i = 0; i < 2; ++i)
+    {
+      Store::body(Shell::document(app.root(i)), i ? "B contents" : "A contents");
+      app.settle();
+      app.command(SAVE_DOCUMENT, i);
+      app.choose(target(i ? "b.md" : "a.md"), i);
+    }
+    MainNode &other = app.root(1);
+    const loka::core::ItemId id = other.props.document();
+    DocumentRoster<Document, kMaxDocuments> &rows = *other.props.documents();
+    LOKA_VERIFY(!rows.find(id)->edited && savedBytes(b) == "B contents");
+    Store::body(Shell::document(app.root()), "A changed");
+    app.settle();
+    const_cast<loka::core::State<loka::core::ListRevision> &>(rows.revision())
+        .bind(&failOtherWindowSave, &app, false, true);
+    app.dispatch(SAVE_DOCUMENT);
+    LOKA_VERIFY(savedBytes(a) == "A changed" && savedBytes(b).empty() && !rows.find(id)->edited);
+    LOKA_VERIFY(Shell::notice(other).equals(loka::core::String("Not saved. The file may be incomplete.")));
+    app.command(CLOSE_DOCUMENT, 1);
+    LOKA_VERIFY(rows.find(id) && !rows.find(id)->edited && find(&other, "SmirkdownEdit.ConfirmClose"));
+    app.confirm(ConfirmResult::Cancel(), 1);
+    Store::selection(Shell::document(other), 1, 1);
+    app.settle();
+    LOKA_VERIFY(rows.find(id)->edited && rows.find(id)->destination.compare(target("b.md").item) == 0);
+    LOKA_VERIFY(std::remove(a.c_str()) == 0 && std::remove(b.c_str()) == 0 && rmdir(directory) == 0);
+  }
 
   void capturePins(MainNode &root, AppFixture &app)
   {
@@ -230,6 +1082,12 @@ namespace
     {
       if (!this->body)
         return NullScenePlatformController::readTextChunk(row, offset, end, out, capacity, written);
+      std::size_t scalars = 0;
+      if (offset == 0 && !Utf8Scan(this->body->data(), this->body->size(), scalars))
+      {
+        written = 0;
+        return scene::TEXT_CHUNK_REFUSED_MALFORMED;
+      }
       if (end == scene::kTextNativeEnd)
         end = static_cast<unsigned long>(this->body->size());
       LOKA_VERIFY(offset <= end && end <= this->body->size());
@@ -253,6 +1111,42 @@ namespace
       return new NullWindow(this, props, &this->chunks);
     }
   };
+
+  void cleanMalformedChoice()
+  {
+    char directory[] = "smirkdown-validation-XXXXXX";
+    LOKA_VERIFY(mkdtemp(directory));
+    ByteChunkContext context;
+    context.setApplicationDirectory(loka::core::String(directory));
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    const Choice a = target("original.md"), b = target("other.md");
+    const std::string original = std::string(directory) + "/original.md";
+    const std::string other = std::string(directory) + "/other.md";
+    Store::body(Shell::document(root), "keep");
+    app.settle();
+    app.command(SAVE_DOCUMENT);
+    app.choose(a);
+    LOKA_VERIFY(!root.props.documents()->find(root.props.document())->edited && savedBytes(original) == "keep");
+    std::FILE *sentinel = std::fopen(other.c_str(), "wb");
+    LOKA_VERIFY(sentinel && std::fputs("untouched", sentinel) >= 0 && std::fclose(sentinel) == 0);
+
+    const std::string malformed("bad\xff");
+    app.command(SAVE_AS_DOCUMENT);
+    context.chunks.body = &malformed;
+    app.choose(b);
+    context.chunks.body = 0;
+    const Document *row = root.props.documents()->find(root.props.document());
+    LOKA_VERIFY(row && !row->edited && row->destination.compare(a.item) == 0
+                && row->title.equals(loka::core::String("original.md")));
+    LOKA_VERIFY(status(root).find("Not saved. Not a text file.") != std::string::npos
+                && !find(&root, "SmirkdownEdit.Save"));
+    LOKA_VERIFY(savedBytes(original) == "keep" && savedBytes(other) == "untouched");
+    LOKA_VERIFY(std::remove(original.c_str()) == 0 && std::remove(other.c_str()) == 0 && rmdir(directory) == 0);
+  }
 
   void streamingCapture()
   {
@@ -314,6 +1208,23 @@ namespace
     LOKA_VERIFY(documents.closeAsked().get() == ask);
   }
 
+  void saveWithoutStore()
+  {
+    NullPlatformContext context;
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    testing::failTextStoreCreations(1);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    LOKA_VERIFY(!Store::store(Shell::document(root)));
+    app.command(SAVE_DOCUMENT);
+    app.choose(target("unavailable.md"));
+    LOKA_VERIFY(status(root).find("Not saved. The document is unavailable.") != std::string::npos
+                && !root.props.documents()->find(root.props.document())->edited && !find(&root, "SmirkdownEdit.Save"));
+    app.command(CLOSE_DOCUMENT);
+    LOKA_VERIFY(!app.liveCount());
+  }
   void refusedAttachment()
   {
     NullPlatformContext context;
@@ -338,6 +1249,16 @@ namespace
 
 int main()
 {
+  removalPins();
+  writeEntryPins();
+  nestedSaveProjection();
+  cleanMalformedChoice();
+  saveWithoutStore();
+  asksDuringWrite(false, true);
+  asksDuringWrite(false, false);
+  asksDuringWrite(true, true);
+  asksDuringWrite(true, false);
+  savePins();
   streamingCapture();
   closeAskedBeforeMount();
   refusedAttachment();
@@ -363,7 +1284,11 @@ int main()
   while (file && !file->title.equals(loka::core::String("File")))
     file = file->nextInComposition;
   LOKA_VERIFY(file && file->itemsHead() && file->itemsHead()->title.equals(loka::core::String("New")));
-  const MenuItemDefinition *close = file->itemsHead()->nextInComposition;
+  const MenuItemDefinition *save = file->itemsHead()->nextInComposition;
+  LOKA_VERIFY(save && save->title.equals(loka::core::String("Save")) && save->shortcutKey == 's');
+  const MenuItemDefinition *saveAs = save->nextInComposition;
+  LOKA_VERIFY(saveAs && saveAs->title.equals(loka::core::String("Save As...")) && !saveAs->shortcutKey);
+  const MenuItemDefinition *close = saveAs->nextInComposition;
   LOKA_VERIFY(close && close->title.equals(loka::core::String("Close")) && !close->nextInComposition);
   LOKA_VERIFY(file->nextInComposition && file->nextInComposition->title.equals(loka::core::String("Edit")));
   capturePins(root, app);
@@ -428,13 +1353,13 @@ int main()
       app.settle();
       LOKA_VERIFY(otherText.fact()->get().state() == TEXT_DOCUMENT_MARKED);
       app.command(CLOSE_DOCUMENT, 1);
-      LOKA_VERIFY(status(other).find("Not now") != std::string::npos);
+      LOKA_VERIFY(status(other).find("Not now") == std::string::npos);
     }
     app.confirm(ConfirmResult::Save(), 1);
     LOKA_VERIFY(app.liveCount() == 2 && documents.find(initiating.id) && documents.find(initiating.id)->edited);
     LOKA_VERIFY(documents.closeAnswer().get() == CloseAnswer(initiating.id, initiating.seq));
     LOKA_VERIFY(Store::committedText(otherText) == "keep this text" && !find(&other, "SmirkdownEdit.ConfirmClose"));
-    LOKA_VERIFY(status(other).find("Saving is not available in this build.") != std::string::npos);
+    LOKA_VERIFY(status(other).find(composing ? "Not now" : "Use Save first, then close.") != std::string::npos);
     LOKA_VERIFY(status(root) == unchangedStatus);
   }
   Store::uncommitted(otherText, 0);
