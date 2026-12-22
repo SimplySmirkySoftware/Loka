@@ -129,8 +129,8 @@ then plays the native role. It is still the only copy.
   - A successful read can return a `TextChunk`. Ask for
     `queryPosition(chunk, offset, out)` at a UTF-8 scalar boundary of the
     normalized chunk, expressed as a byte offset. The chunk must come from
-    the queried document, and its published replacement extent or an invalid
-    span during replay can reveal misuse (debug assertion, otherwise refusal).
+    the queried document, and the kernel detects some violations
+    (debug assertion, otherwise refusal).
     The chunk survives its reader and requires the same revision.
     Refusal leaves `out` untouched.
   - There is no position arithmetic.

@@ -439,6 +439,9 @@ void testTextChunkRangeAndLifetime()
     TextReader range(f.text(), native(f.text(), 4), native(f.text(), 17));
     LOKA_VERIFY(range.read(out, 4, n, first) == TEXT_READ_MORE && std::string(out, n) == "ABC\n");
     LOKA_VERIFY(range.read(out, 4, n, last) == TEXT_READ_MORE && std::string(out, n) == "\xf0\x9f\x98\x80");
+    const std::size_t calls = f.controller.traffic.size();
+    LOKA_VERIFY(f.text().queryPosition(first, 0, start) && start == native(f.text(), 4));
+    LOKA_VERIFY(f.controller.traffic.size() == calls);
     LOKA_VERIFY(f.text().queryPosition(first, 3, start) && start == native(f.text(), 7));
     LOKA_VERIFY(f.text().queryPosition(first, 4, start) && start == native(f.text(), 9));
     start = native(f.text(), 4);
@@ -519,6 +522,35 @@ void testTextChunkPendingAndStale()
   LOKA_VERIFY(std::string(out, n) == "same");
   replaceBody(f, "same");
   LOKA_VERIFY(!f.text().queryPosition(chunk, 2, pos) && pos == before);
+}
+
+void testTextChunkInteriorReplay()
+{
+  ReaderFixture a;
+  a.body("abcdef");
+  TextReader reader(a.text());
+  char out[6];
+  unsigned long n;
+  TextChunk chunk;
+  LOKA_VERIFY(reader.read(out, sizeof out, n, chunk) == TEXT_READ_MORE && n == 6);
+  TextPosition pos;
+  LOKA_VERIFY(a.text().queryPosition(chunk, n - 1, pos) && pos == native(a.text(), 5));
+
+#ifdef NDEBUG
+  ReaderFixture b;
+  b.body("\r\n\r\n\r\n");
+  LOKA_VERIFY(b.text().fact()->get().textRevision() == a.text().fact()->get().textRevision());
+  const TextPosition sentinel = native(b.text(), 2);
+  pos = sentinel;
+  const std::size_t calls = b.controller.traffic.size();
+  LOKA_VERIFY(!b.text().queryPosition(chunk, 3, pos) && pos == sentinel);
+  LOKA_VERIFY(b.controller.traffic.size() == calls + 1 && b.controller.traffic.back().bytes == 3);
+  LOKA_VERIFY(!b.text().queryPosition(chunk, 4, pos) && pos == sentinel);
+  LOKA_VERIFY(b.controller.traffic.size() == calls + 3 && b.controller.traffic[calls + 1].bytes == 3
+              && b.controller.traffic.back().bytes == 0);
+#else
+  std::puts("[skip] foreign chunk interior replay asserts in debug; recovery runs in testing-release");
+#endif
 }
 
 void testTextChunkReplacementExtent()

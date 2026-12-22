@@ -59,8 +59,8 @@ namespace loka
       bool queryUtf16Offset(const TextPosition &position, unsigned long &out) const;
       bool queryPositionAtUtf8(unsigned long offset, TextPosition &out) const;
       /** Position at a UTF-8 scalar boundary of the normalized chunk, expressed as a byte offset.
-          The chunk must come from this document, and its published replacement extent or an invalid
-          span during replay can reveal misuse (debug assertion, otherwise refusal).
+          The chunk must come from this document, and the kernel detects some violations
+          (debug assertion, otherwise refusal).
           Refusal leaves out untouched. */
       bool queryPosition(const TextChunk &chunk, unsigned long offset, TextPosition &out) const;
       bool queryOrder(const TextPosition &a, const TextPosition &b, int &out) const;

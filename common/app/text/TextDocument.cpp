@@ -102,6 +102,29 @@ namespace loka
         }
         return scene::TEXT_CHUNK_PROGRESS;
       }
+      enum InteriorReplay
+      {
+        REPLAY_ANSWER,
+        REPLAY_REFUSE,
+        REPLAY_CONTRADICTION
+      };
+      InteriorReplay classifyInteriorReplay(scene::TextChunkResult result, unsigned long cursor, unsigned long end)
+      {
+        switch (result)
+        {
+        case scene::TEXT_CHUNK_PROGRESS:
+          return cursor < end ? REPLAY_ANSWER : REPLAY_CONTRADICTION;
+        case scene::TEXT_CHUNK_NO_ROOM:
+        case scene::TEXT_CHUNK_REFUSED_RESOURCE:
+          return REPLAY_REFUSE;
+        case scene::TEXT_CHUNK_END:
+        case scene::TEXT_CHUNK_REFUSED_RANGE:
+        case scene::TEXT_CHUNK_REFUSED_MALFORMED:
+        case scene::TEXT_CHUNK_REFUSED_UNSUPPORTED:
+          return REPLAY_CONTRADICTION;
+        }
+        return REPLAY_CONTRADICTION;
+      }
     } // namespace
     bool TextDocument::queryLength(unsigned long &out) const
     {
@@ -187,8 +210,9 @@ namespace loka
         char scratch[kQueryScratchBytes];
         const scene::TextChunkResult result =
             recoverNative(*this->registration_.remote()->store(), cursor, chunk.nativeEnd_, offset, scratch);
-        assert(result != scene::TEXT_CHUNK_REFUSED_RANGE && "invalid chunk span for this document");
-        if (result != scene::TEXT_CHUNK_PROGRESS)
+        const InteriorReplay replay = classifyInteriorReplay(result, cursor, chunk.nativeEnd_);
+        assert(replay != REPLAY_CONTRADICTION && "interior replay contradicts the issued chunk");
+        if (replay != REPLAY_ANSWER)
           return false;
       }
       out = position(chunk.revision_, cursor);
