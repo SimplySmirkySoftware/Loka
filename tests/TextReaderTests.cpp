@@ -9,6 +9,7 @@
 #include "app/nodes/boundary/StdComposition.hpp"
 #include "app/text/TextDocumentPublisher.hpp"
 #include <cstring>
+#include <vector>
 namespace
 {
   using namespace loka::app;
@@ -50,12 +51,16 @@ namespace
   class ReaderController : public NullScenePlatformController
   {
   public:
-    unsigned reads, commits, chunks;
+    struct ChunkCall
+    {
+      unsigned long end, bytes;
+    };
+    std::vector<ChunkCall> traffic;
+    unsigned reads, commits;
     bool unsupported;
     ReaderController()
         : reads(0),
           commits(0),
-          chunks(0),
           unsupported(false)
     {
     }
@@ -76,11 +81,13 @@ namespace
                                           unsigned long capacity,
                                           unsigned long &n)
     {
-      ++this->chunks;
       LOKA_VERIFY(capacity > 0);
-      if (this->unsupported)
-        return IPlatformController::readTextChunk(row, offset, end, out, capacity, n);
-      return NullScenePlatformController::readTextChunk(row, offset, end, out, capacity, n);
+      const TextChunkResult result =
+          this->unsupported ? IPlatformController::readTextChunk(row, offset, end, out, capacity, n)
+                            : NullScenePlatformController::readTextChunk(row, offset, end, out, capacity, n);
+      const ChunkCall call = {end, n};
+      this->traffic.push_back(call);
+      return result;
     }
   };
   struct ReaderFixture
@@ -363,10 +370,163 @@ void testTextReaderBridges()
   unsigned long result = 99;
   LOKA_VERIFY(!f.text().queryUtf8Offset(TextPositionTestAccess::make(0, 0), result));
   LOKA_VERIFY(!f.text().queryUtf16Offset(TextPositionTestAccess::make(0, 0), result));
-  const unsigned calls = f.controller.chunks;
+  const std::size_t calls = f.controller.traffic.size();
   TextPosition zero;
-  LOKA_VERIFY(f.text().queryPositionAtUtf8(0, zero) && f.controller.chunks == calls);
+  LOKA_VERIFY(f.text().queryPositionAtUtf8(0, zero) && f.controller.traffic.size() == calls);
 }
+void testTextChunkReplay()
+{
+  ReaderFixture f;
+  const std::string scalar = "\xf0\x9f\x98\x80";
+  for (unsigned mixed = 0; mixed < 2; ++mixed)
+  {
+    std::string body(1100, 'a');
+    if (mixed)
+      body.replace(255, 4, scalar);
+    f.body(body);
+    TextReader reader(f.text());
+    TextChunk chunk;
+    char out[1024];
+    unsigned long n;
+    LOKA_VERIFY(reader.read(out, sizeof out, n, chunk) == TEXT_READ_MORE && n == sizeof out);
+    const std::size_t calls = f.controller.traffic.size();
+    const unsigned long offset = mixed ? 512 : 700;
+    TextPosition pos;
+    LOKA_VERIFY(f.text().queryPosition(chunk, 0, pos) && pos == native(f.text(), 0));
+    LOKA_VERIFY(f.controller.traffic.size() == calls);
+    LOKA_VERIFY(f.text().queryPosition(chunk, n, pos) && pos == native(f.text(), n));
+    LOKA_VERIFY(f.controller.traffic.size() == calls);
+    LOKA_VERIFY(f.text().queryPosition(chunk, offset, pos) && pos == native(f.text(), offset));
+    LOKA_VERIFY(f.controller.traffic.size() == calls + 3);
+    const unsigned long sizes[] = {mixed ? 255UL : 256UL, 256, mixed ? 1UL : 188UL};
+    for (unsigned i = 0; i < 3; ++i)
+    {
+      LOKA_VERIFY(f.controller.traffic[calls + i].end == n);
+      LOKA_VERIFY(f.controller.traffic[calls + i].bytes == sizes[i]);
+    }
+    failTextChunkReadsAfter(1, 1);
+    const TextPosition saved = pos;
+    LOKA_VERIFY(!f.text().queryPosition(chunk, 600, pos) && pos == saved);
+    LOKA_VERIFY(readAll(reader, 128) == body.substr(n));
+  }
+}
+
+void testTextChunkRangeAndLifetime()
+{
+  ReaderFixture f;
+  f.body("omitABC\r\n\xf0\x9f\x98\x80"
+         "DEF\rTAIL");
+  TextChunk first, last;
+  TextPosition start, end;
+  char out[4];
+  unsigned long n;
+  {
+    TextReader range(f.text(), native(f.text(), 4), native(f.text(), 17));
+    LOKA_VERIFY(range.read(out, 4, n, first) == TEXT_READ_MORE && std::string(out, n) == "ABC\n");
+    LOKA_VERIFY(range.read(out, 4, n, last) == TEXT_READ_MORE && std::string(out, n) == "\xf0\x9f\x98\x80");
+    LOKA_VERIFY(f.text().queryPosition(first, 3, start) && start == native(f.text(), 7));
+    LOKA_VERIFY(f.text().queryPosition(first, 4, start) && start == native(f.text(), 9));
+    LOKA_VERIFY(!f.text().queryPosition(last, 1, start) && start == native(f.text(), 9));
+    LOKA_VERIFY(range.read(out, 4, n, last) == TEXT_READ_MORE && std::string(out, n) == "DEF\n");
+    LOKA_VERIFY(range.read(out, 4, n, last) == TEXT_READ_END && n == 0);
+    LOKA_VERIFY(f.text().queryPosition(last, 4, end) && end == native(f.text(), 17));
+  }
+  LOKA_VERIFY(f.text().queryPosition(first, 2, start) && start == native(f.text(), 6));
+  LOKA_VERIFY(f.text().queryPosition(last, 4, end));
+  int order = 0;
+  LOKA_VERIFY(f.text().queryOrder(start, end, order) && order == -1);
+  TextReader part(f.text(), start, end);
+  LOKA_VERIFY(readAll(part, 4)
+              == "C\n\xf0\x9f\x98\x80"
+                 "DEF\n");
+  TextReader empty(f.text(), end, end);
+  TextChunk none;
+  LOKA_VERIFY(empty.read(out, 4, n, none) == TEXT_READ_END && n == 0);
+  LOKA_VERIFY(!f.text().queryPosition(none, 0, start) && start == native(f.text(), 6));
+}
+
+void testTextChunkRefusals()
+{
+  ReaderFixture f;
+  TextReader empty(f.text());
+  char out[4];
+  unsigned long n;
+  TextChunk chunk;
+  TextPosition pos;
+  LOKA_VERIFY(f.text().queryPositionAtUtf8(0, pos) && pos == native(f.text(), 0));
+  LOKA_VERIFY(empty.read(out, 4, n, chunk) == TEXT_READ_END && n == 0);
+  LOKA_VERIFY(!f.text().queryPosition(chunk, 0, pos) && pos == native(f.text(), 0));
+
+  f.body("abcdmore");
+  TextReader reader(f.text());
+  LOKA_VERIFY(reader.read(out, 4, n, chunk) == TEXT_READ_MORE && n == 4);
+  pos = native(f.text(), 2);
+  const std::size_t calls = f.controller.traffic.size();
+  LOKA_VERIFY(!f.text().queryPosition(chunk, n + 1, pos) && pos == native(f.text(), 2));
+  LOKA_VERIFY(f.controller.traffic.size() == calls);
+  failTextChunkReads(1);
+  LOKA_VERIFY(reader.read(out, 4, n, chunk) == TEXT_READ_REFUSED && n == 0);
+  LOKA_VERIFY(f.text().queryPosition(chunk, 2, pos) && pos == native(f.text(), 2));
+  TextDocumentAccess::selection(f.text(), 3, 3);
+  f.app.reconcileAtCompletion();
+  LOKA_VERIFY(f.text().queryPosition(chunk, 2, pos) && pos == native(f.text(), 2));
+  TextDocumentAccess::uncommitted(f.text(), "marked");
+  f.app.reconcileAtCompletion();
+  LOKA_VERIFY(f.text().fact()->get().state() == TEXT_DOCUMENT_MARKED);
+  LOKA_VERIFY(!f.text().queryPosition(chunk, 0, pos) && pos == native(f.text(), 2));
+}
+
+void testTextChunkPendingAndStale()
+{
+  ReaderFixture f;
+  f.body("same");
+  TextReader reader(f.text());
+  char out[4];
+  unsigned long n;
+  TextChunk chunk;
+  LOKA_VERIFY(reader.read(out, 4, n, chunk) == TEXT_READ_MORE);
+  const TextPosition before = native(f.text(), 3);
+  TextPosition pos = before;
+  TextDocumentAccess::body(f.text(), "same");
+  LOKA_VERIFY(!f.text().queryPosition(chunk, n, pos) && pos == before);
+  LOKA_VERIFY(!f.text().queryPosition(chunk, 2, pos) && pos == before);
+  f.app.reconcileAtCompletion();
+  LOKA_VERIFY(reader.read(out, 4, n, chunk) == TEXT_READ_REFUSED);
+  LOKA_VERIFY(!f.text().queryPosition(chunk, 0, pos) && pos == before);
+
+  TextReader fresh(f.text());
+  LOKA_VERIFY(fresh.read(out, 4, n, chunk) == TEXT_READ_MORE);
+  loka::core::resource::Blob bytes = loka::core::resource::Blob::Create();
+  LOKA_VERIFY(bytes.tryAssign(reinterpret_cast<const unsigned char *>(out), n));
+  bytes.sealBytes();
+  TextReplacement replacement;
+  LOKA_VERIFY(TextReplacement::FromUtf8(bytes, TextPlacement::End(), replacement) == TEXT_DOCUMENT_OK);
+  LOKA_VERIFY(f.text().replace(replacement) == POST_ACCEPTED);
+  f.app.reconcileAtCompletion();
+  LOKA_VERIFY(!f.text().queryPosition(chunk, 2, pos) && pos == before);
+}
+
+void testTextChunkHeadingStarts()
+{
+  ReaderFixture f;
+  f.body("#one\r\n  #two");
+  TextReader reader(f.text());
+  TextChunk first, second;
+  char out[7];
+  unsigned long n;
+  LOKA_VERIFY(reader.read(out, 7, n, first) == TEXT_READ_MORE && std::string(out, n) == "#one\n  ");
+  TextPosition heading, indented;
+  LOKA_VERIFY(f.text().queryPosition(first, 0, heading));
+  LOKA_VERIFY(reader.read(out, 7, n, second) == TEXT_READ_MORE && std::string(out, n) == "#two");
+  LOKA_VERIFY(f.text().queryPosition(first, 5, indented));
+  TextReader firstLine(f.text(), heading, indented);
+  LOKA_VERIFY(readAll(firstLine, 4) == "#one\n");
+  TextPosition end;
+  LOKA_VERIFY(f.text().queryPosition(second, n, end));
+  TextReader lastLine(f.text(), indented, end);
+  LOKA_VERIFY(readAll(lastLine, 4) == "  #two");
+}
+
 void testTextChunkDoor()
 {
   ReaderFixture f;

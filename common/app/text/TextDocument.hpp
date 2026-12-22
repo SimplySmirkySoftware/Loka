@@ -58,6 +58,9 @@ namespace loka
       bool queryUtf8Offset(const TextPosition &position, unsigned long &out) const;
       bool queryUtf16Offset(const TextPosition &position, unsigned long &out) const;
       bool queryPositionAtUtf8(unsigned long offset, TextPosition &out) const;
+      /** Position at a normalized byte boundary of a chunk issued by a reader of this document
+          (caller precondition). Refusal leaves out untouched. */
+      bool queryPosition(const TextChunk &chunk, unsigned long offset, TextPosition &out) const;
       bool queryOrder(const TextPosition &a, const TextPosition &b, int &out) const;
 
     private:

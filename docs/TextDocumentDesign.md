@@ -126,6 +126,10 @@ then plays the native role. It is still the only copy.
   - `queryOrder` compares two positions, and `queryUtf16Offset` and
     `queryUtf8Offset` convert a position to an offset. These three refuse
     when the position's `textRevision` differs from the document's.
+  - A successful read can return a `TextChunk`. Ask its issuing document for
+    `queryPosition(chunk, offset, out)` at any normalized UTF-8 byte boundary
+    from zero through the chunk's size. The chunk survives its reader and
+    requires the same revision. Refusal leaves `out` untouched.
   - There is no position arithmetic.
 - **Caret request.** The caret request is `Request<TextPosition>`.
 - **Writes.** A write (open, new, whole replacement) carries its caret as a

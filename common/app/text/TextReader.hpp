@@ -72,6 +72,8 @@ namespace loka
         this->membership_.leave();
       }
       TextReadResult read(char *out, unsigned long capacity, unsigned long &n);
+      /** MORE describes the returned chunk. END and REFUSED leave chunk untouched. */
+      TextReadResult read(char *out, unsigned long capacity, unsigned long &n, TextChunk &chunk);
       TextReadRefusal refusal() const
       {
         return this->phase_.refusal();
@@ -80,6 +82,7 @@ namespace loka
     private:
       TextReader(const TextReader &);
       TextReader &operator=(const TextReader &);
+      TextReadResult readChunk(char *out, unsigned long capacity, unsigned long &n, TextChunk *chunk);
       void attach(const TextDocument &document);
       scene::MemberHook<TextReader> membership_;
       unsigned long nativeOffset_, nativeEnd_, revision_;

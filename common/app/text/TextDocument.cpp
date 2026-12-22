@@ -87,6 +87,7 @@ namespace loka
       }
       bool recoverNative(scene::TextStoreRow &row,
                          unsigned long &cursor,
+                         unsigned long end,
                          unsigned long bytes,
                          char (&scratch)[kQueryScratchBytes])
       {
@@ -94,8 +95,7 @@ namespace loka
         {
           const unsigned long capacity = bytes < sizeof scratch ? bytes : sizeof scratch;
           unsigned long n = 0;
-          if (row.controller().readTextChunk(row, cursor, scene::kTextNativeEnd, scratch, capacity, n)
-              != scene::TEXT_CHUNK_PROGRESS)
+          if (row.controller().readTextChunk(row, cursor, end, scratch, capacity, n) != scene::TEXT_CHUNK_PROGRESS)
             return false;
           bytes -= n;
         }
@@ -151,9 +151,26 @@ namespace loka
         return false;
       unsigned long cursor = 0;
       char scratch[kQueryScratchBytes];
-      if (!recoverNative(*this->registration_.remote()->store(), cursor, bytes, scratch))
+      if (!recoverNative(*this->registration_.remote()->store(), cursor, scene::kTextNativeEnd, bytes, scratch))
         return false;
       out = position(this->fact()->get().textRevision(), cursor);
+      return true;
+    }
+    bool TextDocument::queryPosition(const TextChunk &chunk, unsigned long offset, TextPosition &out) const
+    {
+      if (!this->canQuery() || !chunk.bytes_ || chunk.revision_ != this->fact()->get().textRevision()
+          || offset > chunk.bytes_)
+        return false;
+      unsigned long cursor = chunk.nativeStart_;
+      if (offset == chunk.bytes_)
+        cursor = chunk.nativeEnd_;
+      else if (offset != 0)
+      {
+        char scratch[kQueryScratchBytes];
+        if (!recoverNative(*this->registration_.remote()->store(), cursor, chunk.nativeEnd_, offset, scratch))
+          return false;
+      }
+      out = position(chunk.revision_, cursor);
       return true;
     }
     bool TextDocument::queryLineRange(unsigned long line, TextPosition &start, TextPosition &end) const
@@ -196,13 +213,14 @@ namespace loka
         if (beginningPrefix < n)
         {
           beginning = before;
-          if (!recoverNative(row, beginning, beginningPrefix, scratch) || !recoverNative(row, beginning, 1, scratch))
+          if (!recoverNative(row, beginning, scene::kTextNativeEnd, beginningPrefix, scratch)
+              || !recoverNative(row, beginning, scene::kTextNativeEnd, 1, scratch))
             return false;
         }
         if (separatorPrefix < n)
         {
           unsigned long separator = before;
-          if (!recoverNative(row, separator, separatorPrefix, scratch))
+          if (!recoverNative(row, separator, scene::kTextNativeEnd, separatorPrefix, scratch))
             return false;
           start = position(this->fact()->get().textRevision(), beginning);
           end = position(this->fact()->get().textRevision(), separator);
@@ -264,6 +282,14 @@ namespace loka
     }
     TextReadResult TextReader::read(char *out, unsigned long capacity, unsigned long &n)
     {
+      return this->readChunk(out, capacity, n, 0);
+    }
+    TextReadResult TextReader::read(char *out, unsigned long capacity, unsigned long &n, TextChunk &chunk)
+    {
+      return this->readChunk(out, capacity, n, &chunk);
+    }
+    TextReadResult TextReader::readChunk(char *out, unsigned long capacity, unsigned long &n, TextChunk *chunk)
+    {
       n = 0;
       if (this->phase_.stage() == TextReadPhase::REFUSED)
         return TEXT_READ_REFUSED;
@@ -279,10 +305,15 @@ namespace loka
       if (this->phase_.stage() == TextReadPhase::ENDED)
         return TEXT_READ_END;
       scene::TextStoreRow &row = *registration->store();
+      const unsigned long start = this->nativeOffset_;
       const scene::TextChunkResult result =
           row.controller().readTextChunk(row, this->nativeOffset_, this->nativeEnd_, out, capacity, n);
       if (result == scene::TEXT_CHUNK_PROGRESS)
+      {
+        if (chunk)
+          *chunk = TextChunk(start, this->nativeOffset_, n, this->revision_);
         return TEXT_READ_MORE;
+      }
       if (result == scene::TEXT_CHUNK_END)
       {
         this->phase_.end();
