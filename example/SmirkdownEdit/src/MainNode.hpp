@@ -86,8 +86,9 @@ namespace smirkdown
   };
 
   /** A failed load keeps its diagnosis even when a later command changes the notice. */
-  struct Phase
+  class Phase
   {
+  public:
     enum Kind
     {
       NEEDS_READ,
@@ -95,25 +96,55 @@ namespace smirkdown
       EDITING,
       FAILED
     };
-    Phase(Kind value = EDITING, const loka::core::String &message = loka::core::String())
-        : kind(value),
-          failure(message)
+    static Phase editing()
     {
+      return Phase(EDITING);
+    }
+    static Phase needsRead()
+    {
+      return Phase(NEEDS_READ);
+    }
+    static Phase awaitingReply()
+    {
+      return Phase(AWAITING_REPLY);
+    }
+    static Phase failed(const loka::core::String &message)
+    {
+      return Phase(message);
+    }
+    Kind kind() const
+    {
+      return this->kind_;
+    }
+    const loka::core::String &failure() const
+    {
+      return this->failure_;
     }
     bool loading() const
     {
-      return kind == NEEDS_READ || kind == AWAITING_REPLY;
+      return this->kind_ == NEEDS_READ || this->kind_ == AWAITING_REPLY;
     }
     bool operator==(const Phase &other) const
     {
-      return kind == other.kind && failure.equals(other.failure);
+      return this->kind_ == other.kind_ && this->failure_.equals(other.failure_);
     }
     bool operator!=(const Phase &other) const
     {
       return !(*this == other);
     }
-    Kind kind;
-    loka::core::String failure;
+
+  private:
+    explicit Phase(Kind kind)
+        : kind_(kind)
+    {
+    }
+    explicit Phase(const loka::core::String &message)
+        : kind_(FAILED),
+          failure_(message)
+    {
+    }
+    Kind kind_;
+    loka::core::String failure_;
   };
 
   /** The serial distinguishes consecutive presentations even when idle was never applied. */
@@ -250,7 +281,7 @@ namespace smirkdown
           answered_(&props.documents()->closeAsked(), loka::app::CloseAsk::none())
     {
       const Document *row = this->liveRow();
-      this->state(this->phase_, Phase(row && row->hasDestination() ? Phase::NEEDS_READ : Phase::EDITING));
+      this->state(this->phase_, row && row->hasDestination() ? Phase::needsRead() : Phase::editing());
       this->state(this->openResult_, loka::app::FileChooserResult());
       this->state(this->dialog_, Dialog());
       this->state(this->saveResult_, loka::app::FileChooserResult());
@@ -288,7 +319,7 @@ namespace smirkdown
       using namespace loka::app;
       using loka::core::String;
       const Document *row = this->liveRow();
-      if (!row || this->phase_.get().kind != Phase::NEEDS_READ)
+      if (!row || this->phase_.get().kind() != Phase::NEEDS_READ)
         return;
       TextReplacement replacement;
       const TextDocumentResult read =
@@ -307,7 +338,7 @@ namespace smirkdown
       }
       const scene::PostResult post = this->text_.replace(replacement);
       if (post == scene::POST_ACCEPTED)
-        this->phase_.set(Phase(Phase::AWAITING_REPLY));
+        this->phase_.set(Phase::awaitingReply());
       else
         this->failLoad(*row,
                        String(post == scene::POST_QUEUE_FULL ? "Replacement queue full." : "Invalid replacement."));
@@ -337,7 +368,7 @@ namespace smirkdown
           VStack()
           << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
           << Match(*this->phase_.state())
-                 .arm(Phase(Phase::EDITING),
+                 .arm(Phase::editing(),
                       TextDocumentEditor(this->text_).attachment(this->attachment_).TEST_ID("SmirkdownEdit.Editor"))
           << Keyed(*this->dialog_.state(), this, &MainNode::declareDialog, DialogNodes()));
     }
@@ -396,7 +427,7 @@ namespace smirkdown
         break;
       case SAVE_DOCUMENT:
       case SAVE_AS_DOCUMENT:
-        if (this->commandBlocked(loka::app::CloseAsk::none()) || this->phase_.get().kind != Phase::EDITING)
+        if (this->commandBlocked(loka::app::CloseAsk::none()) || this->phase_.get().kind() != Phase::EDITING)
           return;
         if (command == SAVE_DOCUMENT && entry->hasDestination())
           this->save(*entry, entry->destination);
@@ -437,7 +468,7 @@ namespace smirkdown
     {
       if (this->commandBlocked(ask))
         return;
-      if (this->phase_.get().kind == Phase::EDITING && this->edited())
+      if (this->phase_.get().kind() == Phase::EDITING && this->edited())
       {
         this->dialog_.set(this->dialog_.get().next(Dialog::CONFIRM, ask));
         return;
@@ -688,8 +719,7 @@ namespace smirkdown
     }
     void failLoad(const Document &row, const loka::core::String &reason)
     {
-      this->phase_.set(
-          Phase(Phase::FAILED, loka::core::String::Literal("Could not open ") + row.title + ". " + reason));
+      this->phase_.set(Phase::failed(loka::core::String::Literal("Could not open ") + row.title + ". " + reason));
       this->projectStatus();
     }
     static const char *replacementRefusal(loka::app::TextReplaceResult reason)
@@ -717,7 +747,7 @@ namespace smirkdown
       using namespace loka::app;
       typedef scene::Reply<TextReplacement> Reply;
       const Document *row = this->liveRow();
-      if (!row || this->phase_.get().kind != Phase::AWAITING_REPLY)
+      if (!row || this->phase_.get().kind() != Phase::AWAITING_REPLY)
         return;
       const Reply reply = this->text_.replaceReply()->get();
       switch (reply.kind())
@@ -727,7 +757,7 @@ namespace smirkdown
       case Reply::GRANTED:
       case Reply::CLAMPED:
         this->saved_ = SavePoint(this->text_.fact()->get().textRevision());
-        this->phase_.set(Phase(Phase::EDITING));
+        this->phase_.set(Phase::editing());
         this->documentChanged();
         return;
       case Reply::REFUSED:
@@ -742,7 +772,7 @@ namespace smirkdown
       if (!entry)
         return;
       const TextDocumentFact &fact = this->text_.fact()->get();
-      if (this->phase_.get().kind != Phase::EDITING)
+      if (this->phase_.get().kind() != Phase::EDITING)
       {
         if (this->phase_.get().loading() && fact.state() == TEXT_DOCUMENT_UNAVAILABLE)
           this->failLoad(*entry, loka::core::String::Literal("The document is unavailable."));
@@ -772,9 +802,9 @@ namespace smirkdown
       using namespace loka::app;
       using loka::core::String;
       const Phase phase = this->phase_.get();
-      if (phase.kind != Phase::EDITING)
+      if (phase.kind() != Phase::EDITING)
       {
-        String message = phase.loading() ? String::Literal("Loading. Counts pending.") : phase.failure;
+        String message = phase.loading() ? String::Literal("Loading. Counts pending.") : phase.failure();
         if (!this->notice_.get().empty())
           message += String::Literal("   ") + this->notice_.get();
         this->status_.set(message);

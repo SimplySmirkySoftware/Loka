@@ -1542,6 +1542,17 @@ namespace
       LOKA_VERIFY(status(app.root(1)).find("Loading.") == 0);
       LOKA_VERIFY(Shell::document(app.root(1)).replaceReply()->get().kind() == scene::Reply<TextReplacement>::NO_REPLY);
     }
+    void closeOpenerBeforeReply()
+    {
+      app.dispatch(CLOSE_DOCUMENT);
+      LOKA_VERIFY(config.rows.count() == 1 && status(app.root(1)).find("Loading.") == 0);
+      for (unsigned i = 0; app.liveCount() != 1; ++i)
+      {
+        LOKA_VERIFY(i < 50);
+        app.admitWithoutReconciliation();
+      }
+      LOKA_VERIFY(status(app.root()).find("Loading.") == 0);
+    }
     std::string directory;
     NullPlatformContext context;
     CountingConfig config;
@@ -1634,10 +1645,14 @@ namespace
     MainNode &child = f.app.root(1);
     f.app.command(SAVE_AS_DOCUMENT, 1);
     testing::failTextChunkReadsAfter(2, 1);
-    f.app.choose(target("alias.md"), 1);
+    DialogResultTransport::Registration *delivery = f.app.seal(f.app.chooser(1), target("alias.md"), 1);
+    f.app.admitWithoutReconciliation();
+    delete delivery;
     LOKA_VERIFY(f.config.rows.find(child.props.document())->edited && savedBytes(f.path("opened.md")).empty()
                 && status(child).find("Not saved. The file may be incomplete.") != std::string::npos);
-    f.app.command(CLOSE_DOCUMENT, 1);
+    f.app.dispatch(CLOSE_DOCUMENT, 1);
+    LOKA_VERIFY(Shell::dialog(child).get().kind() == Dialog::CONFIRM);
+    f.app.settle();
     LOKA_VERIFY(find(&child, "SmirkdownEdit.ConfirmClose"));
     LOKA_VERIFY(unlink(f.path("alias.md").c_str()) == 0);
   }
@@ -1682,23 +1697,37 @@ namespace
     LOKA_VERIFY(f.config.rows.count() == 2);
   }
 
-  void openStoreFailures()
+  void initialStoreRefused(bool closeOpener)
   {
     typedef scene::Reply<TextReplacement> Reply;
-    {
-      OpenFixture f;
-      f.app.command(OPEN_DOCUMENT);
-      testing::failTextStoreCreations(1);
-      f.app.choose(target("opened.md"));
-      MainNode &failed = f.app.root(1);
-      LOKA_VERIFY(!Store::store(Shell::document(failed))
-                  && Shell::document(failed).fact()->get().state() == TEXT_DOCUMENT_UNAVAILABLE);
-      LOKA_VERIFY(!find(&failed, "SmirkdownEdit.Editor")
-                  && status(failed).find("Could not open opened.md. The document is unavailable.") == 0);
-    }
+    OpenFixture f;
+    testing::failTextStoreCreations(1);
+    f.mountBeforeReply();
+    MainNode &child = f.app.root(1);
+    TextDocument &doc = Shell::document(child);
+    if (closeOpener)
+      f.closeOpenerBeforeReply();
+
+    // Command refresh publishes the store fact while preserving the pending replacement.
+    LOKA_VERIFY(f.app.commitTextInput() == TEXT_INPUT_SETTLED);
+    LOKA_VERIFY(!Store::store(doc) && doc.fact()->get().state() == TEXT_DOCUMENT_UNAVAILABLE
+                && doc.replaceReply()->get().kind() == Reply::NO_REPLY);
+    const std::string diagnosis = "Could not open opened.md. The document is unavailable.";
+    LOKA_VERIFY(status(child) == diagnosis && !find(&child, "SmirkdownEdit.Editor"));
+    f.app.settle();
+    LOKA_VERIFY(doc.replaceReply()->get().kind() == Reply::REFUSED
+                && doc.replaceReply()->get().reason() == TEXT_REPLACE_UNAVAILABLE);
+    LOKA_VERIFY(status(child) == diagnosis && !find(&child, "SmirkdownEdit.Editor"));
+  }
+
+  void replacementStoreRefused(bool closeOpener)
+  {
+    typedef scene::Reply<TextReplacement> Reply;
     OpenFixture f;
     f.mountBeforeReply();
     MainNode &child = f.app.root(1);
+    if (closeOpener)
+      f.closeOpenerBeforeReply();
     TextDocument &doc = Shell::document(child);
     LOKA_VERIFY(Store::store(doc) && doc.replace(TextReplacement::Empty()) == scene::POST_QUEUE_FULL);
     testing::failTextStoreBirths(scene::TEXT_STORE_REFUSED_ALLOCATION, 1);
@@ -1711,8 +1740,8 @@ namespace
     f.app.settle();
     LOKA_VERIFY(doc.replaceReply()->get().kind() == Reply::GRANTED && status(child) == failed
                 && !find(&child, "SmirkdownEdit.Editor"));
-    f.app.ask(1);
-    LOKA_VERIFY(f.config.rows.count() == 1);
+    f.app.ask(closeOpener ? 0 : 1);
+    LOKA_VERIFY(f.config.rows.count() == (closeOpener ? 0 : 1));
   }
 
   void openWhileLoading()
@@ -1756,20 +1785,39 @@ namespace
     LOKA_VERIFY(f.app.liveCount() == 2 && status(f.app.root(1)) == "Characters 0, words 0");
   }
 
+  void nativeCloseOfPendingReadyStore()
+  {
+    OpenFixture f;
+    f.mountBeforeReply();
+    MainNode &child = f.app.root(1);
+    TextDocument &doc = Shell::document(child);
+    LOKA_VERIFY(doc.fact()->get().state() == TEXT_DOCUMENT_AWAITING_STORE);
+    LOKA_VERIFY(f.app.commitTextInput() == TEXT_INPUT_SETTLED);
+    LOKA_VERIFY(doc.fact()->get().state() == TEXT_DOCUMENT_READY && doc.fact()->get().textRevision() == 0
+                && Store::committedText(doc).empty());
+    LOKA_VERIFY(doc.replaceReply()->get().kind() == scene::Reply<TextReplacement>::NO_REPLY
+                && doc.replace(TextReplacement::Empty()) == scene::POST_QUEUE_FULL);
+    LOKA_VERIFY(status(child).find("Loading.") == 0 && !find(&child, "SmirkdownEdit.Editor"));
+    const loka::core::ItemId id = child.props.document();
+    {
+      loka::core::Operation turn;
+      f.app.window(1).simulateCloseAsked();
+    }
+    LOKA_VERIFY(f.config.rows.closeAsked().get().id == id && !f.config.rows.find(id)
+                && !Shell::dialog(child).get().busy());
+    f.app.settle();
+    LOKA_VERIFY(f.app.liveCount() == 1);
+  }
+
   void openerGone()
   {
     OpenFixture f;
     f.mountBeforeReply();
-    f.app.dispatch(CLOSE_DOCUMENT);
-    LOKA_VERIFY(f.config.rows.count() == 1 && status(f.app.root(1)).find("Loading.") == 0);
-    for (unsigned i = 0; f.app.liveCount() != 1; ++i)
-    {
-      LOKA_VERIFY(i < 50);
-      f.app.admitWithoutReconciliation();
-    }
-    LOKA_VERIFY(status(f.app.root()).find("Loading.") == 0);
+    f.closeOpenerBeforeReply();
     f.app.settle();
-    LOKA_VERIFY(f.app.liveCount() == 1 && Store::committedText(Shell::document(f.app.root())) == "child text");
+    MainNode &child = f.app.root();
+    LOKA_VERIFY(Store::committedText(Shell::document(child)) == "child text");
+    LOKA_VERIFY(find(&child, "SmirkdownEdit.Editor") && status(child) == "Characters 10, words 2");
   }
 
   void reenterOpen(void *data)
@@ -1827,10 +1875,14 @@ int main()
   failedSaveToAlias();
   markedOpen();
   openReadFailure();
-  openStoreFailures();
+  initialStoreRefused(false);
+  replacementStoreRefused(false);
   openWhileLoading();
   newAndCloseDuringLoad();
+  nativeCloseOfPendingReadyStore();
   openerGone();
+  initialStoreRefused(true);
+  replacementStoreRefused(true);
   openDialogPins();
   saveForCloseWithDestination();
   saveForCloseThroughChooser();
