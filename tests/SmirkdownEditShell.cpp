@@ -1604,6 +1604,9 @@ namespace
     LOKA_VERIFY(rows.count() == 1); // Untouched landed revision is the save point.
     f.open("opened.md");
     LOKA_VERIFY(Shell::notice(f.app.root()).empty());
+    // H2: a successful Open leaves the invoking window's unsaved text and its edited row alone.
+    LOKA_VERIFY(Store::committedText(Shell::document(f.app.root())) == "fresh"
+                && rows.find(f.app.root().props.document())->edited);
     MainNode &second = f.app.root(1);
     Store::body(Shell::document(second), "edited child");
     f.app.settle();
