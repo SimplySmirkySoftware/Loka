@@ -10,6 +10,11 @@
 #include "app/text/TextDocumentPublisher.hpp"
 #include <cstring>
 #include <vector>
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(NDEBUG)
+#include <sys/wait.h>
+#include <unistd.h>
+#include <signal.h>
+#endif
 namespace
 {
   using namespace loka::app;
@@ -54,6 +59,7 @@ namespace
     struct ChunkCall
     {
       unsigned long end, bytes;
+      TextChunkResult result;
     };
     std::vector<ChunkCall> traffic;
     unsigned reads, commits;
@@ -85,7 +91,7 @@ namespace
       const TextChunkResult result =
           this->unsupported ? IPlatformController::readTextChunk(row, offset, end, out, capacity, n)
                             : NullScenePlatformController::readTextChunk(row, offset, end, out, capacity, n);
-      const ChunkCall call = {end, n};
+      const ChunkCall call = {end, n, result};
       this->traffic.push_back(call);
       return result;
     }
@@ -524,6 +530,70 @@ void testTextChunkPendingAndStale()
   LOKA_VERIFY(!f.text().queryPosition(chunk, 2, pos) && pos == before);
 }
 
+namespace
+{
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(NDEBUG)
+  int chunkQueryChildStatus(TextDocument &document, const TextChunk &chunk, unsigned long offset)
+  {
+    const pid_t pid = fork();
+    LOKA_VERIFY(pid >= 0);
+    if (pid == 0)
+    {
+      TextPosition pos;
+      _exit(document.queryPosition(chunk, offset, pos) ? 0 : 1);
+    }
+    int status = 0;
+    LOKA_VERIFY(waitpid(pid, &status, 0) == pid);
+    return status;
+  }
+#endif
+
+  void checkChunkContradiction(TextDocument &document, const TextChunk &chunk, unsigned long offset)
+  {
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(NDEBUG)
+    const int status = chunkQueryChildStatus(document, chunk, offset);
+    LOKA_VERIFY(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+#elif defined(NDEBUG)
+    std::puts("[skip] chunk assertion child requires debug assertions; checking release refusal instead.");
+    const TextPosition sentinel = document.fact()->get().caret();
+    LOKA_VERIFY(!sentinel.isNone());
+    TextPosition pos = sentinel;
+    LOKA_VERIFY(!document.queryPosition(chunk, offset, pos) && pos == sentinel);
+#else
+    (void)document;
+    (void)chunk;
+    (void)offset;
+    std::puts("[skip] chunk assertion checks require a Linux debug build without AddressSanitizer.");
+#endif
+  }
+
+  void checkForeignReplay(const char *targetBody, unsigned long offset, TextChunkResult expected)
+  {
+    ReaderFixture a;
+    a.body("abcdef");
+    TextReader reader(a.text());
+    char out[6];
+    unsigned long n;
+    TextChunk chunk;
+    LOKA_VERIFY(reader.read(out, sizeof out, n, chunk) == TEXT_READ_MORE && n == 6);
+    ReaderFixture b;
+    b.body(targetBody);
+    LOKA_VERIFY(b.text().fact()->get().textRevision() == a.text().fact()->get().textRevision());
+    b.controller.unsupported = expected == TEXT_CHUNK_REFUSED_UNSUPPORTED;
+    checkChunkContradiction(b.text(), chunk, offset);
+#ifdef NDEBUG
+    const std::vector<ReaderController::ChunkCall> &calls = b.controller.traffic;
+    if (expected == TEXT_CHUNK_END)
+    {
+      LOKA_VERIFY(calls.size() == 2 && calls[0].result == TEXT_CHUNK_PROGRESS && calls[0].bytes == 3);
+    }
+    else
+      LOKA_VERIFY(calls.size() == 1);
+    LOKA_VERIFY(calls.back().result == expected && calls.back().bytes == (expected == TEXT_CHUNK_PROGRESS ? 3UL : 0UL));
+#endif
+  }
+} // namespace
+
 void testTextChunkInteriorReplay()
 {
   ReaderFixture a;
@@ -536,21 +606,37 @@ void testTextChunkInteriorReplay()
   TextPosition pos;
   LOKA_VERIFY(a.text().queryPosition(chunk, n - 1, pos) && pos == native(a.text(), 5));
 
-#ifdef NDEBUG
-  ReaderFixture b;
-  b.body("\r\n\r\n\r\n");
-  LOKA_VERIFY(b.text().fact()->get().textRevision() == a.text().fact()->get().textRevision());
-  const TextPosition sentinel = native(b.text(), 2);
-  pos = sentinel;
-  const std::size_t calls = b.controller.traffic.size();
-  LOKA_VERIFY(!b.text().queryPosition(chunk, 3, pos) && pos == sentinel);
-  LOKA_VERIFY(b.controller.traffic.size() == calls + 1 && b.controller.traffic.back().bytes == 3);
-  LOKA_VERIFY(!b.text().queryPosition(chunk, 4, pos) && pos == sentinel);
-  LOKA_VERIFY(b.controller.traffic.size() == calls + 3 && b.controller.traffic[calls + 1].bytes == 3
-              && b.controller.traffic.back().bytes == 0);
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(NDEBUG)
+  const int status = chunkQueryChildStatus(a.text(), chunk, n - 1);
+  LOKA_VERIFY(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 #else
-  std::puts("[skip] foreign chunk interior replay asserts in debug; recovery runs in testing-release");
+  std::puts("[skip] chunk assertion child control requires a Linux debug build without AddressSanitizer.");
 #endif
+}
+
+void testTextChunkReplayAtEnd()
+{
+  checkForeignReplay("\r\n\r\n\r\n", 3, TEXT_CHUNK_PROGRESS);
+}
+
+void testTextChunkReplayPrematureEnd()
+{
+  checkForeignReplay("\r\n\r\n\r\n", 4, TEXT_CHUNK_END);
+}
+
+void testTextChunkReplayInvalidRange()
+{
+  checkForeignReplay("x", 2, TEXT_CHUNK_REFUSED_RANGE);
+}
+
+void testTextChunkReplayMalformed()
+{
+  checkForeignReplay("x\xffxxxx", 2, TEXT_CHUNK_REFUSED_MALFORMED);
+}
+
+void testTextChunkReplayUnsupported()
+{
+  checkForeignReplay("abcdef", 2, TEXT_CHUNK_REFUSED_UNSUPPORTED);
 }
 
 void testTextChunkReplacementExtent()
@@ -566,14 +652,16 @@ void testTextChunkReplacementExtent()
   LOKA_VERIFY(a.text().fact()->get().queryChangedRange(start, end) && end == native(a.text(), 4));
   LOKA_VERIFY(a.text().queryPosition(whole, 4, end) && end == native(a.text(), 4));
 
-#ifdef NDEBUG
-  TextReader range(a.text(), native(a.text(), 2), end);
-  TextChunk suffix;
-  LOKA_VERIFY(range.read(out, sizeof out, n, suffix) == TEXT_READ_MORE && n == 2);
   ReaderFixture b;
   replaceBody(b, "x");
   LOKA_VERIFY(b.text().fact()->get().textRevision() == a.text().fact()->get().textRevision());
   LOKA_VERIFY(b.text().fact()->get().queryChangedRange(start, end) && end == native(b.text(), 1));
+  checkChunkContradiction(b.text(), whole, 0);
+#ifdef NDEBUG
+  LOKA_VERIFY(b.controller.traffic.empty());
+  TextReader range(a.text(), native(a.text(), 2), native(a.text(), 4));
+  TextChunk suffix;
+  LOKA_VERIFY(range.read(out, sizeof out, n, suffix) == TEXT_READ_MORE && n == 2);
   const TextPosition sentinel = end;
   const std::size_t calls = b.controller.traffic.size();
   LOKA_VERIFY(!b.text().queryPosition(whole, 4, end) && end == sentinel);
@@ -585,7 +673,7 @@ void testTextChunkReplacementExtent()
   LOKA_VERIFY(!b.text().queryPosition(whole, 2, end) && end == sentinel);
   LOKA_VERIFY(b.controller.traffic.size() == calls + 1);
 #else
-  std::puts("[skip] foreign chunk spans assert in debug; recovery runs in testing-release");
+  std::puts("[skip] additional foreign-span refusal and traffic checks run in testing-release");
 #endif
 
   TextDocumentAccess::selection(a.text(), 0, 0);
