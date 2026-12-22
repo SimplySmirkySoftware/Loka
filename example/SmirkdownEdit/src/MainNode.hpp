@@ -93,7 +93,8 @@ namespace smirkdown
       NONE,
       CONFIRM,
       WRITING,
-      SAVE_AS
+      SAVE_AS,
+      SAVE_AS_FOR_CLOSE
     };
     Dialog()
         : kind_(NONE),
@@ -111,6 +112,14 @@ namespace smirkdown
     Kind kind() const
     {
       return this->kind_;
+    }
+    bool savingAs() const
+    {
+      return this->kind_ == SAVE_AS || this->kind_ == SAVE_AS_FOR_CLOSE;
+    }
+    bool closesAfterSave() const
+    {
+      return this->kind_ == CONFIRM || this->kind_ == SAVE_AS_FOR_CLOSE;
     }
     bool busy() const
     {
@@ -364,37 +373,43 @@ namespace smirkdown
         return;
       if (!ask.id.isNone())
         this->props.documents()->declineClose(ask);
-      if (invocation.kind() == Dialog::CONFIRM)
+      if (invocation.busy())
         this->releaseDialog(invocation);
     }
-    void declineConfirmedClose()
+    void leaveWithoutClosing(Dialog invocation)
     {
-      const loka::app::CloseAsk ask = this->dialog_.get().ask();
-      this->dialog_.set(this->dialog_.get().next(Dialog::NONE));
-      if (!ask.id.isNone())
-        this->props.documents()->declineClose(ask);
+      if (this->releaseDialog(invocation) && !invocation.ask().id.isNone())
+        this->props.documents()->declineClose(invocation.ask());
     }
     void completeConfirm()
     {
       using namespace loka::app;
-      if (!this->liveRow())
+      const Document *row = this->liveRow();
+      if (!row)
         return;
       const ConfirmResult result = this->confirmResult_.get();
-      if (this->dialog_.get().kind() != Dialog::CONFIRM)
+      const Dialog invocation = this->dialog_.get();
+      if (invocation.kind() != Dialog::CONFIRM)
         return;
       const bool affirmative =
           result.kind == ConfirmResult::CONFIRM_DISCARD || result.kind == ConfirmResult::CONFIRM_SAVE;
       const bool composing = affirmative && this->marked();
       if (!composing && result.kind == ConfirmResult::CONFIRM_DISCARD)
       {
-        this->closeDocument(this->dialog_.get().ask());
+        this->closeDocument(invocation.ask());
         return;
       }
       if (!composing && result.kind == ConfirmResult::CONFIRM_SAVE)
-        this->notice_.set(loka::core::String::Literal("Use Save first, then close."));
-      else if (!composing && result.kind == ConfirmResult::CONFIRM_ERROR)
+      {
+        if (row->hasDestination())
+          this->save(*row, row->destination);
+        else
+          this->dialog_.set(invocation.next(Dialog::SAVE_AS_FOR_CLOSE, invocation.ask()));
+        return;
+      }
+      if (!composing && result.kind == ConfirmResult::CONFIRM_ERROR)
         this->notice_.set(loka::core::String::Literal("Confirmation dialog failed."));
-      this->declineConfirmedClose();
+      this->leaveWithoutClosing(invocation);
     }
     bool openElsewhere(const loka::file::File &file) const
     {
@@ -415,7 +430,8 @@ namespace smirkdown
       using loka::app::FileChooserResult;
       using loka::core::String;
       const Document *row = this->liveRow();
-      if (!row || this->dialog_.get().kind() != Dialog::SAVE_AS)
+      const Dialog invocation = this->dialog_.get();
+      if (!row || !invocation.savingAs())
         return;
       const FileChooserResult choice = this->saveResult_.get();
       switch (choice.kind)
@@ -441,7 +457,7 @@ namespace smirkdown
       case FileChooserResult::RESULT_CANCELED:
         break;
       }
-      this->dialog_.set(this->dialog_.get().next(Dialog::NONE));
+      this->leaveWithoutClosing(invocation);
     }
     void save(Document row, loka::file::File target)
     {
@@ -453,7 +469,10 @@ namespace smirkdown
         this->dialog_.set(invocation);
         const Document *current = this->liveRow();
         if (!current || current->destination.compare(target) != 0 || this->marked())
-          return this->releaseDialog(invocation);
+        {
+          this->releaseDialog(invocation);
+          return;
+        }
         row = *current;
       }
       const unsigned long revision = this->text_.fact()->get().textRevision();
@@ -474,7 +493,7 @@ namespace smirkdown
       {
       case TEXT_DOCUMENT_OK:
         this->saved_ = SavePoint(revision);
-        if (invocation.kind() == Dialog::SAVE_AS)
+        if (invocation.savingAs())
         {
           destinationChanged = row.destination.compare(target) != 0;
           row.destination = target;
@@ -516,7 +535,8 @@ namespace smirkdown
       // Another window can own roster publication. The next fact refreshes chrome from the checkpoint.
       assert(projection == loka::core::EDIT_OK || projection == loka::core::EDIT_REENTRANT
              || projection == loka::core::EDIT_ID_NOT_FOUND);
-      if (projection != loka::core::EDIT_OK && destinationChanged)
+      const bool destinationUnrecorded = destinationChanged && projection != loka::core::EDIT_OK;
+      if (destinationUnrecorded)
       {
         // The example assumes entry outside any earlier independent publication (section 2.7, E1).
         assert(false && "Save As could not publish its changed destination");
@@ -524,14 +544,21 @@ namespace smirkdown
         notice = String::Literal("Saved, but this window could not record the new file. Use Save As again.");
       }
       this->notice_.set(notice);
-      return this->releaseDialog(invocation);
+      if (invocation.closesAfterSave() && result == TEXT_DOCUMENT_OK && !destinationUnrecorded)
+      {
+        if (this->dialog_.get() == invocation)
+          this->closeDocument(invocation.ask());
+      }
+      else
+        this->leaveWithoutClosing(invocation);
     }
-    void releaseDialog(const Dialog &invocation)
+    bool releaseDialog(const Dialog &invocation)
     {
       if (this->dialog_.get() != invocation)
-        return;
+        return false;
       // Publishing NONE admits ordinary commands and close asks synchronously.
-      return this->dialog_.set(invocation.next(Dialog::NONE));
+      this->dialog_.set(invocation.next(Dialog::NONE));
+      return true;
     }
     bool marked()
     {
