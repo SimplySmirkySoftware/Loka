@@ -587,6 +587,8 @@ namespace
         _exit(2);
       if (output[1] != STDERR_FILENO)
         close(output[1]);
+      // A stalled child dies by SIGALRM, which closes the pipe and fails the parent's SIGABRT check.
+      alarm(30);
       probe();
       _exit(0);
     }
@@ -658,6 +660,8 @@ namespace
     else
       LOKA_VERIFY(calls.size() == 1);
     LOKA_VERIFY(calls.back().result == expected && calls.back().bytes == (expected == TEXT_CHUNK_PROGRESS ? 3UL : 0UL));
+#else
+    std::puts("[skip] foreign replay traffic checks run where assertions are compiled out.");
 #endif
   }
 } // namespace
