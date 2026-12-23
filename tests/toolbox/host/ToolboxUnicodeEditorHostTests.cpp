@@ -1048,6 +1048,14 @@ static void testUnicodeEditorUndoStopsAtProjection()
   LOKA_VERIFY(logicalText(f) == "test" && count("undo") == 1);
   LOKA_VERIFY(f.context->editVerb(EDIT_UNDO));
   LOKA_VERIFY(logicalText(f) == "test" && count("undo") == 1 && count("set-data") == 0 && count("new") == 0);
+  // A second projection onto the same object (here the normalized LF) moves the floor up to itself.
+  TXNSelectAll(TextensionFake::latest());
+  TextensionFake::clearCalls();
+  keyInput(f, nativeText("a\nbc"));
+  LOKA_VERIFY(logicalText(f) == "a\rbc" && count("set-data") == 1 && count("new") == 0);
+  LOKA_VERIFY(f.context->editVerb(EDIT_UNDO));
+  LOKA_VERIFY(logicalText(f) == "a\rbc" && count("undo") == 0);
+  LOKA_VERIFY(TextensionFake::body(TextensionFake::latest()) == nativeText("a\rbc"));
 }
 static void scrapUnknown()
 {
