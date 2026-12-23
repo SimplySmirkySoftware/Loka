@@ -45,6 +45,11 @@ public:
     loka::core::StateTrackerGuard guard(root.tracker());
     root.completeSave(root.dialog_.get(), *root.liveRow(), file, root.text_.fact()->get().textRevision(), result);
   }
+  static void checkpointCurrentRevision(MainNode &root)
+  {
+    root.saved_ = SavePoint(root.text_.fact()->get().textRevision());
+    LOKA_VERIFY(!root.edited());
+  }
   static loka::core::String notice(MainNode &root)
   {
     return root.notice_.get();
@@ -754,6 +759,246 @@ namespace
     LOKA_VERIFY(rows.update(id, *rows.find(id)) == loka::core::EDIT_OK);
   }
 
+  void confirmSaveDuringUpdate(void *data)
+  {
+    static_cast<AppFixture *>(data)->confirm(ConfirmResult::Save());
+  }
+
+  struct BusyClose
+  {
+    AppFixture &app;
+    CountingRoster &rows;
+    Dialog carried;
+
+    static void compete(void *data)
+    {
+      BusyClose &probe = *static_cast<BusyClose *>(data);
+      const Dialog invocation = Shell::dialog(probe.app.root()).get();
+      const unsigned before = probe.rows.declines;
+      const unsigned count = probe.rows.count();
+      LOKA_VERIFY(invocation == probe.carried && invocation.busy());
+      probe.app.dispatch(NEW_DOCUMENT);
+      probe.app.window(0).simulateCloseAsked();
+      const CloseAsk busy = probe.rows.closeAsked().get();
+      LOKA_VERIFY(busy.id == probe.carried.ask().id && busy.seq != probe.carried.ask().seq
+                  && probe.rows.closeAnswer().get() == CloseAnswer(busy.id, busy.seq)
+                  && probe.rows.declines == before + 1 && probe.rows.count() == count
+                  && Shell::dialog(probe.app.root()).get() == invocation);
+    }
+  };
+
+  struct SavePublications
+  {
+    MainNode &root;
+    loka::file::File destination;
+    const char *oldNotice;
+    enum Phase
+    {
+      WAITING,
+      ROW_UPDATED,
+      NOTICE_CLEARED
+    } phase;
+
+    static void rowUpdated(void *data)
+    {
+      SavePublications &probe = *static_cast<SavePublications *>(data);
+      const Document *row = probe.root.props.documents()->find(probe.root.props.document());
+      LOKA_VERIFY(probe.phase == WAITING && row && !row->edited && row->destination.compare(probe.destination) == 0
+                  && row->title.equals(probe.destination.name()) && Shell::dialog(probe.root).get().closesAfterSave()
+                  && Shell::notice(probe.root).equals(loka::core::String(probe.oldNotice)));
+      probe.phase = ROW_UPDATED;
+    }
+
+    static void noticeCleared(void *data)
+    {
+      SavePublications &probe = *static_cast<SavePublications *>(data);
+      LOKA_VERIFY(probe.phase == ROW_UPDATED && probe.root.props.documents()->find(probe.root.props.document())
+                  && Shell::dialog(probe.root).get().closesAfterSave() && Shell::notice(probe.root).empty());
+      probe.phase = NOTICE_CLEARED;
+    }
+
+    void observe()
+    {
+      const_cast<loka::core::State<loka::core::ListRevision> &>(this->root.props.documents()->revision())
+          .bind(&rowUpdated, this, false, true);
+      Shell::onNextNotice(this->root, &noticeCleared, this);
+    }
+  };
+
+  void saveForCloseWithDestination()
+  {
+    char directory[] = "smirkdown-confirm-save-XXXXXX";
+    LOKA_VERIFY(mkdtemp(directory));
+    const std::string path = std::string(directory) + "/saved.md";
+    NullPlatformContext context;
+    context.setApplicationDirectory(loka::core::String(directory));
+    CountingConfig config(&context);
+    CountingRoster &rows = config.rows;
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    const loka::core::ItemId id = root.props.document();
+    Store::body(Shell::document(root), "original");
+    app.settle();
+    app.command(SAVE_DOCUMENT);
+    app.choose(target("saved.md"));
+    Store::body(Shell::document(root), "changed");
+    app.settle();
+
+    const CloseAsk marked = app.ask();
+    Store::uncommitted(Shell::document(root), "");
+    app.settle();
+    app.confirm(ConfirmResult::Save());
+    LOKA_VERIFY(rows.declines == 1 && rows.closeAnswer().get() == CloseAnswer(id, marked.seq) && rows.find(id)->edited
+                && savedBytes(path) == "original" && Shell::notice(root).equals(compositionNotice()));
+    Store::uncommitted(Shell::document(root), 0);
+    app.settle();
+
+    const CloseAsk failed = app.ask();
+    // Mount the question while edited, then isolate trust from revision mismatch for the failed write.
+    Shell::checkpointCurrentRevision(root);
+    testing::failTextChunkReadsAfter(2, 1);
+    app.confirm(ConfirmResult::Save());
+    LOKA_VERIFY(rows.declines == 2 && rows.closeAnswer().get() == CloseAnswer(id, failed.seq) && rows.find(id)
+                && savedBytes(path).empty()
+                && Shell::notice(root).equals(loka::core::String("Not saved. The file may be incomplete.")));
+
+    const CloseAsk refused = app.ask();
+    LOKA_VERIFY(refused != failed && rows.find(id) && rows.find(id)->edited
+                && find(&root, "SmirkdownEdit.ConfirmClose"));
+    // Hold this row's roster publication across result delivery to force the real removal refusal.
+    duringRosterUpdate(root, &confirmSaveDuringUpdate, &app);
+    app.settle();
+    LOKA_VERIFY(rows.declines == 3 && rows.closeAnswer().get() == CloseAnswer(id, refused.seq) && rows.find(id)
+                && savedBytes(path) == "changed" && Shell::notice(root).empty()
+                && Shell::dialog(root).get().kind() == Dialog::NONE);
+
+    Store::body(Shell::document(root), "final edit");
+    app.settle();
+    app.command(SAVE_AS_DOCUMENT);
+    app.choose(Choice::Error(1));
+    LOKA_VERIFY(!Shell::notice(root).empty());
+    const unsigned before = rows.declines;
+    const CloseAsk closing = app.ask();
+    BusyClose competitor = {app, rows, Shell::dialog(root).get()};
+    LOKA_VERIFY(competitor.carried.kind() == Dialog::CONFIRM && competitor.carried.ask() == closing);
+    SavePublications publications = {root, target("saved.md").item, "Save dialog failed.", SavePublications::WAITING};
+    publications.observe();
+    testing::observeTextDocumentSavePasses(&BusyClose::compete, &competitor);
+    app.confirm(ConfirmResult::Save());
+    LOKA_VERIFY(publications.phase == SavePublications::NOTICE_CLEARED);
+    LOKA_VERIFY(!rows.find(id) && app.liveCount() == 0 && rows.declines == before + 1
+                && savedBytes(path) == "final edit");
+    LOKA_VERIFY(std::remove(path.c_str()) == 0 && rmdir(directory) == 0);
+  }
+
+  void saveForCloseThroughChooser()
+  {
+    char directory[] = "smirkdown-chooser-close-XXXXXX";
+    LOKA_VERIFY(mkdtemp(directory));
+    const std::string path = std::string(directory) + "/draft.md", other = std::string(directory) + "/other.md";
+    NullPlatformContext context;
+    context.setApplicationDirectory(loka::core::String(directory));
+    CountingConfig config(&context);
+    CountingRoster &rows = config.rows;
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    const loka::core::ItemId id = root.props.document();
+    app.command(NEW_DOCUMENT);
+    Store::body(Shell::document(app.root(1)), "other window");
+    app.settle();
+    app.command(SAVE_DOCUMENT, 1);
+    app.choose(target("other.md"), 1);
+    Store::body(Shell::document(root), "untitled edit");
+    app.settle();
+    const Choice draft = target("draft.md");
+    const struct
+    {
+      Choice choice;
+      bool marked;
+      const char *notice;
+    } refused[] = {{Choice::Canceled(), false, ""},
+                   {Choice(), false, ""},
+                   {Choice::Error(1), false, "Save dialog failed."},
+                   {Choice::Folder(draft.item), false, "Choose a file to save."},
+                   {target("other.md"), false, "That file is open in another window."},
+                   {draft, true, "Not now. Finish text composition first."},
+                   {target("missing/draft.md"), false, "Not saved. The file may be incomplete."}};
+    for (unsigned i = 0; i < sizeof(refused) / sizeof(refused[0]); ++i)
+    {
+      const unsigned before = rows.declines;
+      const CloseAsk ask = app.ask();
+      const Dialog confirm = Shell::dialog(root).get();
+      app.confirm(ConfirmResult::Save());
+      LOKA_VERIFY(rows.find(id) && rows.declines == before && app.chooser().options_.purpose() == FILE_DIALOG_SAVE
+                  && Shell::dialog(root).get().ask() == ask
+                  && Shell::dialog(root).get().next(Dialog::NONE) != confirm.next(Dialog::NONE));
+      if (refused[i].marked)
+      {
+        Store::uncommitted(Shell::document(root), "");
+        app.settle();
+      }
+      app.choose(refused[i].choice);
+      LOKA_VERIFY(rows.declines == before + 1 && rows.closeAnswer().get() == CloseAnswer(id, ask.seq) && rows.find(id)
+                  && rows.find(id)->edited && !rows.find(id)->hasDestination()
+                  && Shell::dialog(root).get().kind() == Dialog::NONE && !find(&root, "SmirkdownEdit.Save")
+                  && savedBytes(other) == "other window" && access(path.c_str(), F_OK) == -1 && errno == ENOENT);
+      LOKA_VERIFY(Shell::notice(root).equals(loka::core::String(refused[i].notice)));
+      if (refused[i].marked)
+      {
+        Store::uncommitted(Shell::document(root), 0);
+        app.settle();
+      }
+    }
+
+    const unsigned before = rows.declines;
+    const CloseAsk closing = app.ask();
+    app.confirm(ConfirmResult::Save());
+    BusyClose probe = {app, rows, Shell::dialog(root).get()};
+    LOKA_VERIFY(probe.carried.kind() == Dialog::SAVE_AS_FOR_CLOSE && probe.carried.ask() == closing);
+    SavePublications publications = {
+        root, draft.item, "Not saved. The file may be incomplete.", SavePublications::WAITING};
+    publications.observe();
+    {
+      loka::core::Operation turn;
+      BusyClose::compete(&probe);
+    }
+    testing::observeTextDocumentSavePasses(&BusyClose::compete, &probe);
+    app.choose(draft);
+    LOKA_VERIFY(publications.phase == SavePublications::NOTICE_CLEARED);
+    LOKA_VERIFY(rows.declines == before + 2 && !rows.find(id) && rows.count() == 1 && app.liveCount() == 1
+                && savedBytes(path) == "untitled edit" && savedBytes(other) == "other window");
+
+    // A menu close has no native sequence, but still carries the close continuation.
+    app.command(NEW_DOCUMENT);
+    Store::body(Shell::document(app.root(1)), "menu edit");
+    app.settle();
+    app.command(CLOSE_DOCUMENT, 1);
+    app.confirm(ConfirmResult::Save(), 1);
+    app.choose(draft, 1);
+    LOKA_VERIFY(rows.declines == before + 2 && app.liveCount() == 1 && savedBytes(path) == "menu edit");
+
+    app.command(NEW_DOCUMENT);
+    Store::body(Shell::document(app.root(1)), "withdrawn edit");
+    app.settle();
+    const CloseAsk withdrawn = app.ask(1);
+    app.confirm(ConfirmResult::Save(), 1);
+    const Dialog pendingDialog = Shell::dialog(app.root(1)).get();
+    LOKA_VERIFY(pendingDialog.kind() == Dialog::SAVE_AS_FOR_CLOSE && pendingDialog.ask() == withdrawn);
+    const unsigned beforeWithdrawal = rows.declines;
+    const CloseAnswer previous = rows.closeAnswer().get();
+    DialogResultTransport::Registration *late = app.seal(app.chooser(1), draft, 1);
+    LOKA_VERIFY(rows.close(withdrawn.id) == loka::core::EDIT_OK);
+    app.settle();
+    delete late;
+    LOKA_VERIFY(rows.declines == beforeWithdrawal && rows.closeAnswer().get() == previous && !rows.find(withdrawn.id)
+                && app.liveCount() == 1 && savedBytes(path) == "menu edit");
+    LOKA_VERIFY(std::remove(path.c_str()) == 0 && std::remove(other.c_str()) == 0 && rmdir(directory) == 0);
+  }
+
   void askOnClose(void *data)
   {
     static_cast<AppFixture *>(data)->window(0).simulateCloseAsked();
@@ -1249,6 +1494,8 @@ namespace
 
 int main()
 {
+  saveForCloseWithDestination();
+  saveForCloseThroughChooser();
   removalPins();
   writeEntryPins();
   nestedSaveProjection();
@@ -1356,10 +1603,16 @@ int main()
       LOKA_VERIFY(status(other).find("Not now") == std::string::npos);
     }
     app.confirm(ConfirmResult::Save(), 1);
+    if (!composing)
+    {
+      LOKA_VERIFY(documents.closeAnswer().get() == CloseAnswer(overlapping.id, overlapping.seq));
+      app.choose(Choice::Canceled(), 1);
+    }
     LOKA_VERIFY(app.liveCount() == 2 && documents.find(initiating.id) && documents.find(initiating.id)->edited);
     LOKA_VERIFY(documents.closeAnswer().get() == CloseAnswer(initiating.id, initiating.seq));
     LOKA_VERIFY(Store::committedText(otherText) == "keep this text" && !find(&other, "SmirkdownEdit.ConfirmClose"));
-    LOKA_VERIFY(status(other).find(composing ? "Not now" : "Use Save first, then close.") != std::string::npos);
+    if (composing)
+      LOKA_VERIFY(status(other).find("Not now") != std::string::npos);
     LOKA_VERIFY(status(root) == unchangedStatus);
   }
   Store::uncommitted(otherText, 0);
