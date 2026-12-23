@@ -144,6 +144,14 @@ namespace
         : NullApp(config)
     {
     }
+    void admitWithoutReconciliation()
+    {
+      loka::core::Operation turn;
+      turn.settle();
+      this->admitAndApplyWindows();
+      turn.close();
+      this->reclaimWindows();
+    }
     void settle()
     {
       unsigned turns = 0;
@@ -185,6 +193,8 @@ namespace
     OpenFileDialogProps chooser(unsigned index = 0)
     {
       scene::Node *node = find(&this->root(index), "SmirkdownEdit.Save");
+      if (!node)
+        node = find(&this->root(index), "SmirkdownEdit.Open");
       LOKA_VERIFY(node && node->asOpenFileDialogNode());
       return node->asOpenFileDialogNode()->props;
     }
@@ -1490,10 +1500,393 @@ namespace
     LOKA_VERIFY(status(root).find("Editor unavailable on this system.") == 0);
   }
 
+  struct OpenFixture
+  {
+    OpenFixture()
+        : config(&context),
+          app(&config)
+    {
+      char pattern[] = "smirkdown-open-XXXXXX";
+      LOKA_VERIFY(mkdtemp(pattern));
+      directory = pattern;
+      context.setApplicationDirectory(loka::core::String(directory.c_str()));
+      write("opened.md", "child text");
+      app.run();
+      app.settle();
+    }
+    ~OpenFixture()
+    {
+      LOKA_VERIFY(std::remove(path("opened.md").c_str()) == 0 && rmdir(directory.c_str()) == 0);
+    }
+    std::string path(const char *name) const
+    {
+      return directory + "/" + name;
+    }
+    void write(const char *name, const char *body)
+    {
+      std::FILE *file = std::fopen(path(name).c_str(), "wb");
+      LOKA_VERIFY(file && std::fputs(body, file) >= 0 && std::fclose(file) == 0);
+    }
+    void open(const char *name, unsigned window = 0)
+    {
+      app.command(OPEN_DOCUMENT, window);
+      app.choose(target(name), window);
+    }
+    void mountBeforeReply()
+    {
+      app.command(OPEN_DOCUMENT);
+      DialogResultTransport::Registration *delivery = app.seal(app.chooser(), target("opened.md"));
+      app.admitWithoutReconciliation();
+      delete delivery;
+      LOKA_VERIFY(app.liveCount() == 2 && !find(&app.root(1), "SmirkdownEdit.Editor"));
+      LOKA_VERIFY(status(app.root(1)).find("Loading.") == 0);
+      LOKA_VERIFY(Shell::document(app.root(1)).replaceReply()->get().kind() == scene::Reply<TextReplacement>::NO_REPLY);
+    }
+    void closeOpenerBeforeReply()
+    {
+      app.dispatch(CLOSE_DOCUMENT);
+      LOKA_VERIFY(config.rows.count() == 1 && status(app.root(1)).find("Loading.") == 0);
+      for (unsigned i = 0; app.liveCount() != 1; ++i)
+      {
+        LOKA_VERIFY(i < 50);
+        app.admitWithoutReconciliation();
+      }
+      LOKA_VERIFY(status(app.root()).find("Loading.") == 0);
+    }
+    std::string directory;
+    NullPlatformContext context;
+    CountingConfig config;
+    AppFixture app;
+  };
+
+  struct CleanPublications
+  {
+    Rows &rows;
+    unsigned seen;
+    static void check(void *data)
+    {
+      CleanPublications &watch = *static_cast<CleanPublications *>(data);
+      if (watch.rows.count() > 1)
+      {
+        ++watch.seen;
+        LOKA_VERIFY(!watch.rows.find(watch.rows.idAt(1))->edited);
+      }
+    }
+  };
+
+  void openedDocument()
+  {
+    OpenFixture f;
+    Rows &rows = f.config.rows;
+    CleanPublications watch = {rows, 0};
+    loka::core::State<loka::core::ListRevision> &revision =
+        const_cast<loka::core::State<loka::core::ListRevision> &>(rows.revision());
+    revision.bind(&CleanPublications::check, &watch, false);
+    f.open("opened.md");
+    revision.unbind(&CleanPublications::check, &watch);
+    MainNode &child = f.app.root(1);
+    const Document *row = rows.find(child.props.document());
+    LOKA_VERIFY(watch.seen && row && !row->edited && row->title.equals(loka::core::String("opened.md"))
+                && row->destination.compare(target("opened.md").item) == 0);
+    LOKA_VERIFY(find(&child, "SmirkdownEdit.Editor") && status(child) == "Characters 10, words 2");
+    LOKA_VERIFY(Store::committedText(Shell::document(f.app.root())).empty());
+    f.open("opened.md");
+    LOKA_VERIFY(rows.count() == 2 && status(f.app.root()).find("Already open.") != std::string::npos
+                && status(child) == "Characters 10, words 2");
+    testing::failTextChunkReads(1);
+    Store::body(Shell::document(f.app.root()), "fresh");
+    f.app.settle();
+    LOKA_VERIFY(status(f.app.root()) == "Already open.   Counts pending.   Characters 0, words 0"
+                && status(child) == "Characters 10, words 2");
+    f.open("opened.md", 1);
+    LOKA_VERIFY(rows.count() == 2 && status(child).find("Already open.") != std::string::npos);
+    f.app.command(CLOSE_DOCUMENT, 1);
+    LOKA_VERIFY(rows.count() == 1); // Untouched landed revision is the save point.
+    f.open("opened.md");
+    LOKA_VERIFY(Shell::notice(f.app.root()).empty());
+    // H2: a successful Open leaves the invoking window's unsaved text and its edited row alone.
+    LOKA_VERIFY(Store::committedText(Shell::document(f.app.root())) == "fresh"
+                && rows.find(f.app.root().props.document())->edited);
+    MainNode &second = f.app.root(1);
+    Store::body(Shell::document(second), "edited child");
+    f.app.settle();
+    LOKA_VERIFY(rows.find(second.props.document())->edited);
+    f.app.command(SAVE_DOCUMENT, 1);
+    LOKA_VERIFY(!find(&second, "SmirkdownEdit.Save") && savedBytes(f.path("opened.md")) == "edited child");
+    f.app.command(CLOSE_DOCUMENT, 1);
+    LOKA_VERIFY(rows.count() == 1);
+  }
+
+  // The transport emits after publishing the choice and before App admits the child.
+  void changeFileAfterChoice(void *data)
+  {
+    static_cast<OpenFixture *>(data)->write("opened.md", "after choice");
+  }
+
+  void childReadsAtAttach()
+  {
+    OpenFixture f;
+    f.app.command(OPEN_DOCUMENT);
+    OpenFileDialogProps props = f.app.chooser();
+    loka::core::EmitterState delivered;
+    delivered.bind(&changeFileAfterChoice, &f, false);
+    props.onResult_ = &delivered;
+    DialogResultTransport::Registration *registration = f.app.seal(props, target("opened.md"));
+    f.app.settle();
+    delete registration;
+    MainNode &child = f.app.root(1);
+    LOKA_VERIFY(Store::committedText(Shell::document(child)) == "after choice");
+    f.app.command(CLOSE_DOCUMENT, 1);
+    LOKA_VERIFY(f.config.rows.count() == 1);
+  }
+
+  void failedSaveToAlias()
+  {
+    OpenFixture f;
+    LOKA_VERIFY(link(f.path("opened.md").c_str(), f.path("alias.md").c_str()) == 0);
+    f.open("opened.md");
+    MainNode &child = f.app.root(1);
+    f.app.command(SAVE_AS_DOCUMENT, 1);
+    testing::failTextChunkReadsAfter(2, 1);
+    DialogResultTransport::Registration *delivery = f.app.seal(f.app.chooser(1), target("alias.md"), 1);
+    f.app.admitWithoutReconciliation();
+    delete delivery;
+    LOKA_VERIFY(f.config.rows.find(child.props.document())->edited && savedBytes(f.path("opened.md")).empty()
+                && status(child).find("Not saved. The file may be incomplete.") != std::string::npos);
+    f.app.dispatch(CLOSE_DOCUMENT, 1);
+    LOKA_VERIFY(Shell::dialog(child).get().kind() == Dialog::CONFIRM);
+    f.app.settle();
+    LOKA_VERIFY(find(&child, "SmirkdownEdit.ConfirmClose"));
+    LOKA_VERIFY(unlink(f.path("alias.md").c_str()) == 0);
+  }
+
+  void markedOpen()
+  {
+    OpenFixture f;
+    MainNode &root = f.app.root();
+    TextDocument &text = Shell::document(root);
+    Store::uncommitted(text, "mark");
+    f.app.settle();
+    f.app.command(OPEN_DOCUMENT);
+    LOKA_VERIFY(!find(&root, "SmirkdownEdit.Open") && Shell::notice(root).equals(compositionNotice()));
+    Store::uncommitted(text, 0);
+    f.app.settle();
+    f.app.command(OPEN_DOCUMENT);
+    Store::uncommitted(text, "new mark");
+    f.app.settle();
+    f.app.choose(target("opened.md"));
+    LOKA_VERIFY(!find(&root, "SmirkdownEdit.Open") && Shell::notice(root).equals(compositionNotice())
+                && f.config.rows.count() == 1);
+  }
+
+  void openReadFailure()
+  {
+    OpenFixture f;
+    f.open("missing.md");
+    MainNode &failed = f.app.root(1);
+    const std::string message = status(failed);
+    LOKA_VERIFY(message == "Could not open missing.md. File read failed." && !find(&failed, "SmirkdownEdit.Editor"));
+    LOKA_VERIFY(Shell::notice(f.app.root()).empty());
+    f.app.command(SAVE_AS_DOCUMENT, 1);
+    LOKA_VERIFY(!find(&failed, "SmirkdownEdit.Save"));
+    f.app.command(SAVE_DOCUMENT, 1);
+    LOKA_VERIFY(access(f.path("missing.md").c_str(), F_OK) != 0 && status(failed) == message);
+    f.open("missing.md", 1);
+    LOKA_VERIFY(status(failed).find("Already open.") != std::string::npos && f.config.rows.count() == 2);
+    f.open("opened.md", 1);
+    LOKA_VERIFY(f.config.rows.count() == 3 && status(failed) == message
+                && status(f.app.root(2)) == "Characters 10, words 2");
+    f.app.ask(1);
+    LOKA_VERIFY(f.config.rows.count() == 2);
+  }
+
+  void initialStoreRefused(bool closeOpener)
+  {
+    typedef scene::Reply<TextReplacement> Reply;
+    OpenFixture f;
+    testing::failTextStoreCreations(1);
+    f.mountBeforeReply();
+    MainNode &child = f.app.root(1);
+    TextDocument &doc = Shell::document(child);
+    if (closeOpener)
+      f.closeOpenerBeforeReply();
+
+    // Command refresh publishes the store fact while preserving the pending replacement.
+    LOKA_VERIFY(f.app.commitTextInput() == TEXT_INPUT_SETTLED);
+    LOKA_VERIFY(!Store::store(doc) && doc.fact()->get().state() == TEXT_DOCUMENT_UNAVAILABLE
+                && doc.replaceReply()->get().kind() == Reply::NO_REPLY);
+    const std::string diagnosis = "Could not open opened.md. The document is unavailable.";
+    LOKA_VERIFY(status(child) == diagnosis && !find(&child, "SmirkdownEdit.Editor"));
+    f.app.settle();
+    LOKA_VERIFY(doc.replaceReply()->get().kind() == Reply::REFUSED
+                && doc.replaceReply()->get().reason() == TEXT_REPLACE_UNAVAILABLE);
+    LOKA_VERIFY(status(child) == diagnosis && !find(&child, "SmirkdownEdit.Editor"));
+  }
+
+  void replacementStoreRefused(bool closeOpener)
+  {
+    typedef scene::Reply<TextReplacement> Reply;
+    OpenFixture f;
+    f.mountBeforeReply();
+    MainNode &child = f.app.root(1);
+    if (closeOpener)
+      f.closeOpenerBeforeReply();
+    TextDocument &doc = Shell::document(child);
+    LOKA_VERIFY(Store::store(doc) && doc.replace(TextReplacement::Empty()) == scene::POST_QUEUE_FULL);
+    testing::failTextStoreBirths(scene::TEXT_STORE_REFUSED_ALLOCATION, 1);
+    f.app.settle();
+    LOKA_VERIFY(doc.replaceReply()->get().kind() == Reply::REFUSED
+                && doc.replaceReply()->get().reason() == TEXT_REPLACE_ALLOCATION);
+    const std::string failed = status(child);
+    LOKA_VERIFY(failed == "Could not open opened.md. Out of memory." && !find(&child, "SmirkdownEdit.Editor"));
+    LOKA_VERIFY(doc.replace(TextReplacement::Empty()) == scene::POST_ACCEPTED);
+    f.app.settle();
+    LOKA_VERIFY(doc.replaceReply()->get().kind() == Reply::GRANTED && status(child) == failed
+                && !find(&child, "SmirkdownEdit.Editor"));
+    f.app.ask(closeOpener ? 0 : 1);
+    LOKA_VERIFY(f.config.rows.count() == (closeOpener ? 0 : 1));
+  }
+
+  void openWhileLoading()
+  {
+    OpenFixture f;
+    f.mountBeforeReply();
+    MainNode &child = f.app.root(1);
+    TextDocument &doc = Shell::document(child);
+    scene::NodeComposition repeat;
+    child.attachNode(repeat);
+    LOKA_VERIFY(status(child).find("Loading.") == 0);
+    f.app.dispatch(SAVE_DOCUMENT, 1);
+    f.app.dispatch(SAVE_AS_DOCUMENT, 1);
+    LOKA_VERIFY(!Shell::dialog(child).get().busy() && savedBytes(f.path("opened.md")) == "child text");
+    f.app.dispatch(OPEN_DOCUMENT, 1);
+    LOKA_VERIFY(Shell::dialog(child).get().kind() == Dialog::OPEN);
+    for (unsigned i = 0; !find(&child, "SmirkdownEdit.Open"); ++i)
+    {
+      LOKA_VERIFY(i < 50);
+      f.app.admitWithoutReconciliation();
+    }
+    f.app.choose(target("missing.md"), 1);
+    LOKA_VERIFY(f.config.rows.count() == 3 && status(f.app.root(2)).find("Could not open missing.md.") == 0);
+    LOKA_VERIFY(doc.replaceReply()->get().kind() == scene::Reply<TextReplacement>::GRANTED);
+    testing::failTextStoreBirths(scene::TEXT_STORE_REFUSED_ALLOCATION, 1);
+    LOKA_VERIFY(doc.replace(TextReplacement::Empty()) == scene::POST_ACCEPTED);
+    f.app.settle();
+    LOKA_VERIFY(doc.replaceReply()->get().kind() == scene::Reply<TextReplacement>::REFUSED
+                && status(child) == "Characters 10, words 2" && find(&child, "SmirkdownEdit.Editor"));
+  }
+
+  void newAndCloseDuringLoad()
+  {
+    OpenFixture f;
+    f.mountBeforeReply();
+    f.app.dispatch(NEW_DOCUMENT, 1);
+    LOKA_VERIFY(f.config.rows.count() == 3);
+    f.app.dispatch(CLOSE_DOCUMENT, 1);
+    LOKA_VERIFY(f.config.rows.count() == 2);
+    f.app.settle();
+    LOKA_VERIFY(f.app.liveCount() == 2 && status(f.app.root(1)) == "Characters 0, words 0");
+  }
+
+  void nativeCloseOfPendingReadyStore()
+  {
+    OpenFixture f;
+    f.mountBeforeReply();
+    MainNode &child = f.app.root(1);
+    TextDocument &doc = Shell::document(child);
+    LOKA_VERIFY(doc.fact()->get().state() == TEXT_DOCUMENT_AWAITING_STORE);
+    LOKA_VERIFY(f.app.commitTextInput() == TEXT_INPUT_SETTLED);
+    LOKA_VERIFY(doc.fact()->get().state() == TEXT_DOCUMENT_READY && doc.fact()->get().textRevision() == 0
+                && Store::committedText(doc).empty());
+    LOKA_VERIFY(doc.replaceReply()->get().kind() == scene::Reply<TextReplacement>::NO_REPLY
+                && doc.replace(TextReplacement::Empty()) == scene::POST_QUEUE_FULL);
+    LOKA_VERIFY(status(child).find("Loading.") == 0 && !find(&child, "SmirkdownEdit.Editor"));
+    const loka::core::ItemId id = child.props.document();
+    {
+      loka::core::Operation turn;
+      f.app.window(1).simulateCloseAsked();
+    }
+    LOKA_VERIFY(f.config.rows.closeAsked().get().id == id && !f.config.rows.find(id)
+                && !Shell::dialog(child).get().busy());
+    f.app.settle();
+    LOKA_VERIFY(f.app.liveCount() == 1);
+  }
+
+  void openerGone()
+  {
+    OpenFixture f;
+    f.mountBeforeReply();
+    f.closeOpenerBeforeReply();
+    f.app.settle();
+    MainNode &child = f.app.root();
+    LOKA_VERIFY(Store::committedText(Shell::document(child)) == "child text");
+    LOKA_VERIFY(find(&child, "SmirkdownEdit.Editor") && status(child) == "Characters 10, words 2");
+  }
+
+  void reenterOpen(void *data)
+  {
+    static_cast<AppFixture *>(data)->dispatch(OPEN_DOCUMENT);
+  }
+
+  void openDialogPins()
+  {
+    OpenFixture f;
+    AppFixture &app = f.app;
+    app.command(SAVE_AS_DOCUMENT);
+    app.command(OPEN_DOCUMENT);
+    LOKA_VERIFY(find(&app.root(), "SmirkdownEdit.Save") && !find(&app.root(), "SmirkdownEdit.Open"));
+    app.choose(Choice::Canceled());
+    app.command(OPEN_DOCUMENT);
+    Shell::checkDialogPolicy(app.root());
+    OpenFileDialogProps props = app.chooser();
+    LOKA_VERIFY(props.options_.purpose() == FILE_DIALOG_OPEN
+                && props.options_.filterPolicy() == FILE_DIALOG_FILTER_ALL_FILES_TEXT);
+    bool retired = false;
+    LOKA_VERIFY(find(&app.root(), "SmirkdownEdit.Open")->adoptContext(new ChooserRetirement(retired)));
+    loka::core::EmitterState reenter;
+    reenter.bind(&reenterOpen, &app, false);
+    props.onResult_ = &reenter;
+    DialogResultTransport::Registration *registration = app.seal(props, Choice::Canceled());
+    app.settle();
+    delete registration;
+    LOKA_VERIFY(retired && find(&app.root(), "SmirkdownEdit.Open"));
+    app.choose(Choice());
+    LOKA_VERIFY(!find(&app.root(), "SmirkdownEdit.Open") && f.config.rows.count() == 1);
+    const Choice answers[] = {Choice::Canceled(), Choice::Error(1), Choice::Folder(target("dir").item)};
+    const char *messages[] = {"", "Open dialog failed.", "Choose a file to open."};
+    for (unsigned i = 0; i < 3; ++i)
+    {
+      app.command(OPEN_DOCUMENT);
+      app.choose(answers[i]);
+      LOKA_VERIFY(!find(&app.root(), "SmirkdownEdit.Open") && f.config.rows.count() == 1
+                  && Shell::notice(app.root()).equals(loka::core::String(messages[i])));
+    }
+    for (unsigned i = 1; i < kMaxDocuments; ++i)
+      app.command(NEW_DOCUMENT);
+    f.open("opened.md", 2);
+    LOKA_VERIFY(f.config.rows.count() == kMaxDocuments
+                && status(app.root(2)).find("Cannot open another document window.") != std::string::npos
+                && Shell::notice(app.root()).empty());
+  }
+
 } // namespace
 
 int main()
 {
+  childReadsAtAttach();
+  openedDocument();
+  failedSaveToAlias();
+  markedOpen();
+  openReadFailure();
+  initialStoreRefused(false);
+  replacementStoreRefused(false);
+  openWhileLoading();
+  newAndCloseDuringLoad();
+  nativeCloseOfPendingReadyStore();
+  openerGone();
+  initialStoreRefused(true);
+  replacementStoreRefused(true);
+  openDialogPins();
   saveForCloseWithDestination();
   saveForCloseThroughChooser();
   removalPins();
@@ -1531,7 +1924,9 @@ int main()
   while (file && !file->title.equals(loka::core::String("File")))
     file = file->nextInComposition;
   LOKA_VERIFY(file && file->itemsHead() && file->itemsHead()->title.equals(loka::core::String("New")));
-  const MenuItemDefinition *save = file->itemsHead()->nextInComposition;
+  const MenuItemDefinition *open = file->itemsHead()->nextInComposition;
+  LOKA_VERIFY(open && open->title.equals(loka::core::String("Open...")) && open->shortcutKey == 'o');
+  const MenuItemDefinition *save = open->nextInComposition;
   LOKA_VERIFY(save && save->title.equals(loka::core::String("Save")) && save->shortcutKey == 's');
   const MenuItemDefinition *saveAs = save->nextInComposition;
   LOKA_VERIFY(saveAs && saveAs->title.equals(loka::core::String("Save As...")) && !saveAs->shortcutKey);

@@ -55,6 +55,7 @@ namespace smirkdown
   enum FileCommand
   {
     NEW_DOCUMENT,
+    OPEN_DOCUMENT,
     SAVE_DOCUMENT,
     SAVE_AS_DOCUMENT,
     CLOSE_DOCUMENT,
@@ -84,6 +85,68 @@ namespace smirkdown
     bool trusted_;
   };
 
+  /** A failed load keeps its diagnosis even when a later command changes the notice. */
+  class Phase
+  {
+  public:
+    enum Kind
+    {
+      NEEDS_READ,
+      AWAITING_REPLY,
+      EDITING,
+      FAILED
+    };
+    static Phase editing()
+    {
+      return Phase(EDITING);
+    }
+    static Phase needsRead()
+    {
+      return Phase(NEEDS_READ);
+    }
+    static Phase awaitingReply()
+    {
+      return Phase(AWAITING_REPLY);
+    }
+    static Phase failed(const loka::core::String &message)
+    {
+      return Phase(message);
+    }
+    Kind kind() const
+    {
+      return this->kind_;
+    }
+    const loka::core::String &failure() const
+    {
+      return this->failure_;
+    }
+    bool loading() const
+    {
+      return this->kind_ == NEEDS_READ || this->kind_ == AWAITING_REPLY;
+    }
+    bool operator==(const Phase &other) const
+    {
+      return this->kind_ == other.kind_ && this->failure_.equals(other.failure_);
+    }
+    bool operator!=(const Phase &other) const
+    {
+      return !(*this == other);
+    }
+
+  private:
+    explicit Phase(Kind kind)
+        : kind_(kind)
+    {
+    }
+    explicit Phase(const loka::core::String &message)
+        : kind_(FAILED),
+          failure_(message)
+    {
+    }
+    Kind kind_;
+    loka::core::String failure_;
+  };
+
   /** The serial distinguishes consecutive presentations even when idle was never applied. */
   class Dialog
   {
@@ -93,6 +156,7 @@ namespace smirkdown
       NONE,
       CONFIRM,
       WRITING,
+      OPEN,
       SAVE_AS,
       SAVE_AS_FOR_CLOSE
     };
@@ -216,6 +280,9 @@ namespace smirkdown
         : loka::app::scene::StdCompositionBoundaryNodeBase<MainProps>(props),
           answered_(&props.documents()->closeAsked(), loka::app::CloseAsk::none())
     {
+      const Document *row = this->liveRow();
+      this->state(this->phase_, row && row->hasDestination() ? Phase::needsRead() : Phase::editing());
+      this->state(this->openResult_, loka::app::FileChooserResult());
       this->state(this->dialog_, Dialog());
       this->state(this->saveResult_, loka::app::FileChooserResult());
       this->state(this->notice_, loka::core::String());
@@ -231,6 +298,8 @@ namespace smirkdown
     {
       this->props.assertInitialized();
       t.actions(this->commands_, this, &MainNode::onCommand);
+      t.watch(*this->text_.replaceReply(), this, &MainNode::replacementAnswered);
+      t.watch(*this->openResult_.state(), this, &MainNode::completeOpen);
       t.watch(*this->saveResult_.state(), this, &MainNode::completeChoice);
       t.watch(*this->confirmResult_.state(), this, &MainNode::completeConfirm);
       // Immediate: a request published before this node mounted (a document
@@ -245,18 +314,50 @@ namespace smirkdown
       t.watch(*this->notice_.state(), this, &MainNode::updateStatus);
     }
 
+    virtual void attachNode(loka::app::scene::NodeComposition &)
+    {
+      using namespace loka::app;
+      using loka::core::String;
+      const Document *row = this->liveRow();
+      if (!row || this->phase_.get().kind() != Phase::NEEDS_READ)
+        return;
+      TextReplacement replacement;
+      const TextDocumentResult read =
+          ReadTextReplacement(*this->props.platformContext(), row->destination, TextPlacement::Start(), replacement);
+      if (read != TEXT_DOCUMENT_OK)
+      {
+        const char *reason = "File read failed.";
+        if (read == TEXT_DOCUMENT_ALLOCATION)
+          reason = "Out of memory.";
+        else if (read == TEXT_DOCUMENT_TOO_LARGE)
+          reason = "File too large.";
+        else if (read == TEXT_DOCUMENT_NOT_TEXT)
+          reason = "Not a text file.";
+        this->failLoad(*row, String(reason));
+        return;
+      }
+      const scene::PostResult post = this->text_.replace(replacement);
+      if (post == scene::POST_ACCEPTED)
+        this->phase_.set(Phase::awaitingReply());
+      else
+        this->failLoad(*row,
+                       String(post == scene::POST_QUEUE_FULL ? "Replacement queue full." : "Invalid replacement."));
+    }
+
     virtual void composeNode(loka::app::scene::NodeComposition &c)
     {
       using namespace loka::app;
       using namespace loka::core;
-      c.menuBar(MenuBarDefinition() << StandardMenuPresets()
-                                    << (Menu("File")
-                                        << MenuItem("New").onClick(this->commands_.slot<smirkdown::NEW_DOCUMENT>())
-                                        << MenuItem("Save").shortcut('s').onClick(this->commands_.slot<SAVE_DOCUMENT>())
-                                        << MenuItem("Save As...").onClick(this->commands_.slot<SAVE_AS_DOCUMENT>())
-                                        << MenuItem("Close").shortcut('w').onClick(
-                                               this->commands_.slot<smirkdown::CLOSE_DOCUMENT>()))
-                                    << EditMenu());
+      c.menuBar(
+          MenuBarDefinition() << StandardMenuPresets()
+                              << (Menu("File")
+                                  << MenuItem("New").onClick(this->commands_.slot<smirkdown::NEW_DOCUMENT>())
+                                  << MenuItem("Open...").shortcut('o').onClick(this->commands_.slot<OPEN_DOCUMENT>())
+                                  << MenuItem("Save").shortcut('s').onClick(this->commands_.slot<SAVE_DOCUMENT>())
+                                  << MenuItem("Save As...").onClick(this->commands_.slot<SAVE_AS_DOCUMENT>())
+                                  << MenuItem("Close").shortcut('w').onClick(
+                                         this->commands_.slot<smirkdown::CLOSE_DOCUMENT>()))
+                              << EditMenu());
       typedef reservation::SeatNodes<
           reservation::Nodes<ConfirmDialogNode,
                              1,
@@ -264,9 +365,12 @@ namespace smirkdown
           DialogNodes;
       // Keep Keyed outside Match: a previously detached inner Keyed can stay vacant (#2027).
       c.declare(
-          VStack() << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
-                   << TextDocumentEditor(this->text_).attachment(this->attachment_).TEST_ID("SmirkdownEdit.Editor")
-                   << Keyed(*this->dialog_.state(), this, &MainNode::declareDialog, DialogNodes()));
+          VStack()
+          << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
+          << Match(*this->phase_.state())
+                 .arm(Phase::editing(),
+                      TextDocumentEditor(this->text_).attachment(this->attachment_).TEST_ID("SmirkdownEdit.Editor"))
+          << Keyed(*this->dialog_.state(), this, &MainNode::declareDialog, DialogNodes()));
     }
 
   private:
@@ -294,6 +398,11 @@ namespace smirkdown
         presentation << ConfirmDialog(ConfirmDialogOptions(String::Literal("Save changes to ") + row->title + "?"))
                             .result(this->confirmResult_)
                             .TEST_ID("SmirkdownEdit.ConfirmClose");
+      else if (invocation.kind() == Dialog::OPEN)
+        presentation << OpenFileDialog()
+                            .filterPolicy(FILE_DIALOG_FILTER_ALL_FILES_TEXT)
+                            .result(this->openResult_)
+                            .TEST_ID("SmirkdownEdit.Open");
       else
         presentation << SaveFileDialog(row->hasDestination() ? row->title : String::Literal("Untitled.md"))
                             .filterPolicy(FILE_DIALOG_FILTER_ALL_FILES_TEXT)
@@ -310,15 +419,15 @@ namespace smirkdown
       {
       case smirkdown::NEW_DOCUMENT:
         if (!this->dialog_.get().busy())
-        {
-          const bool full = this->props.documents()->open(untitled()).isNone();
-          this->notice_.set(full ? loka::core::String::Literal("Cannot open another document window.")
-                                 : loka::core::String());
-        }
+          this->openWindow(untitled());
+        break;
+      case OPEN_DOCUMENT:
+        if (!this->commandBlocked(loka::app::CloseAsk::none()))
+          this->dialog_.set(this->dialog_.get().next(Dialog::OPEN));
         break;
       case SAVE_DOCUMENT:
       case SAVE_AS_DOCUMENT:
-        if (this->commandBlocked(loka::app::CloseAsk::none()))
+        if (this->commandBlocked(loka::app::CloseAsk::none()) || this->phase_.get().kind() != Phase::EDITING)
           return;
         if (command == SAVE_DOCUMENT && entry->hasDestination())
           this->save(*entry, entry->destination);
@@ -359,7 +468,7 @@ namespace smirkdown
     {
       if (this->commandBlocked(ask))
         return;
-      if (this->edited())
+      if (this->phase_.get().kind() == Phase::EDITING && this->edited())
       {
         this->dialog_.set(this->dialog_.get().next(Dialog::CONFIRM, ask));
         return;
@@ -411,19 +520,60 @@ namespace smirkdown
         this->notice_.set(loka::core::String::Literal("Confirmation dialog failed."));
       this->leaveWithoutClosing(invocation);
     }
-    bool openElsewhere(const loka::file::File &file) const
+    bool alreadyOpen(const loka::file::File &file, loka::core::ItemId except) const
     {
       const loka::app::DocumentRoster<Document, kMaxDocuments> &rows = *this->props.documents();
       for (unsigned short i = 0; i < rows.count(); ++i)
       {
         const loka::core::ItemId id = rows.idAt(i);
-        if (id == this->props.document())
+        if (id == except)
           continue;
         const Document *other = rows.find(id);
         if (other && other->hasDestination() && other->destination.compare(file) == 0)
           return true;
       }
       return false;
+    }
+    void openWindow(const Document &row)
+    {
+      const bool full = this->props.documents()->open(row).isNone();
+      this->notice_.set(full ? loka::core::String::Literal("Cannot open another document window.")
+                             : loka::core::String());
+    }
+    void completeOpen()
+    {
+      using loka::app::FileChooserResult;
+      using loka::core::String;
+      const Dialog invocation = this->dialog_.get();
+      if (!this->liveRow() || invocation.kind() != Dialog::OPEN)
+        return;
+      const FileChooserResult choice = this->openResult_.get();
+      switch (choice.kind)
+      {
+      case FileChooserResult::RESULT_FILE:
+        if (this->marked())
+          break;
+        if (this->alreadyOpen(choice.item, loka::core::ItemId::none()))
+          this->notice_.set(String::Literal("Already open."));
+        else
+        {
+          Document row;
+          row.destination = choice.item;
+          row.title = choice.item.name();
+          this->openWindow(row);
+        }
+        break;
+      case FileChooserResult::RESULT_ERROR:
+        this->notice_.set(String::Literal("Open dialog failed."));
+        break;
+      case FileChooserResult::RESULT_FOLDER:
+        this->notice_.set(String::Literal("Choose a file to open."));
+        break;
+      case FileChooserResult::RESULT_NONE:
+      case FileChooserResult::RESULT_CANCELED:
+        break;
+      }
+      this->leaveWithoutClosing(invocation);
     }
     void completeChoice()
     {
@@ -439,7 +589,7 @@ namespace smirkdown
       case FileChooserResult::RESULT_FILE:
         if (this->marked())
           break;
-        if (this->openElsewhere(choice.item))
+        if (this->alreadyOpen(choice.item, this->props.document()))
           this->notice_.set(String::Literal("That file is open in another window."));
         else
         {
@@ -567,6 +717,54 @@ namespace smirkdown
       this->notice_.set(compositionNotice());
       return true;
     }
+    void failLoad(const Document &row, const loka::core::String &reason)
+    {
+      this->phase_.set(Phase::failed(loka::core::String::Literal("Could not open ") + row.title + ". " + reason));
+      this->projectStatus();
+    }
+    static const char *replacementRefusal(loka::app::TextReplaceResult reason)
+    {
+      using namespace loka::app;
+      switch (reason)
+      {
+      case TEXT_REPLACE_UNAVAILABLE:
+        return "The document is unavailable.";
+      case TEXT_REPLACE_COMPOSING:
+        return "Text composition is active.";
+      case TEXT_REPLACE_NOT_REPRESENTABLE:
+        return "The editor cannot represent this text.";
+      case TEXT_REPLACE_ALLOCATION:
+        return "Out of memory.";
+      case TEXT_REPLACE_CAPACITY:
+        return "The text exceeds the editor's capacity.";
+      case TEXT_REPLACE_OK:
+        break;
+      }
+      return "Replacement refused.";
+    }
+    void replacementAnswered()
+    {
+      using namespace loka::app;
+      typedef scene::Reply<TextReplacement> Reply;
+      const Document *row = this->liveRow();
+      if (!row || this->phase_.get().kind() != Phase::AWAITING_REPLY)
+        return;
+      const Reply reply = this->text_.replaceReply()->get();
+      switch (reply.kind())
+      {
+      case Reply::NO_REPLY:
+        return;
+      case Reply::GRANTED:
+      case Reply::CLAMPED:
+        this->saved_ = SavePoint(this->text_.fact()->get().textRevision());
+        this->phase_.set(Phase::editing());
+        this->documentChanged();
+        return;
+      case Reply::REFUSED:
+        this->failLoad(*row, loka::core::String(replacementRefusal(reply.reason())));
+        return;
+      }
+    }
     void documentChanged()
     {
       using namespace loka::app;
@@ -574,6 +772,14 @@ namespace smirkdown
       if (!entry)
         return;
       const TextDocumentFact &fact = this->text_.fact()->get();
+      if (this->phase_.get().kind() != Phase::EDITING)
+      {
+        if (this->phase_.get().loading() && fact.state() == TEXT_DOCUMENT_UNAVAILABLE)
+          this->failLoad(*entry, loka::core::String::Literal("The document is unavailable."));
+        else
+          this->projectStatus();
+        return;
+      }
       if (fact.state() != TEXT_DOCUMENT_MARKED && this->notice_.get().equals(compositionNotice()))
         this->notice_.set(loka::core::String());
       const bool edited = this->edited();
@@ -595,6 +801,15 @@ namespace smirkdown
     {
       using namespace loka::app;
       using loka::core::String;
+      const Phase phase = this->phase_.get();
+      if (phase.kind() != Phase::EDITING)
+      {
+        String message = phase.loading() ? String::Literal("Loading. Counts pending.") : phase.failure();
+        if (!this->notice_.get().empty())
+          message += String::Literal("   ") + this->notice_.get();
+        this->status_.set(message);
+        return;
+      }
       const Snapshot &body = this->snapshot_.get();
       char counts[96];
       ::snprintf(counts, sizeof counts, "Characters %lu, words %lu", body.characters(), body.words());
@@ -620,6 +835,8 @@ namespace smirkdown
     loka::app::CommandSet<FileCommand, FILE_COMMAND_COUNT> commands_;
     loka::app::scene::KeySnapshot<loka::app::CloseAsk> answered_;
     SavePoint saved_;
+    loka::app::scene::NodeState<Phase> phase_;
+    loka::app::scene::NodeState<loka::app::FileChooserResult> openResult_;
     loka::app::scene::NodeState<Dialog> dialog_;
     loka::app::scene::NodeState<loka::app::FileChooserResult> saveResult_;
     loka::app::scene::NodeState<loka::core::String> notice_;
