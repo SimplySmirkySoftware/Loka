@@ -103,17 +103,20 @@ public:
   {
     loka::app::TextBuffer *owner;
     loka::core::ListRevision revision;
-    unsigned long changes;
+    /** Native change count read right after the last TXNSetData projection.
+        MLTE keeps that projection as one undo step (count +2) and each later
+        edit as one more (+1, Undo -1), so Undo is offered only above this. */
+    unsigned long projectedChanges;
     Stamp()
         : owner(0),
           revision(),
-          changes(0)
+          projectedChanges(0)
     {
     }
     explicit Stamp(const loka::app::TextEditorNode &node)
         : owner(node.props.buffer_),
           revision(owner->lines().revision().get()),
-          changes(0)
+          projectedChanges(0)
     {
     }
   };

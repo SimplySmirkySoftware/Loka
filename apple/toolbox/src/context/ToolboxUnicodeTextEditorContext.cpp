@@ -207,7 +207,7 @@ EditorResult ToolboxUnicodeTextEditorContext::project()
           result = EDITOR_UNAVAILABLE;
         else
         {
-          staged.changes = TXNGetChangeCount(object);
+          staged.projectedChanges = TXNGetChangeCount(object);
           preparation.publish(staged);
 #if defined(LOKA_DIAG) || defined(LOKA_RETRO68_DIAGNOSTICS)
           this->sampleNativeSize(false);
@@ -546,9 +546,9 @@ EditorResult ToolboxUnicodeTextEditorContext::finishInput(EditorResult result,
       {
         if (captured.accepted)
         {
+          // A native commit leaves the projection's undo floor where it was.
           ToolboxUnicodeProjection::Stamp stamp(*this->node_);
-          stamp.changes =
-              TXNGetChangeCount(static_cast<TXNObject>(this->controller()->unicodeEditors_.object(this->unicode_)));
+          stamp.projectedChanges = captured.before.projectedChanges;
           this->projection_.publish(stamp);
         }
         if (captured.normalized && this->project() != EDITOR_OK)
@@ -664,6 +664,13 @@ bool ToolboxUnicodeTextEditorContext::editVerb(EditVerb verb)
   switch (verb)
   {
   case EDIT_UNDO:
+    // TXNSetData is itself one native undo step; undoing it would restore the
+    // body from before the projection, which the document never held.
+    if (TXNGetChangeCount(object) <= captured.before.projectedChanges)
+    {
+      SysBeep(1);
+      break;
+    }
     TXNUndo(object);
     if (!op.hasSameContext())
       return true;

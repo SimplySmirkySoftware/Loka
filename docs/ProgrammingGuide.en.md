@@ -694,8 +694,11 @@ enabled value. Changes a validator makes to its validation input are not shown
 on the installed item. Win32 offers all five verbs to the focused native
 TextEditor or EditText, and Select All selects the whole text. On both, Undo
 uses the native editor's own undo history; replacing a TextEditor's native text
-from the app clears that history today. Classic still takes the no-target path
-until its native Edit implementation lands.
+from the app clears that history today. On Classic, an app built with the
+Unicode flavor (`loka_toolbox_unicode(target)`, Mac OS 9.0+ on PowerPC) offers
+all five verbs to the focused TextEditor; Undo there stops at the text the app
+last set and never goes behind it. The TextEdit builds (68K and the ordinary
+PowerPC build) still take the no-target path.
 
 Declare `StandardMenuPresets()` in the App's default menu bar to request About
 and Quit, or use `AboutMenu()` / `QuitMenu()` for just one. Classic places About
