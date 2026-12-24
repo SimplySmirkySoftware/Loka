@@ -1,4 +1,6 @@
 #include "MyAppConfig.hpp"
+#include "app/doc/Markdown.hpp"
+#include "support/DocumentFixture.hpp"
 #include "platform/StringUTF8.hpp"
 #include "platform/null/NullApp.hpp"
 #include "platform/null/NullPlatformContext.hpp"
@@ -1336,23 +1338,6 @@ namespace
     app.settle();
     LOKA_VERIFY(Shell::capture(root) == last && status(root).find("outside") == std::string::npos);
 
-    // Publish the third handle before admitting the preceding replacement.
-    Store::body(text, "middle");
-    Store::selection(text, 0, 0);
-    testing::AppTestAccess::completeTurn(app);
-    PageHandle middle = Shell::capture(root);
-    LOKA_VERIFY(middle != last);
-    // The first completion reconciled the fact after admission. Retire the
-    // occupant without reconciling another fact.
-    app.admitWithoutReconciliation();
-    LOKA_VERIFY(!nth<PageProps>(root));
-    Store::body(text, "newest");
-    app.reconcileAtCompletion();
-    PageHandle newest = Shell::capture(root);
-    LOKA_VERIFY(newest != middle && !nth<PageProps>(root));
-    app.settle();
-    LOKA_VERIFY(nth<PageProps>(root) && nth<PageProps>(root)->props.blocks == newest);
-
     Store::body(text, "|left|right|\n|---|---|\n|one|two|");
     app.settle();
     doc::RowNode *header = nth<doc::RowProps>(root), *row = nth<doc::RowProps>(root, 1);
@@ -1385,6 +1370,7 @@ namespace
     for (int i = 0; i < 48; ++i)
       grid += "|1|2|3|4|5|6|7|8|\n";
     Store::body(text, grid);
+    Store::selection(text, 0, 0);
     app.settle();
     PageHandle bounded = Shell::capture(root);
     unsigned cellCount = 0;
@@ -1608,6 +1594,260 @@ namespace
       return new NullWindow(this, props, &this->chunks);
     }
   };
+
+  struct PreviewFixture
+  {
+    NullPlatformContext context;
+    SmirkdownEditAppConfig config;
+    AppFixture app;
+    PreviewFixture()
+        : config(&this->context),
+          app(&this->config)
+    {
+      this->app.run();
+      this->app.settle();
+    }
+    MainNode &root()
+    {
+      return this->app.root();
+    }
+    TextDocument &document()
+    {
+      return Shell::document(this->root());
+    }
+    void edit(const std::string &body, unsigned long caret = 0)
+    {
+      Store::body(this->document(), body);
+      Store::selection(this->document(), caret, caret);
+      this->app.settle();
+    }
+  };
+
+  void collectPreviewText(scene::Node &node, std::string &out)
+  {
+    if (node.asAttributedTextNode())
+    {
+      const AttributedString &runs = node.asAttributedTextNode()->props.text_->getRef();
+      out += "[";
+      for (size_t i = 0; i < runs.segmentCount(); ++i)
+      {
+        std::string part;
+        LOKA_VERIFY(loka::platform::CollectUtf8(runs.segment(i).text, part));
+        out += part;
+      }
+      out += "]";
+    }
+    scene::INestable *nest = node.asNestable();
+    for (scene::Node *child = nest ? nest->childrenHead() : 0; child; child = child->nextInComposition)
+      collectPreviewText(*child, out);
+  }
+  std::string previewText(PreviewPage &page)
+  {
+    std::string result;
+    collectPreviewText(page, result);
+    return result;
+  }
+  void publishFact(PreviewFixture &f)
+  {
+    loka::core::Operation publish;
+    f.app.reconcileAtCompletion();
+  }
+  void replacePreview(PreviewFixture &f, const char *expected)
+  {
+    PreviewPage *page = nth<PageProps>(f.root());
+    LOKA_VERIFY(page);
+    const PageHandle previous = page->capture;
+    const std::string oldText = previewText(*page);
+    publishFact(f);
+    const PageHandle next = Shell::capture(f.root());
+    LOKA_VERIFY(next.isValid() && previous != next);
+    for (unsigned turn = 0; turn < 8; ++turn)
+    {
+      testing::AppTestAccess::completeTurn(f.app);
+      page = nth<PageProps>(f.root());
+      LOKA_VERIFY(page);
+      if (page->capture == next)
+      {
+        LOKA_VERIFY(previewText(*page) == expected);
+        f.app.settle();
+        page = nth<PageProps>(f.root());
+        LOKA_VERIFY(page && page->capture == next && previewText(*page) == expected);
+        return;
+      }
+      LOKA_VERIFY(page->capture == previous && previewText(*page) == oldText);
+    }
+    LOKA_VERIFY(page->capture == next);
+  }
+  void characterHandover()
+  {
+    PreviewFixture f;
+    f.edit("word");
+    Store::body(f.document(), "words");
+    replacePreview(f, "[words]");
+  }
+  void structuralHandover()
+  {
+    PreviewFixture f;
+    f.edit("one two");
+    Store::body(f.document(), "one\n\ntwo");
+    replacePreview(f, "[one][two]");
+    LOKA_VERIFY(nth<doc::ParagraphProps>(f.root(), 1) && !nth<doc::ParagraphProps>(f.root(), 2));
+  }
+  void crossingHandover()
+  {
+    PreviewFixture f;
+    f.edit("# A\na\n# B\nb");
+    Store::selection(f.document(), 10, 10);
+    replacePreview(f, "[more above][B][b]");
+  }
+  void emptyHandover()
+  {
+    PreviewFixture f;
+    f.edit("seed");
+    Store::body(f.document(), "");
+    replacePreview(f, "");
+    LOKA_VERIFY(nth<PageProps>(f.root())->capture->size() == 0);
+  }
+  void burstHandover()
+  {
+    PreviewFixture f;
+    f.edit("seed");
+    const PageHandle old = Shell::capture(f.root());
+    // Only the intermediate capture is a table. Constructing its generation
+    // would declare that table and consume the one-shot draft failure.
+    doc::table_detail::testing::failDraftAllocation();
+    Store::body(f.document(), "|lost|\n|---|\n|cell|");
+    publishFact(f);
+    const PageHandle middle = Shell::capture(f.root());
+    LOKA_VERIFY(middle != old && middle->at(0).kind == markup::Grid && nth<PageProps>(f.root())->capture == old);
+    Store::body(f.document(), "latest");
+    replacePreview(f, "[latest]");
+    LOKA_VERIFY(Shell::capture(f.root()) != middle && doc::table_detail::testing::refuseDraftAllocation());
+  }
+  // Characterization (page 2b Q8 = A, #2034): a refused table draft can
+  // leave an admitted generation without cells until the capture changes.
+  void tableDraftRefusal()
+  {
+    PreviewFixture f;
+    f.edit("old");
+    const PageHandle old = Shell::capture(f.root());
+    Store::body(f.document(), "|left|right|\n|---|---|\n|one|two|");
+    publishFact(f);
+    const PageHandle table = Shell::capture(f.root());
+    LOKA_VERIFY(table != old && table->at(0).kind == markup::Grid && nth<PageProps>(f.root())->capture == old);
+    doc::table_detail::testing::failDraftAllocation();
+    f.app.settle();
+    PreviewPage *page = nth<PageProps>(f.root());
+    LOKA_VERIFY(!doc::table_detail::testing::refuseDraftAllocation());
+    LOKA_VERIFY(page->capture == table && previewText(*page).empty() && !nth<doc::RowProps>(f.root()));
+    doc::table_detail::testing::failDraftAllocation();
+    Store::selection(f.document(), 2, 2);
+    f.app.settle();
+    LOKA_VERIFY(nth<PageProps>(f.root()) == page && !nth<doc::RowProps>(f.root())
+                && doc::table_detail::testing::refuseDraftAllocation());
+    Store::body(f.document(), "|left|right|\n|---|---|\n|one|two!|");
+    replacePreview(f, "[left][right][one][two!]");
+    LOKA_VERIFY(nth<doc::RowProps>(f.root(), 1));
+  }
+  void scalarCut()
+  {
+    ByteChunkContext context;
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    TextDocument &text = Shell::document(app.root());
+    std::string body("x");
+    for (unsigned i = 0; i < 2600; ++i)
+      body += "\xf0\x9f\x98\x80";
+    context.chunks.body = &Store::committedText(text);
+    Store::body(text, body);
+    Store::selection(text, body.size(), body.size());
+    app.settle();
+    PageHandle page = Shell::capture(app.root());
+    LOKA_VERIFY(page->cut && page->target.revision == text.fact()->get().textRevision() && page->interval.includesEOF);
+    std::string fragment;
+    LOKA_VERIFY(loka::platform::CollectUtf8(page->at(1).runs.segment(0).text, fragment));
+    size_t first = body.size() - fragment.size();
+    TextPosition boundary;
+    LOKA_VERIFY(first > 0 && first % 4 == 1 && first % SectionWindow::chunkSize != 0
+                && fragment.size() <= SectionWindow::sourceLimit && fragment == body.substr(first)
+                && text.queryPositionAtUtf8(first, boundary) && boundary == page->interval.first);
+    context.chunks.body = 0;
+  }
+
+  void physicalLineCut()
+  {
+    PreviewFixture f;
+    std::string body = "```\n";
+    for (unsigned i = 0; i < 3999; ++i)
+      body += "x\n";
+    body += "needle\n```";
+    f.edit(body, body.find("needle"));
+    PageHandle page = Shell::capture(f.root());
+    LOKA_VERIFY(page->cut
+                && page->at(page->size() - 1).runs.segment(0).text.equals(loka::core::String("preview cut here")));
+    std::string excerpt;
+    TextReader reader(f.document(), page->interval.first, page->interval.end);
+    char bytes[256];
+    unsigned long n;
+    TextReadResult result;
+    while ((result = reader.read(bytes, sizeof bytes, n)) == TEXT_READ_MORE)
+      excerpt.append(bytes, n);
+    LOKA_VERIFY(result == TEXT_READ_END && !excerpt.empty());
+    LOKA_VERIFY(std::count(excerpt.begin(), excerpt.end(), '\n') + (excerpt[excerpt.size() - 1] != '\n') <= 1024);
+    std::string code;
+    LOKA_VERIFY(nth<doc::CodeBlockProps>(f.root())
+                && loka::platform::CollectUtf8(nth<doc::CodeBlockProps>(f.root())->props.text, code));
+    LOKA_VERIFY(code.find("needle") != std::string::npos);
+  }
+
+  void writerFence()
+  {
+    PreviewFixture f;
+    PropsReconciliationSupport::Fixture<doc::CodeBlockDefinition> source(doc::CodeBlock("```\n# hidden\n~~~~~"), false);
+    std::string body;
+    LOKA_VERIFY(doc::WriteMarkdown(source.node(), body) && body.find("````\n") == 0);
+    body += "# real\n";
+    f.edit(body);
+    TextPosition real;
+    LOKA_VERIFY(f.document().queryPositionAtUtf8(body.find("# real"), real)
+                && Shell::snapshot(f.root()).index().count() == 1
+                && Shell::snapshot(f.root()).index().start(1) == real);
+    LOKA_VERIFY(nth<doc::CodeBlockProps>(f.root())
+                && nth<doc::CodeBlockProps>(f.root())->props.text.equals(loka::core::String("```\n# hidden\n~~~~~")));
+    Store::selection(f.document(), body.size(), body.size());
+    f.app.settle();
+    LOKA_VERIFY(Shell::capture(f.root())->target.ordinal == 1);
+    // Trim through the first code line: the remaining run inherits the four-backtick opener.
+    body = "````\n" + std::string(8500, 'x') + "\n```\n# literal\n~~~~~\n````\n";
+    f.edit(body, body.size());
+    LOKA_VERIFY(Shell::capture(f.root())->cut && Shell::capture(f.root())->target.ordinal == 0);
+    doc::CodeBlockNode *code = nth<doc::CodeBlockProps>(f.root());
+    LOKA_VERIFY(code && code->props.text.equals(loka::core::String("```\n# literal\n~~~~~")));
+  }
+
+  void blankLines()
+  {
+    PreviewFixture f;
+    f.edit("one\n \t \ntwo\n```\na\n \t \nb\n```");
+    LOKA_VERIFY(nth<doc::ParagraphProps>(f.root(), 1) && !nth<doc::ParagraphProps>(f.root(), 2));
+    LOKA_VERIFY(nth<doc::CodeBlockProps>(f.root())->props.text.equals(loka::core::String("a\n \t \nb")));
+  }
+
+  void staleRefusal()
+  {
+    PreviewFixture f;
+    f.edit("# A\na\n# B\nb");
+    testing::failTextChunkReads(1);
+    Store::selection(f.document(), 8, 8);
+    f.app.settle();
+    LOKA_VERIFY(status(f.root()).find("Section 2 unavailable.") != std::string::npos);
+    testing::failTextChunkReads(1);
+    f.edit("# A");
+    LOKA_VERIFY(status(f.root()).find("Preview behind.") != std::string::npos
+                && status(f.root()).find("ection ") == std::string::npos);
+  }
 
   void cleanMalformedChoice()
   {
@@ -2118,6 +2358,17 @@ namespace
 
 int main()
 {
+  characterHandover();
+  structuralHandover();
+  crossingHandover();
+  burstHandover();
+  emptyHandover();
+  tableDraftRefusal();
+  scalarCut();
+  physicalLineCut();
+  writerFence();
+  blankLines();
+  staleRefusal();
   previewStartupRefusal(0, "No preview yet.");
   previewStartupRefusal(1, "Section 0 unavailable.");
   indexAndFencePins();

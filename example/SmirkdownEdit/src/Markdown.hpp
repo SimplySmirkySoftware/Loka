@@ -97,6 +97,10 @@ namespace smirkdown
       }
       return result;
     }
+    inline bool blank(const Source &line)
+    {
+      return line.find_first_not_of(" \t") == Source::npos;
+    }
     inline Block classify(const Source &line)
     {
       Block b;
@@ -105,17 +109,17 @@ namespace smirkdown
       if (i == Source::npos)
         return b;
       Source s = line.substr(i);
-      unsigned prefix = smirkdown::LinePrefix::classify(line);
+      const LinePrefix prefix = LinePrefix::classify(line);
       size_t d = s.find_first_not_of("0123456789");
-      if (prefix == smirkdown::LinePrefix::FenceDelimiter)
+      if (prefix.marker().valid())
         b.kind = Fence;
       else if (s == "---" || s == "***")
         b.kind = Rule;
-      else if (prefix)
+      else if (prefix.heading())
       {
         b.kind = Head;
-        b.level = prefix;
-        b.text = s.substr(prefix + 1);
+        b.level = prefix.heading();
+        b.text = s.substr(b.level + 1);
       }
       else if (!s.compare(0, 2, "- ") || !s.compare(0, 2, "* "))
       {
@@ -166,7 +170,7 @@ namespace smirkdown
         return this->complete_;
       }
       /** Returns the first source byte excluded by a structural bound. */
-      size_t parse(const Source &input, size_t blockLimit, size_t cellLimit, bool fenced)
+      size_t parse(const Source &input, size_t blockLimit, size_t cellLimit, FenceMarker open)
       {
         size_t cellCount = 0;
         Cells lines;
@@ -182,19 +186,19 @@ namespace smirkdown
         for (size_t i = 0; i < lines.size();)
         {
           Source line = lines[i++];
-          if (!fenced && line.empty())
+          if (!open.valid() && blank(line))
             continue;
           if (this->size() >= blockLimit)
             return offsets[i - 1];
           Block b = classify(line);
-          if (fenced)
+          if (open.valid())
           {
             b.kind = Fence;
             --i;
           }
           Cells header = cells(line);
           Cells divider = i < lines.size() ? cells(lines[i]) : Cells();
-          bool table = !fenced && !header.empty() && divider.size() == header.size();
+          bool table = !open.valid() && !header.empty() && divider.size() == header.size();
           for (size_t k = 0; table && k < divider.size(); ++k)
             table = divider[k].find("---") != Source::npos && divider[k].find_first_not_of("-: ") == Source::npos;
           if (table)
@@ -227,11 +231,12 @@ namespace smirkdown
           }
           else if (b.kind == Fence)
           {
-            fenced = false;
+            if (!open.valid())
+              open = LinePrefix::classify(line).marker();
             size_t start = i;
             while (i < lines.size())
             {
-              if (smirkdown::LinePrefix::classify(lines[i]) == smirkdown::LinePrefix::FenceDelimiter)
+              if (LinePrefix::classify(lines[i]).marker().closes(open))
                 break;
               ++i;
             }
@@ -242,12 +247,13 @@ namespace smirkdown
                 b.text += '\n';
               b.text += lines[k];
             }
+            open = FenceMarker();
             if (i < lines.size())
               ++i;
           }
           else if (b.kind == Para)
           {
-            while (i < lines.size() && !lines[i].empty() && classify(lines[i]).kind == Para && cells(lines[i]).empty())
+            while (i < lines.size() && !blank(lines[i]) && classify(lines[i]).kind == Para && cells(lines[i]).empty())
               b.text += " " + lines[i++];
           }
           if (b.kind != Grid && b.kind != Fence && b.kind != Rule && !inlineRuns(b.text, b.runs))

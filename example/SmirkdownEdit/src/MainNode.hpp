@@ -365,15 +365,15 @@ namespace smirkdown
                              1,
                              reservation::Nodes<OpenFileDialogNode, 1, reservation::Nodes<FragmentNode, 1> > > >
           DialogNodes;
-      // Keep Keyed outside Match: a previously detached inner Keyed can stay vacant (#2027).
+      loka::core::State<PageHandle> &preview = *this->blocks_.state();
+      // Keep the dialog Keyed outside Match: a previously detached inner Keyed can stay vacant (#2027).
       c.declare(VStack() << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
                          << (HStack() << Match(*this->phase_.state())
                                              .arm(Phase::editing(),
                                                   TextDocumentEditor(this->text_)
                                                       .attachment(this->attachment_)
                                                       .TEST_ID("SmirkdownEdit.Editor"))
-                                      << (ScrollView(this->viewport_)
-                                          << Keyed(*this->blocks_.state(), this, &MainNode::previewPage, PageSeats())))
+                                      << (ScrollView(this->viewport_) << scene::LazyScope(preview, PageProps(preview))))
                          << Keyed(*this->dialog_.state(), this, &MainNode::declareDialog, DialogNodes()));
     }
 
@@ -384,10 +384,6 @@ namespace smirkdown
     const Document *liveRow() const
     {
       return this->props.documents()->find(this->props.document());
-    }
-    void previewPage(loka::app::scene::NodeComposition &c)
-    {
-      c.declare(loka::app::scene::Boundary<PreviewPage>(PageProps(this->blocks_.get())));
     }
     void declareDialog(loka::app::scene::NodeComposition &c)
     {
@@ -811,9 +807,7 @@ namespace smirkdown
       {
         if (this->attempt_.outcome == EntryAttempt::None)
           return String::Literal("No preview yet.");
-        if (this->attempt_.outcome == EntryAttempt::Captured)
-          return String::Literal("Preview behind.");
-        return this->refusedSection();
+        return String::Literal("Preview behind.");
       }
       const SectionIndex &index = body.index();
       unsigned ordinal = this->attempt_.target.ordinal;

@@ -8,12 +8,8 @@ namespace smirkdown
   struct IndexPass
   {
     LinePrefix prefix;
-    bool fenced;
+    FenceMarker fence;
     loka::app::TextPosition pending;
-    IndexPass()
-        : fenced(false)
-    {
-    }
   };
 
   /** Bounded index of selectable headings plus closing peers in the omitted tail. */
@@ -114,15 +110,14 @@ namespace smirkdown
       {
         if (bytes[i] == '\n')
         {
+          pass.prefix.finishLine(pass.fence);
           pass.prefix = LinePrefix();
           pass.pending = SectionIndex::Position();
           start = i + 1;
           continue;
         }
         unsigned level = pass.prefix.consume(bytes[i]);
-        if (level == LinePrefix::FenceDelimiter)
-          pass.fenced = !pass.fenced;
-        else if (level && !pass.fenced && (this->count_ < SectionIndex::capacity || this->tailEnd_[level].isNone()))
+        if (level && !pass.fence.valid() && (this->count_ < SectionIndex::capacity || this->tailEnd_[level].isNone()))
         {
           SectionIndex::Position pos = pass.pending;
           if (pos.isNone() && !doc.queryPosition(chunk, start, pos))
@@ -138,7 +133,7 @@ namespace smirkdown
               this->tailEnd_[level] = pos;
         }
       }
-      return start >= n || pass.fenced || !pass.prefix.possibleHeading() || !pass.pending.isNone()
+      return start >= n || pass.fence.valid() || !pass.prefix.possibleHeading() || !pass.pending.isNone()
              || !this->tailEnd_[1].isNone() || doc.queryPosition(chunk, start, pass.pending);
     }
 

@@ -1,8 +1,7 @@
 #pragma once
 #include "Capture.hpp"
 #include "Projection.hpp"
-#include "app/nodes/boundary/StdComposition.hpp"
-#include "app/nodes/nestable/Keyed.hpp"
+#include "app/scene/boundary/LazyScopeDefinition.hpp"
 #include "app/nodes/nestable/ScrollView.hpp"
 
 namespace smirkdown
@@ -55,23 +54,26 @@ namespace smirkdown
   };
   typedef loka::core::Managed<const SectionPage> PageHandle;
 
-  /** Prefix context at the left edge of a run of whole chunks. */
+  /** Prefix context at the left edge of a run of source bytes. */
   struct FenceContext
   {
     LinePrefix prefix;
-    bool inside, lineStart;
+    FenceMarker open;
+    bool lineStart;
     FenceContext()
-        : inside(false),
-          lineStart(true)
+        : lineStart(true)
     {
     }
     void consume(char c)
     {
       this->lineStart = c == '\n';
       if (this->lineStart)
+      {
+        this->prefix.finishLine(this->open);
         this->prefix = LinePrefix();
-      else if (this->prefix.consume(c) == LinePrefix::FenceDelimiter)
-        this->inside = !this->inside;
+      }
+      else
+        this->prefix.consume(c);
     }
   };
 
@@ -81,11 +83,10 @@ namespace smirkdown
     typedef loka::app::TextPosition Position;
     struct Edge
     {
-      Position first, end;
+      Position first;
       size_t offset;
-      Edge(const Position &p, const Position &last, size_t n)
+      Edge(const Position &p, size_t n)
           : first(p),
-            end(last),
             offset(n)
       {
       }
@@ -93,13 +94,15 @@ namespace smirkdown
     std::string bytes_;
     std::vector<Edge> starts_;
     FenceContext context_;
+    Position end_;
 
-    /** Keep one side of a chunk boundary and carry the discarded fence prefix forward. */
+    /** Keep one side of a scalar boundary and carry the discarded fence prefix forward. */
     void trim(size_t edge, bool keepSuffix)
     {
-      size_t n = edge == this->starts_.size() ? this->bytes_.size() : this->starts_[edge].offset;
+      size_t n = this->starts_[edge].offset;
       if (!keepSuffix)
       {
+        this->end_ = this->starts_[edge].first;
         this->bytes_.resize(n);
         this->starts_.erase(this->starts_.begin() + edge, this->starts_.end());
         return;
@@ -113,6 +116,13 @@ namespace smirkdown
     }
     size_t parse(SectionPage &page, size_t length) const
     {
+      size_t lines = 0;
+      for (size_t i = 0; i < length; ++i)
+        if (this->bytes_[i] == '\n' && ++lines == lineLimit)
+        {
+          length = i + 1;
+          break;
+        }
       FenceContext context = this->context_;
       size_t i = 0;
       if (!context.lineStart)
@@ -122,11 +132,11 @@ namespace smirkdown
         if (i)
           page.notice(this->bytes_.substr(0, i));
         if (i < length)
-          ++i;
+          context.consume(this->bytes_[i++]);
       }
       // Reserve slots for the overflow, below and cut notices. The above
       // notice and any literal clipped line already occupy their slots.
-      return i + page.parse(this->bytes_.substr(i, length - i), blockLimit - 3, cellLimit, context.inside);
+      return i + page.parse(this->bytes_.substr(i, length - i), blockLimit - 3, cellLimit, context.open);
     }
 
   public:
@@ -135,6 +145,7 @@ namespace smirkdown
       sourceLimit = 8192,
       blockLimit = 256,
       cellLimit = 256,
+      lineLimit = 1024,
       chunkSize = 256
     };
     bool read(const loka::app::TextDocument &doc, const Position &start, const Position &end, const Position &caret)
@@ -154,42 +165,35 @@ namespace smirkdown
           return false;
         if (draining)
           continue;
-        Position first;
-        if (!doc.queryPosition(chunk, 0, first))
-          return false;
-        if (this->bytes_.size() + n > sourceLimit)
+        // Save one safe cut per chunk while its position is queryable. A
+        // byte-oriented store may begin *every* later chunk on a continuation.
+        unsigned long lead = 0;
+        while (lead < n && (static_cast<unsigned char>(buf[lead]) & 0xc0) == 0x80)
+          ++lead;
+        if (lead < n)
         {
-          // Split only at a scalar boundary. A byte-oriented store can split
-          // a scalar across two successful payload reads.
-          size_t edge = this->starts_.size();
-          const bool continued = (static_cast<unsigned char>(buf[0]) & 0xc0) == 0x80;
-          if (continued)
-          {
-            do
-            {
-              --edge;
-            } while (edge && (static_cast<unsigned char>(this->bytes_[this->starts_[edge].offset]) & 0xc0) == 0x80);
-            if (!edge)
-              return false;
-          }
-          Position boundary = continued ? this->starts_[edge].first : first;
-          int order = -1;
-          if (!caret.isNone() && !doc.queryOrder(caret, boundary, order))
+          Position first;
+          if (!doc.queryPosition(chunk, lead, first))
             return false;
-          this->trim(edge, order >= 0);
-          if (order < 0)
-          {
-            draining = true;
-            continue;
-          }
-          if (this->bytes_.size() + n > sourceLimit)
-            return false;
+          this->starts_.push_back(Edge(first, this->bytes_.size() + lead));
         }
-        Position last;
-        if (!doc.queryPosition(chunk, n, last))
+        if (!doc.queryPosition(chunk, n, this->end_))
           return false;
-        this->starts_.push_back(Edge(first, last, this->bytes_.size()));
         this->bytes_.append(buf, n);
+        if (this->bytes_.size() > sourceLimit)
+        {
+          size_t split = this->starts_.size();
+          while (split && this->starts_[split - 1].offset > sourceLimit)
+            --split;
+          if (split < 2)
+            return false;
+          --split;
+          int order = -1;
+          if (!caret.isNone() && !doc.queryOrder(caret, this->starts_[split].first, order))
+            return false;
+          draining = order < 0;
+          this->trim(split, !draining);
+        }
       }
     }
 
@@ -200,7 +204,7 @@ namespace smirkdown
                      const Position &caret)
     {
       // The byte window can still contain too many paragraphs or table cells.
-      // Reduce it at a chunk edge and keep the side containing the entry caret.
+      // Reduce it at a scalar edge and keep the side containing the entry caret.
 
       for (;;)
       {
@@ -209,7 +213,7 @@ namespace smirkdown
           return PageHandle();
         const size_t last = this->starts_.size();
         const Position first = last ? this->starts_.front().first : index.start(target.ordinal);
-        const Position end = last ? this->starts_.back().end : first;
+        const Position end = last ? this->end_ : first;
         bool before = first != index.start(target.ordinal), after = end != sectionEnd;
         page->interval.first = first;
         page->interval.end = end;
@@ -237,9 +241,7 @@ namespace smirkdown
           return handle;
         }
         size_t split = last;
-        while (split
-               && (split == last || this->starts_[split].offset > accepted
-                   || (static_cast<unsigned char>(this->bytes_[this->starts_[split].offset]) & 0xc0) == 0x80))
+        while (split && (split == last || this->starts_[split].offset > accepted))
           --split;
         if (!split)
           return PageHandle();
@@ -297,29 +299,44 @@ namespace smirkdown
   {
     typedef PageProps TypeTag;
     typedef PreviewPage NodeType;
-    PageHandle blocks;
-    explicit PageProps(const PageHandle &b)
-        : blocks(b)
+    explicit PageProps(const loka::core::State<PageHandle> &source)
+        : source_(&source)
     {
+    }
+    PageHandle sample() const
+    {
+      return this->source_->get();
     }
     bool operator<(const PropsBase &other) const
     {
       return other.propsTypeId() == this->propsTypeId()
-             && this->blocks.identityBefore(static_cast<const PageProps &>(other).blocks);
+             && std::less<const loka::core::State<PageHandle> *>()(this->source_,
+                                                                   static_cast<const PageProps &>(other).source_);
     }
+
+  private:
+    const loka::core::State<PageHandle> *source_;
   };
-  class PreviewPage : public loka::app::scene::StdCompositionBoundaryNodeBase<PageProps>
+
+  /** Each generation projects the capture sampled synchronously with its seat key. */
+  class PreviewPage : public loka::app::scene::LazyScopeNode
   {
   public:
-    explicit PreviewPage(const PageProps &p)
-        : StdCompositionBoundaryNodeBase<PageProps>(p)
+    typedef PageProps Props;
+    typedef PageProps TypeTag;
+    Props props;
+    const PageHandle capture;
+    explicit PreviewPage(const Props &p)
+        : props(p),
+          capture(this->props.sample())
     {
     }
-    void composeNode(loka::app::scene::NodeComposition &c)
+    virtual void declareScope(loka::app::scene::NodeComposition &c)
     {
-      if (this->props.blocks.isValid())
-        markup::project(c, *this->props.blocks);
+      if (this->capture.isValid())
+        markup::project(c, *this->capture);
+      else
+        c.declare(loka::app::Fragment());
     }
   };
-  typedef loka::app::reservation::SeatNodes<loka::app::reservation::Nodes<PreviewPage, 1> > PageSeats;
 } // namespace smirkdown
