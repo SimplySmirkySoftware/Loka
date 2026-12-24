@@ -1026,10 +1026,36 @@ static void testUnicodeEditorUndo()
   LOKA_VERIFY(logicalText(f) == "xtest");
   LOKA_VERIFY(f.context->editVerb(EDIT_UNDO));
   LOKA_VERIFY(logicalText(f) == "test");
+  keyInput(f, nativeText("y"));
+  LOKA_VERIFY(logicalText(f) == "ytest");
   TextensionFake::lieSize(1);
   TextensionFake::clearCalls();
   LOKA_VERIFY(f.context->editVerb(EDIT_UNDO));
-  LOKA_VERIFY(logicalText(f) == "test" && count("new") == 1);
+  LOKA_VERIFY(logicalText(f) == "ytest" && count("new") == 1);
+}
+// The projection's TXNSetData is a native undo step of its own. Undo stops
+// above it: on a freshly projected body, and again once every edit is undone.
+static void testUnicodeEditorUndoStopsAtProjection()
+{
+  TextensionFake::reset();
+  Fixture f;
+  f.render();
+  TextensionFake::clearCalls();
+  LOKA_VERIFY(f.context->editVerb(EDIT_UNDO));
+  LOKA_VERIFY(logicalText(f) == "test" && count("undo") == 0 && count("new") == 0);
+  keyInput(f, nativeText("x"));
+  LOKA_VERIFY(f.context->editVerb(EDIT_UNDO));
+  LOKA_VERIFY(logicalText(f) == "test" && count("undo") == 1);
+  LOKA_VERIFY(f.context->editVerb(EDIT_UNDO));
+  LOKA_VERIFY(logicalText(f) == "test" && count("undo") == 1 && count("set-data") == 0 && count("new") == 0);
+  // A second projection onto the same object (here the normalized LF) moves the floor up to itself.
+  TXNSelectAll(TextensionFake::latest());
+  TextensionFake::clearCalls();
+  keyInput(f, nativeText("a\nbc"));
+  LOKA_VERIFY(logicalText(f) == "a\rbc" && count("set-data") == 1 && count("new") == 0);
+  LOKA_VERIFY(f.context->editVerb(EDIT_UNDO));
+  LOKA_VERIFY(logicalText(f) == "a\rbc" && count("undo") == 0);
+  LOKA_VERIFY(TextensionFake::body(TextensionFake::latest()) == nativeText("a\rbc"));
 }
 static void scrapUnknown()
 {
@@ -1372,7 +1398,7 @@ static void testUnicodeEditorPreparationAtomicity()
     ToolboxUnicodeProjection::Stamp stamp;
     LOKA_VERIFY(snapshot.reserve(8192));
     LOKA_VERIFY(snapshot.stage(f.node, ProjectionKey::get(), stamp) == EDITOR_OK);
-    stamp.changes = 42;
+    stamp.projectedChanges = 42;
     snapshot.publish(stamp);
     loka::testing::TextBufferFixture replacement;
     LOKA_VERIFY(replacement.attach(f.tracker()->asPushTracker(), 128, 4096) == ATTACH_OK);
@@ -1402,7 +1428,7 @@ static void testUnicodeEditorPreparationAtomicity()
       }
       LOKA_VERIFY(snapshot.committed().length() == 4 && std::memcmp(snapshot.committed().bytes(), "test", 4) == 0);
       LOKA_VERIFY(snapshot.stamp().owner == stamp.owner && snapshot.stamp().revision == stamp.revision
-                  && snapshot.stamp().changes == 42);
+                  && snapshot.stamp().projectedChanges == 42);
     }
     {
       ToolboxUnicodeProjection::Preparation pending(snapshot, 4096);
@@ -2052,6 +2078,7 @@ int main(int argc, char **argv)
   RUN(testUnicodeEditorCaretRequest);
   RUN(testUnicodeEditorCopySelectAllKeepCommitted);
   RUN(testUnicodeEditorUndo);
+  RUN(testUnicodeEditorUndoStopsAtProjection);
   RUN(testUnicodeEditorPasteStartup);
   RUN(testUnicodeEditorPasteResumeFailure);
   RUN(testUnicodeEditorPastePrivate);
