@@ -3,6 +3,7 @@
 #include "platform/null/NullApp.hpp"
 #include "platform/null/NullPlatformContext.hpp"
 #include "support/TestVerify.hpp"
+#include "support/Headless.hpp"
 #include "support/LokaAllocFailure.hpp"
 #include <algorithm>
 #include <unistd.h>
@@ -62,9 +63,14 @@ public:
   {
     return root.snapshot_.get();
   }
+  static PageHandle capture(MainNode &root)
+  {
+    return root.blocks_.get();
+  }
   static bool stale(MainNode &root)
   {
-    return root.stale_.get();
+    return root.text_.fact()->get().state() != TEXT_DOCUMENT_READY
+           || !root.snapshot_.get().at(root.text_.fact()->get().textRevision());
   }
 };
 
@@ -1226,6 +1232,241 @@ namespace
     LOKA_VERIFY(std::remove(a.c_str()) == 0 && std::remove(b.c_str()) == 0 && rmdir(directory) == 0);
   }
 
+  template <class Props> typename Props::NodeType *resident(scene::Node *node, unsigned &skip)
+  {
+    if (node->propsTypeId() == Props::staticTypeId() && skip-- == 0)
+      return static_cast<typename Props::NodeType *>(node);
+    scene::INestable *nest = node->asNestable();
+    for (scene::Node *child = nest ? nest->childrenHead() : 0; child; child = child->nextInComposition)
+    {
+      typename Props::NodeType *found = resident<Props>(child, skip);
+      if (found)
+        return found;
+    }
+    return 0;
+  }
+  template <class Props> typename Props::NodeType *nth(MainNode &root, unsigned index = 0)
+  {
+    return resident<Props>(&root, index);
+  }
+
+  class ScrollGesture : private scene::HeadlessStateOwner
+  {
+  public:
+    scene::Request<ScrollTarget> request;
+    ScrollGesture()
+    {
+      scene::StateBatchBase::CreateImmediateState(this, this->request, ScrollTarget::None());
+    }
+  };
+
+  void previewStartupRefusal(unsigned successes, const char *message)
+  {
+    NullPlatformContext context;
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    testing::failTextChunkReadsAfter(successes, 1);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    LOKA_VERIFY(!Shell::capture(root).isValid() && status(root).find(message) != std::string::npos);
+  }
+  void previewPins()
+  {
+    NullPlatformContext context;
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    TextDocument &text = Shell::document(root);
+    PageHandle empty = Shell::capture(root);
+    LOKA_VERIFY(empty.isValid() && empty->size() == 0 && empty->interval.includesEOF);
+    const std::string b = "# B\n";
+    std::string input = b + "# A\n" + std::string(10000, 'a') + "tail";
+    Store::body(text, input);
+    Store::selection(text, 4, 4);
+    app.settle();
+    PageHandle first = Shell::capture(root);
+    LOKA_VERIFY(first->target.ordinal == 2 && first->cut && !first->interval.includesEOF);
+    const unsigned cut = 4 + 8192;
+    Store::selection(text, cut - 1, cut - 1);
+    app.settle();
+    LOKA_VERIFY(status(root).find("outside") == std::string::npos);
+    Store::selection(text, cut, cut);
+    app.settle();
+    LOKA_VERIFY(status(root).find("Caret is outside the captured excerpt.") != std::string::npos);
+    LOKA_VERIFY(Shell::capture(root) == first);
+
+    testing::failTextChunkReads(1);
+    Store::selection(text, 0, 0);
+    app.settle();
+    LOKA_VERIFY(status(root).find("Section 1 unavailable. Last capture: section 2.") != std::string::npos);
+    // Endpoint validation, then one successful chunk. The next payload refuses.
+    testing::failTextChunkReadsAfter(3, 1);
+    Store::selection(text, 4, 4);
+    app.settle();
+    LOKA_VERIFY(!testing::consumeTextChunkReadFailure());
+    LOKA_VERIFY(Shell::capture(root) == first
+                && status(root).find("Section 2 unavailable. Last capture: section 2.") != std::string::npos);
+    testing::failTextChunkReads(1);
+    Store::selection(text, 6, 6);
+    app.settle();
+    LOKA_VERIFY(testing::consumeTextChunkReadFailure());
+
+    // Two endpoint validations, B's single payload, and END consume exactly four calls.
+    testing::failTextChunkReadsAfter(4, 1);
+    Store::selection(text, 0, 0);
+    app.settle();
+    LOKA_VERIFY(testing::consumeTextChunkReadFailure());
+    LOKA_VERIFY(Shell::capture(root)->target.ordinal == 1);
+    Store::selection(text, input.size(), input.size());
+    app.settle();
+    PageHandle last = Shell::capture(root);
+    LOKA_VERIFY(last != first && last->target == first->target && last->interval.includesEOF
+                && last->interval.first != first->interval.first);
+    std::string tail;
+    LOKA_VERIFY(last->size() >= 2 && last->at(1).runs.segmentCount() == 1
+                && loka::platform::CollectUtf8(last->at(1).runs.segment(0).text, tail));
+    LOKA_VERIFY(tail.size() >= 4 && tail.substr(tail.size() - 4) == "tail");
+    LOKA_VERIFY(status(root).find("outside") == std::string::npos);
+    Store::selection(text, input.size() - 1, 0);
+    app.settle();
+    Store::selection(text, input.size(), 0);
+    app.settle();
+    LOKA_VERIFY(Shell::capture(root) == last && status(root).find("outside") == std::string::npos);
+
+    // Publish the third handle before admitting the preceding replacement.
+    Store::body(text, "middle");
+    Store::selection(text, 0, 0);
+    testing::AppTestAccess::completeTurn(app);
+    PageHandle middle = Shell::capture(root);
+    LOKA_VERIFY(middle != last);
+    // The first completion reconciled the fact after admission. Retire the
+    // occupant without reconciling another fact.
+    app.admitWithoutReconciliation();
+    LOKA_VERIFY(!nth<PageProps>(root));
+    Store::body(text, "newest");
+    app.reconcileAtCompletion();
+    PageHandle newest = Shell::capture(root);
+    LOKA_VERIFY(newest != middle && !nth<PageProps>(root));
+    app.settle();
+    LOKA_VERIFY(nth<PageProps>(root) && nth<PageProps>(root)->props.blocks == newest);
+
+    Store::body(text, "|left|right|\n|---|---|\n|one|two|");
+    app.settle();
+    doc::RowNode *header = nth<doc::RowProps>(root), *row = nth<doc::RowProps>(root, 1);
+    LOKA_VERIFY(header && row && header->props.header() && !row->props.header() && row->props.width() == 2);
+    LOKA_VERIFY(header->props.cell(0).segment(0).text.equals(loka::core::String("left"))
+                && row->props.cell(1).segment(0).text.equals(loka::core::String("two")));
+
+    std::string wide = "|1|2|3|4|5|6|7|8|9|\n|---|---|---|---|---|---|---|---|---|";
+    Store::body(text, wide);
+    app.settle();
+    doc::CodeBlockNode *code = nth<doc::CodeBlockProps>(root);
+    LOKA_VERIFY(code && code->props.text.equals(markup::utf(wide)) && !nth<doc::RowProps>(root));
+    std::string list;
+    for (int i = 0; i < 101; ++i)
+      list += "1. item\n";
+    Store::body(text, list);
+    app.settle();
+    LOKA_VERIFY(nth<doc::NumberedItemProps>(root, 100));
+    LOKA_VERIFY(nth<doc::NumberedItemProps>(root, 98)->props.ordinal() == 99
+                && nth<doc::NumberedItemProps>(root, 99)->props.ordinal() == 1
+                && nth<doc::NumberedItemProps>(root, 100)->props.ordinal() == 2);
+    list.clear();
+    for (int i = 0; i < 18; ++i)
+      list += std::string(2 * i, ' ') + "- item\n";
+    Store::body(text, list);
+    app.settle();
+    LOKA_VERIFY(nth<doc::ListProps>(root, 15) && !nth<doc::ListProps>(root, 16) && nth<doc::ItemProps>(root, 17));
+
+    std::string grid = "|a|b|c|d|e|f|g|h|\n|---|---|---|---|---|---|---|---|\n";
+    for (int i = 0; i < 48; ++i)
+      grid += "|1|2|3|4|5|6|7|8|\n";
+    Store::body(text, grid);
+    app.settle();
+    PageHandle bounded = Shell::capture(root);
+    unsigned cellCount = 0;
+    for (unsigned i = 0; doc::RowNode *projected = nth<doc::RowProps>(root, i); ++i)
+      cellCount += projected->props.width();
+    LOKA_VERIFY(bounded->cut && cellCount > 0 && cellCount <= 256);
+
+    std::string dense;
+    for (int i = 0; i < 1400; ++i)
+      dense += "x\n\n";
+    Store::body(text, dense);
+    app.settle();
+    bounded = Shell::capture(root);
+    LOKA_VERIFY(
+        bounded->cut && bounded->size() <= 256
+        && bounded->at(bounded->size() - 1).runs.segment(0).text.equals(loka::core::String("preview cut here")));
+    ScrollViewNode *scroll = nth<ScrollViewProps>(root);
+    NullScenePlatformController &rail = *app.window(0).scenePlatformController();
+    LOKA_VERIFY(scroll && nth<doc::ParagraphProps>(root, bounded->size() - 1));
+    const unsigned refusals = rail.scrollViewShortRangeRefusalCount();
+    scene::LayoutState window;
+    window.width = 240;
+    window.height = 192;
+    rail.projectLayoutForTesting(&root, window);
+    const loka::core::Frame viewport = scroll->requestedOrigin();
+    LOKA_VERIFY(viewport.width > 0 && viewport.width < window.width && viewport.height > 0);
+    scene::LayoutState natural;
+    natural.width = viewport.width;
+    int bottom = rail.projectLayoutForTesting(scroll, natural);
+    LOKA_VERIFY(bottom > viewport.height && bottom <= SHRT_MAX);
+    ScrollGesture gesture;
+    const ScrollViewProps original = scroll->props;
+    ScrollViewProps withGesture = original;
+    withGesture.scrollTo(gesture.request);
+    LOKA_VERIFY((scene::NodePropsApplier<ScrollViewNode, ScrollViewProps>::apply(scroll, withGesture)));
+    gesture.request.set(ScrollTarget::End());
+    rail.projectLayoutForTesting(&root, window);
+    LOKA_VERIFY(gesture.request.get().isNone());
+    LOKA_VERIFY((scene::NodePropsApplier<ScrollViewNode, ScrollViewProps>::apply(scroll, original)));
+    LOKA_VERIFY(rail.scrollViewShortRangeRefusalCount() == refusals);
+    LOKA_VERIFY(scroll->requestedOrigin().y + scroll->requestedOrigin().height == bottom);
+  }
+
+  void indexAndFencePins()
+  {
+    NullPlatformContext context;
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    TextDocument &text = Shell::document(root);
+    // Split the three-space heading prefix between whole-pass chunks.
+    std::string input = std::string(253, 'p') + "\n   # parent\n    # literal\n   ```\n# fenced\n   ```\n";
+    for (unsigned i = 0; i < 127; ++i)
+      input += "## child\n";
+    const unsigned peer = input.size();
+    input += "# overflow\ntail";
+    Store::body(text, input);
+    Store::selection(text, 254, 0);
+    app.settle();
+    const Snapshot snapshot = Shell::snapshot(root);
+    const SectionIndex &index = snapshot.index();
+    LOKA_VERIFY(index.count() == 128 && index.overflow());
+    TextPosition close;
+    LOKA_VERIFY(text.queryPositionAtUtf8(peer, close));
+    LOKA_VERIFY(index.extentEnd(1) == close && index.extentEnd(128) == index.end());
+    LOKA_VERIFY(Shell::capture(root)->target.ordinal == 1 && nth<doc::CodeBlockProps>(root));
+    Store::selection(text, input.size(), 0);
+    app.settle();
+    LOKA_VERIFY(Shell::capture(root)->target.ordinal == 128 && Shell::capture(root)->interval.includesEOF);
+
+    input = "```\n" + std::string(8500, 'x') + "\n# literal\n```\n";
+    Store::body(text, input);
+    Store::selection(text, input.size(), 0);
+    app.settle();
+    PageHandle page = Shell::capture(root);
+    LOKA_VERIFY(page->target.ordinal == 0 && page->cut && nth<doc::CodeBlockProps>(root));
+    LOKA_VERIFY(nth<doc::CodeBlockProps>(root)->props.text.equals(loka::core::String("# literal")));
+    LOKA_VERIFY(!nth<doc::HeadingProps>(root));
+  }
+
   void capturePins(MainNode &root, AppFixture &app)
   {
     TextDocument &text = Shell::document(root);
@@ -1343,13 +1584,14 @@ namespace
         written = 0;
         return scene::TEXT_CHUNK_REFUSED_MALFORMED;
       }
-      if (end == scene::kTextNativeEnd)
+      const bool whole = end == scene::kTextNativeEnd;
+      if (whole)
         end = static_cast<unsigned long>(this->body->size());
       LOKA_VERIFY(offset <= end && end <= this->body->size());
       written = (std::min)(end - offset, capacity);
       if (!written)
         return scene::TEXT_CHUNK_END;
-      if (offset == 256 && (static_cast<unsigned char>((*this->body)[offset]) & 0xc0) == 0x80)
+      if (whole && offset == 256 && (static_cast<unsigned char>((*this->body)[offset]) & 0xc0) == 0x80)
         ++this->splits;
       std::memcpy(out, this->body->data() + offset, written);
       offset += written;
@@ -1434,10 +1676,13 @@ namespace
       LOKA_VERIFY(lokaAllocMatchingAttempts() == 1 && lastMatchingAllocationBytes() == length);
     }
     const int before = lokaAllocRawAttempts();
-    const Snapshot measured = current.readNext(text);
-    LOKA_VERIFY(measured != current && measured.at(text.fact()->get().textRevision()));
-    LOKA_VERIFY(measured.characters() == length && measured.words() == 1 && measured.lines() == 1);
-    LOKA_VERIFY(lokaAllocRawAttempts() == before);
+    {
+      const Snapshot measured = current.readNext(text);
+      LOKA_VERIFY(measured != current && measured.at(text.fact()->get().textRevision()));
+      LOKA_VERIFY(measured.characters() == length && measured.words() == 1 && measured.lines() == 1);
+      // The fixed index has one Managed control block. No body-sized Blob is allocated.
+      LOKA_VERIFY(lokaAllocRawAttempts() == before + 1 && lokaAllocMatchingAttempts() == 1);
+    }
     allowLokaAllocRaw();
   }
 
@@ -1596,7 +1841,7 @@ namespace
     testing::failTextChunkReads(1);
     Store::body(Shell::document(f.app.root()), "fresh");
     f.app.settle();
-    LOKA_VERIFY(status(f.app.root()) == "Already open.   Counts pending.   Characters 0, words 0"
+    LOKA_VERIFY(status(f.app.root()) == "Already open.   Counts pending.   Preview behind.   Characters 0, words 0"
                 && status(child) == "Characters 10, words 2");
     f.open("opened.md", 1);
     LOKA_VERIFY(rows.count() == 2 && status(child).find("Already open.") != std::string::npos);
@@ -1873,6 +2118,10 @@ namespace
 
 int main()
 {
+  previewStartupRefusal(0, "No preview yet.");
+  previewStartupRefusal(1, "Section 0 unavailable.");
+  indexAndFencePins();
+  previewPins();
   childReadsAtAttach();
   openedDocument();
   failedSaveToAlias();
@@ -1954,7 +2203,7 @@ int main()
   LOKA_VERIFY(text.fact()->get().state() == TEXT_DOCUMENT_MARKED);
   app.command(CLOSE_DOCUMENT);
   LOKA_VERIFY(!find(&root, "SmirkdownEdit.ConfirmClose") && status(root).find("Not now") != std::string::npos);
-  LOKA_VERIFY(status(root).find("Counts pending.") != std::string::npos);
+  LOKA_VERIFY(status(root).find("Counts and preview unavailable.") != std::string::npos);
   Store::uncommitted(text, 0);
   app.settle();
   LOKA_VERIFY(status(root).find("Not now") == std::string::npos);
