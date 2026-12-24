@@ -28,7 +28,7 @@ namespace loka
       };
       namespace detail
       {
-        /** Generic LazyScope keeps its existing unreserved internal route. */
+        /** Unreserved storage policy for the application-facing two-argument LazyScope. */
         struct UnreservedScope
         {
           bool prepare() { return true; }
@@ -37,8 +37,8 @@ namespace loka
         };
       }
       /** A keyed branch whose runtime root owns and declares its arm. The key
-          must outlive the seat; props are copied values. Replacement uses the
-          same plan, publication, and retirement protocol as Keyed. */
+          must outlive the seat; props are copied values. For the unreserved two-argument
+          handover contract, see docs/KeyedSeatDesign.md#lazyscope. */
       template <class K, class NodeT, class Reservation = detail::UnreservedScope>
       class LazyScopeDefinition : public NodeDefinitionBase, public IBranchSeatDefinition
       {
