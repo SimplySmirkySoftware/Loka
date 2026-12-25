@@ -805,7 +805,7 @@ namespace smirkdown
       const Snapshot &body = this->snapshot_.state()->getRef();
       if (!body.at(fact.textRevision()))
       {
-        if (this->attempt_.outcome == EntryAttempt::None)
+        if (!this->blocks_.get().isValid())
           return String::Literal("No preview yet.");
         return String::Literal("Preview behind.");
       }

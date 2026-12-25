@@ -124,8 +124,11 @@ namespace smirkdown
           column << (doc::Quote() << doc::Paragraph(b.runs));
           break;
         case Fence:
-          column << doc::CodeBlock(utf(b.text));
+        {
+          const size_t length = b.text.size();
+          column << doc::CodeBlock(String::Utf8(b.text.data(), length - (length && b.text[length - 1] == '\n')));
           break;
+        }
         case Grid:
           switch (b.rows[0].size())
           {

@@ -1,14 +1,50 @@
 #pragma once
 #include "LinePrefix.hpp"
 #include "app/text/TextReader.hpp"
+#include <climits>
 
 namespace smirkdown
 {
+  /** A same-revision chunk address. Interior positions must start a scalar.
+      A saved payload end may be resolved only after the reader confirms END. */
+  class ChunkLocation
+  {
+    loka::app::TextChunk chunk_;
+    unsigned long byte_;
+    ChunkLocation(const loka::app::TextChunk &chunk, unsigned long byte)
+        : chunk_(chunk),
+          byte_(byte)
+    {
+    }
+
+  public:
+    ChunkLocation()
+        : byte_(ULONG_MAX)
+    {
+    }
+    static bool scalarStart(const char *bytes, unsigned long size, unsigned long at)
+    {
+      return at < size && (static_cast<unsigned char>(bytes[at]) & 0xc0) != 0x80;
+    }
+    static ChunkLocation
+    start(const loka::app::TextChunk &chunk, const char *bytes, unsigned long size, unsigned long at)
+    {
+      return scalarStart(bytes, size, at) ? ChunkLocation(chunk, at) : ChunkLocation();
+    }
+    static ChunkLocation pendingEnd(const loka::app::TextChunk &chunk, unsigned long size)
+    {
+      return ChunkLocation(chunk, size);
+    }
+    bool resolve(const loka::app::TextDocument &doc, loka::app::TextPosition &out) const
+    {
+      return this->byte_ != ULONG_MAX && doc.queryPosition(this->chunk_, this->byte_, out);
+    }
+  };
   /** Transient prefix state for one whole-document read. */
   struct IndexPass
   {
     LineReader reader;
-    loka::app::TextPosition pending;
+    ChunkLocation pending, last;
   };
 
   /** Bounded index of selectable headings plus closing peers in the omitted tail. */
@@ -87,10 +123,10 @@ namespace smirkdown
 
     bool finish(const loka::app::TextDocument &doc, IndexPass &pass)
     {
-      if (!pass.reader.atStart())
-        this->finishLine(pass);
-      if (!this->end_.isNone())
-        return true;
+      if (!pass.reader.atStart() && !this->finishLine(doc, pass))
+        return false;
+      if (!this->rows_[0].start.isNone())
+        return pass.last.resolve(doc, this->end_);
       if (!doc.queryPositionAtUtf8(0, this->end_))
         return false;
       this->rows_[0].start = this->end_;
@@ -102,16 +138,18 @@ namespace smirkdown
                  const char *bytes,
                  unsigned long n)
     {
-      if (this->rows_[0].start.isNone() && !doc.queryPosition(chunk, 0, this->rows_[0].start))
+      if (this->rows_[0].start.isNone() && !ChunkLocation::start(chunk, bytes, n, 0).resolve(doc, this->rows_[0].start))
         return false;
-      if (!doc.queryPosition(chunk, n, this->end_))
-        return false;
+      pass.last = ChunkLocation::pendingEnd(chunk, n);
       for (unsigned long i = 0; i < n; ++i)
       {
-        if (pass.reader.atStart() && (bytes[i] == ' ' || bytes[i] == '#') && !doc.queryPosition(chunk, i, pass.pending))
-          return false;
+        if (pass.reader.atStart() && (bytes[i] == ' ' || bytes[i] == '#'))
+          pass.pending = ChunkLocation::start(chunk, bytes, n, i);
         if (bytes[i] == '\n')
-          this->finishLine(pass);
+        {
+          if (!this->finishLine(doc, pass))
+            return false;
+        }
         else
           pass.reader.consume(bytes[i]);
       }
@@ -119,22 +157,24 @@ namespace smirkdown
     }
 
   private:
-    void finishLine(IndexPass &pass)
+    bool finishLine(const loka::app::TextDocument &doc, IndexPass &pass)
     {
-      LineDecision decision = pass.reader.finish();
-      if (decision.role == Heading)
+      const LineDecision d = pass.reader.finish();
+      if (d.role != Heading || (this->count_ == capacity && !this->tailEnd_[d.level].isNone()))
+        return true;
+      Position pos;
+      if (!pass.pending.resolve(doc, pos))
+        return false;
+      if (this->count_ < capacity)
       {
-        if (this->count_ < capacity)
-        {
-          Row &r = this->rows_[++this->count_];
-          r.level = static_cast<unsigned>(decision.level);
-          r.start = pass.pending;
-        }
-        else
-          for (size_t n = decision.level; n <= 6 && this->tailEnd_[n].isNone(); ++n)
-            this->tailEnd_[n] = pass.pending;
+        Row &row = this->rows_[++this->count_];
+        row.level = static_cast<unsigned>(d.level);
+        row.start = pos;
       }
-      pass.pending = Position();
+      else
+        for (size_t n = d.level; n <= 6 && this->tailEnd_[n].isNone(); ++n)
+          this->tailEnd_[n] = pos;
+      return true;
     }
     Row rows_[capacity + 1];
     unsigned count_;

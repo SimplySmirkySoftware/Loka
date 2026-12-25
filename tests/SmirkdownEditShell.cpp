@@ -1449,7 +1449,7 @@ namespace
     app.settle();
     PageHandle page = Shell::capture(root);
     LOKA_VERIFY(page->target.ordinal == 0 && page->cut && nth<doc::CodeBlockProps>(root));
-    LOKA_VERIFY(nth<doc::CodeBlockProps>(root)->props.text.equals(loka::core::String("# literal\n")));
+    LOKA_VERIFY(nth<doc::CodeBlockProps>(root)->props.text.equals(loka::core::String("# literal")));
     LOKA_VERIFY(!nth<doc::HeadingProps>(root));
   }
 
@@ -1815,7 +1815,7 @@ namespace
                 && Shell::snapshot(f.root()).index().count() == 1
                 && Shell::snapshot(f.root()).index().start(1) == real);
     LOKA_VERIFY(nth<doc::CodeBlockProps>(f.root())
-                && nth<doc::CodeBlockProps>(f.root())->props.text.equals(loka::core::String("```\n# hidden\n~~~~~\n")));
+                && nth<doc::CodeBlockProps>(f.root())->props.text.equals(loka::core::String("```\n# hidden\n~~~~~")));
     Store::selection(f.document(), body.size(), body.size());
     f.app.settle();
     LOKA_VERIFY(Shell::capture(f.root())->target.ordinal == 1);
@@ -1824,7 +1824,7 @@ namespace
     f.edit(body, body.size());
     LOKA_VERIFY(Shell::capture(f.root())->cut && Shell::capture(f.root())->target.ordinal == 0);
     doc::CodeBlockNode *code = nth<doc::CodeBlockProps>(f.root());
-    LOKA_VERIFY(code && code->props.text.equals(loka::core::String("```\n# literal\n~~~~~\n")));
+    LOKA_VERIFY(code && code->props.text.equals(loka::core::String("```\n# literal\n~~~~~")));
   }
 
   void blankLines()
@@ -1832,7 +1832,7 @@ namespace
     PreviewFixture f;
     f.edit("one\n \t \ntwo\n```\na\n \t \nb\n```");
     LOKA_VERIFY(nth<doc::ParagraphProps>(f.root(), 1) && !nth<doc::ParagraphProps>(f.root(), 2));
-    LOKA_VERIFY(nth<doc::CodeBlockProps>(f.root())->props.text.equals(loka::core::String("a\n \t \nb\n")));
+    LOKA_VERIFY(nth<doc::CodeBlockProps>(f.root())->props.text.equals(loka::core::String("a\n \t \nb")));
   }
 
   void staleRefusal()
@@ -2027,6 +2027,131 @@ namespace
       return new NullWindow(this, p, &this->transport);
     }
   };
+  class IndexCostContext : public NullPlatformContext
+  {
+    class Transport : public DialectTransport
+    {
+    public:
+      unsigned replays;
+      explicit Transport(unsigned width)
+          : DialectTransport(width, 0, ULONG_MAX),
+            replays(0)
+      {
+      }
+      virtual scene::TextChunkResult readTextChunk(scene::TextStoreRow &row,
+                                                   unsigned long &offset,
+                                                   unsigned long end,
+                                                   char *out,
+                                                   unsigned long capacity,
+                                                   unsigned long &written)
+      {
+        // The whole reader uses kTextNativeEnd. An interior lookup replays from
+        // the aligned start of its issued chunk; subsequent replay calls start later.
+        if (end != scene::kTextNativeEnd && offset % this->width == 0 && offset < end)
+          ++this->replays;
+        return DialectTransport::readTextChunk(row, offset, end, out, capacity, written);
+      }
+    };
+
+  public:
+    Transport transport;
+    explicit IndexCostContext(unsigned width)
+        : transport(width)
+    {
+    }
+    virtual Window *createWindow(const WindowProps &p)
+    {
+      return new NullWindow(this, p, &this->transport);
+    }
+  };
+  void scalarQueryOffsets()
+  {
+    const char first[] = {'a', char(0xc3)}, second[] = {char(0xa9), 'z'};
+    LOKA_VERIFY(ChunkLocation::scalarStart(first, 2, 0) && ChunkLocation::scalarStart(first, 2, 1));
+    LOKA_VERIFY(!ChunkLocation::scalarStart(first, 2, 2) && !ChunkLocation::scalarStart(second, 2, 0));
+    LOKA_VERIFY(ChunkLocation::scalarStart(second, 2, 1) && !ChunkLocation::scalarStart(second, 2, 2));
+  }
+  void indexReplayCost(unsigned width)
+  {
+    IndexCostContext context(width);
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    TextDocument &doc = Shell::document(app.root());
+    context.transport.body = &Store::committedText(doc);
+    std::string input = "x\n# one\n";
+    for (unsigned i = 0; i < 4096; ++i)
+      input += " \n";
+    input += " ## two\n# three";
+    Store::body(doc, input);
+    app.settle();
+    const unsigned start = context.transport.replays;
+    const Snapshot snapshot = Snapshot().readNext(doc);
+    LOKA_VERIFY(snapshot.at(doc.fact()->get().textRevision()) && snapshot.index().count() == 3);
+    unsigned calls = context.transport.replays - start;
+    if (calls > 5)
+      std::fprintf(stderr, "width %u: %u interior replays for three headings\n", width, calls);
+    LOKA_VERIFY(calls <= 5);
+    if (width > 1)
+    {
+      TextReader reader(doc);
+      TextChunk chunk;
+      unsigned long n;
+      char bytes[256];
+      TextPosition interior;
+      LOKA_VERIFY(reader.read(bytes, sizeof bytes, n, chunk) == TEXT_READ_MORE && n > 1);
+      const unsigned before = context.transport.replays;
+      LOKA_VERIFY(doc.queryPosition(chunk, 1, interior) && context.transport.replays == before + 1);
+    }
+  }
+  void staleWithoutCapture()
+  {
+    NullPlatformContext context;
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    testing::failTextChunkReadsAfter(1, 1);
+    app.run();
+    app.settle();
+    MainNode &root = app.root();
+    LOKA_VERIFY(!Shell::capture(root).isValid() && status(root).find("Section 0 unavailable.") != std::string::npos);
+    testing::failTextChunkReads(1);
+    Store::body(Shell::document(root), "changed");
+    app.settle();
+    LOKA_VERIFY(Shell::stale(root) && !Shell::capture(root).isValid()
+                && status(root).find("No preview yet.") != std::string::npos);
+  }
+  void oneByteTrimBounds()
+  {
+    DialectContext context(1);
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    TextDocument &doc = Shell::document(app.root());
+    context.transport.body = &Store::committedText(doc);
+    std::string dense;
+    for (unsigned i = 0; i < 2048; ++i)
+      dense += "-\n*\n";
+    for (unsigned kind = 0; kind < 2; ++kind)
+    {
+      Store::body(doc, kind ? dense : std::string(8192, '\n'));
+      Store::selection(doc, 0, 0);
+      app.settle();
+      TextPosition first, end;
+      LOKA_VERIFY(doc.queryPositionAtUtf8(0, first) && doc.queryPositionAtUtf8(kind ? 254 : 1024, end));
+      const PageHandle page = Shell::capture(app.root());
+      LOKA_VERIFY(page.isValid() && page->cut && page->interval.first == first && page->interval.end == end);
+    }
+  }
+  void finalCodeLF()
+  {
+    PreviewFixture f;
+    f.edit("~~~python\nprint(1)\n\n~~~");
+    LOKA_VERIFY(Shell::capture(f.root())->at(0).text == "print(1)\n\n");
+    doc::CodeBlockNode *code = nth<doc::CodeBlockProps>(f.root());
+    LOKA_VERIFY(code && code->props.text.equals(loka::core::String("print(1)\n")));
+  }
   // Independently read the immutable capture before checking the admitted document nodes.
   std::string capturedForest(const SectionPage &page)
   {
@@ -2122,7 +2247,7 @@ namespace
     LOKA_VERIFY(grammarForest(*nth<PageProps>(app.root())) == "P(plain *x* M{a`b}<docs=u v>)");
     Store::body(document, "one\n \t \ntwo\n~~~\na\n \t \nb\n~~~");
     app.settle();
-    LOKA_VERIFY(grammarForest(*nth<PageProps>(app.root())) == "P(one)P(two)C(a\n \t \nb\n)");
+    LOKA_VERIFY(grammarForest(*nth<PageProps>(app.root())) == "P(one)P(two)C(a\n \t \nb)");
     source = "````\n" + std::string(8500, 'x') + "\n```\n# hidden\n````\n# real";
     Store::body(document, source);
     Store::selection(document, source.find("# real") - 1, source.find("# real") - 1);
@@ -2159,10 +2284,26 @@ namespace
     PreviewPage *page = nth<PageProps>(app.root());
     LOKA_VERIFY(page && page->capture.isValid() && capturedForest(*page->capture) == test.forest);
     const std::string got = grammarForest(*page);
-    if (got != test.forest)
+    const char *mounted = test.forest;
+    switch (which)
+    {
+    case 1:
+      mounted = "C(# x)P(more below)";
+      break;
+    case 11:
+      mounted = "C(echo ok)";
+      break;
+    case 20:
+      mounted = "C(print(1)\n)";
+      break;
+    case 23:
+      mounted = "C(~~~x\n# hidden)P(more below)";
+      break;
+    }
+    if (got != mounted)
       std::fprintf(
-          stderr, "case %u transport %u expected <%s> got <%s>\n", unsigned(which), width, test.forest, got.c_str());
-    LOKA_VERIFY(got == test.forest);
+          stderr, "case %u transport %u expected <%s> got <%s>\n", unsigned(which), width, mounted, got.c_str());
+    LOKA_VERIFY(got == mounted);
     if (test.heading > 0)
     {
       Store::selection(d, test.heading, test.heading);
@@ -2980,6 +3121,12 @@ namespace
 
 int main()
 {
+  oneByteTrimBounds();
+  scalarQueryOffsets();
+  indexReplayCost(1);
+  indexReplayCost(256);
+  staleWithoutCapture();
+  finalCodeLF();
   for (size_t i = 0; i < sizeof dialectCases / sizeof *dialectCases; ++i)
     for (unsigned width = 1; width <= 256; width *= 2)
       dialectCase(i, width);
