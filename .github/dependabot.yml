@@ -1,0 +1,12 @@
+# Proposes updates for the commit-pinned actions in .github/workflows, monthly
+# and as one pull request so the platform CI runs once. Other pins
+# (tests/web/driver/ci-pins.json, toolchains) are not read by Dependabot.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
