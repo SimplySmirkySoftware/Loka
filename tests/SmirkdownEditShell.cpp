@@ -2320,6 +2320,50 @@ namespace
       result += unit;
     return result;
   }
+  // Compare the shortest overflowing input with the same deciding unit and a longer raw tail.
+  int parseAllocationAttempts(const std::string &source, int refusal, bool success)
+  {
+    using namespace loka::core::testing;
+    failLokaAllocRaw("AttributedString", "Segments", refusal);
+    {
+      markup::Markdown page;
+      LOKA_VERIFY(page.parse(source, 256, 256, LineReader(), true) == success);
+      if (success)
+        LOKA_VERIFY(page.size() >= 2 && page.at(page.size() - 1).kind == markup::Fence);
+    }
+    const int attempts = lokaAllocMatchingAttempts();
+    allowLokaAllocRaw();
+    return attempts;
+  }
+  void draftStop(unsigned kind)
+  {
+    std::string deciding, tail;
+    int decidingAllocation;
+    if (kind == 0)
+    {
+      const std::string row = "|||||||||\n";
+      deciding = row + "|" + repeated("---|", 8) + "\n" + repeated(row, 32);
+      tail = repeated(row, 768);
+      decidingAllocation = 264; // Last cell of the first row over budget.
+    }
+    else if (kind == 1)
+    {
+      deciding = repeated("x\n\n", 257);
+      tail = repeated("y\n\n", 100);
+      decidingAllocation = 257;
+    }
+    else
+    {
+      deciding = repeated("---\n", 254) + "- p\n  - c\n    - g\n";
+      tail = repeated("- q\n", 100);
+      decidingAllocation = 3; // The grandchild still belongs to the deciding root item.
+    }
+    parseAllocationAttempts(deciding, 1, false);
+    parseAllocationAttempts(deciding, decidingAllocation, false);
+    const int shortest = parseAllocationAttempts(deciding, 0, true);
+    LOKA_VERIFY(shortest == decidingAllocation + 1); // The generated notice also has runs.
+    LOKA_VERIFY(parseAllocationAttempts(deciding + tail, shortest + 1, true) == shortest);
+  }
   const std::string recovery = "P(Too many blocks or table cells. The rest is shown as source.)";
   struct AdmissionCase
   {
@@ -3235,6 +3279,8 @@ namespace
 
 int main()
 {
+  for (unsigned kind = 0; kind < 3; ++kind)
+    draftStop(kind);
   for (unsigned pin = 0; pin < sizeof admissionCases / sizeof *admissionCases; ++pin)
     admissionBoundary(pin);
   soleInterval(false);

@@ -157,6 +157,10 @@ namespace smirkdown
             lf(newline)
       {
       }
+      bool nestedItem() const
+      {
+        return this->decision.role == ListHead && this->decision.level > 1;
+      }
       Source bytes() const
       {
         return Source(this->first, this->last);
@@ -164,6 +168,54 @@ namespace smirkdown
       Source field() const
       {
         return Source(this->first + this->decision.skip, this->last);
+      }
+    };
+    /** Classifies one physical line on demand; a production can inspect its successor without consuming it. */
+    class PhysicalLines
+    {
+      Source::const_iterator next_, end_;
+      LineReader context_;
+      bool completeEnd_, lost_;
+      PhysicalLine line_;
+
+    public:
+      PhysicalLines(const Source &input, const LineReader &context, bool completeEnd)
+          : next_(input.begin()),
+            end_(input.end()),
+            context_(context),
+            completeEnd_(completeEnd),
+            lost_(true),
+            line_(LineDecision(), input.end(), input.end(), false)
+      {
+      }
+      bool empty() const
+      {
+        return this->next_ == this->end_;
+      }
+      PhysicalLine &front()
+      {
+        if (this->line_.first == this->next_)
+          return this->line_;
+        const bool fragment = !this->context_.atStart(), code = this->context_.inCode();
+        Source::const_iterator end = this->next_;
+        while (end != this->end_ && *end != '\n')
+          this->context_.consume(*end++);
+        const bool lf = end != this->end_;
+        LineDecision d = this->context_.finish();
+        if (fragment || (!lf && !this->completeEnd_))
+          d = LineDecision(fragment ? (end == this->next_ ? Blank : Literal) : code ? CodeLine : Literal);
+        if (d.role == ListHead && d.level == 1)
+          this->lost_ = false;
+        if (this->lost_ && (d.role == ListHead || d.role == ListField))
+          d = LineDecision(Literal);
+        this->line_ = PhysicalLine(d, this->next_, end, lf);
+        return this->line_;
+      }
+      PhysicalLine take()
+      {
+        const PhysicalLine &line = this->front();
+        this->next_ = line.last + line.lf;
+        return line;
       }
     };
     /** Pass-local list family and sibling count at one projected depth. */
@@ -254,37 +306,17 @@ namespace smirkdown
       {
         return this->blocks_.at(i);
       }
-      /** Parses the selected bytes once, then admits whole units of the completed draft. */
-      bool parse(const Source &input, size_t blocks, size_t cells, LineReader context, bool completeEnd)
+      /** Builds whole units until their cumulative cost first proves that recovery is required. */
+      bool parse(const Source &input, size_t blocks, size_t cells, const LineReader &context, bool completeEnd)
       {
-        std::vector<PhysicalLine> lines;
-        bool lost = true;
-        for (size_t a = 0; a < input.size();)
-        {
-          size_t b = input.find('\n', a);
-          bool lf = b != Source::npos;
-          if (!lf)
-            b = input.size();
-          const bool fragment = !context.atStart(), code = context.inCode();
-          for (size_t j = a; j < b; ++j)
-            context.consume(input[j]);
-          LineDecision d = context.finish();
-          if (fragment || (!lf && !completeEnd))
-            d = LineDecision(fragment ? (b == a ? Blank : Literal) : code ? CodeLine : Literal);
-          if (d.role == ListHead && d.level == 1)
-            lost = false;
-          if (lost && (d.role == ListHead || d.role == ListField))
-            d = LineDecision(Literal);
-          lines.push_back(PhysicalLine(d, input.begin() + a, input.begin() + b, lf));
-          a = b + lf;
-        }
+        PhysicalLines lines(input, context, completeEnd);
         ForestCost cost(this->size());
         std::vector<UnitStart> units;
         ListLevel levels[16];
         unsigned depth = 0;
-        for (size_t i = 0; i < lines.size();)
+        while (!lines.empty())
         {
-          const PhysicalLine &l = lines[i++];
+          const PhysicalLine l = lines.take();
           const LineDecision &d = l.decision;
           Block b;
           JoinedFields fields;
@@ -292,45 +324,44 @@ namespace smirkdown
             depth = 0;
           if (d.role == Blank || (d.role == Quoted && fieldPrefix(l.field()).isBlank()))
             continue;
-          if (d.role != ListHead || d.level == 1)
+          if (!l.nestedItem())
             units.push_back(UnitStart(l.first, cost, this->size()));
           ++cost.blocks;
           if (d.role == OpenFence || d.role == CodeLine || d.role == CloseFence)
           {
             b.kind = Fence;
             if (d.role == CodeLine)
-              --i;
+              b.text.assign(l.first, l.last + l.lf);
             if (d.role != CloseFence)
             {
-              while (i < lines.size() && lines[i].decision.role == CodeLine)
+              while (!lines.empty() && lines.front().decision.role == CodeLine)
               {
-                b.text += lines[i].bytes();
-                if (lines[i++].lf)
-                  b.text += '\n';
+                const PhysicalLine body = lines.take();
+                b.text.append(body.first, body.last + body.lf);
               }
-              if (i < lines.size() && lines[i].decision.role == CloseFence)
-                ++i;
+              if (!lines.empty() && lines.front().decision.role == CloseFence)
+                lines.take();
             }
           }
           else if (d.role == PipeRow)
           {
             Fields header = splitRow(l.bytes());
-            if (i == lines.size() || lines[i].decision.role != PipeRow
-                || !divider(splitRow(lines[i].bytes()), header.size()))
+            if (lines.empty() || lines.front().decision.role != PipeRow
+                || !divider(splitRow(lines.front().bytes()), header.size()))
               fields.add(l.bytes(), true);
             else
             {
               bool wide = header.size() > 8;
               b.kind = wide ? Fence : Grid;
-              size_t start = i - 1, width = header.size();
-              ++i;
+              const size_t width = header.size();
+              PhysicalLine last = lines.take(); // The divider belongs to the header unit.
               Fields row = header;
               for (;;)
               {
                 if (!wide)
                 {
                   if (!b.rows.empty())
-                    units.push_back(UnitStart(lines[i - 1].first, cost, this->size(), b.rows.size()));
+                    units.push_back(UnitStart(last.first, cost, this->size(), b.rows.size()));
                   cost.cells += width;
                   Cells values;
                   for (size_t k = 0; k < width; ++k)
@@ -343,24 +374,21 @@ namespace smirkdown
                     values.push_back(value);
                   }
                   b.rows.push_back(values);
+                  if (!this->complete_ || !cost.fits(blocks, cells))
+                    break;
                 }
-                if (i == lines.size() || lines[i].decision.role != PipeRow)
+                if (lines.empty() || lines.front().decision.role != PipeRow)
                   break;
-                row = splitRow(lines[i].bytes());
+                row = splitRow(lines.front().bytes());
                 if (row.size() != width)
                 {
-                  lines[i].decision = LineDecision(Literal);
+                  lines.front().decision = LineDecision(Literal);
                   break;
                 }
-                ++i;
+                last = lines.take();
               }
               if (wide)
-                for (size_t k = start; k < i; ++k)
-                {
-                  b.text += lines[k].bytes();
-                  if (lines[k].lf)
-                    b.text += '\n';
-                }
+                b.text.assign(l.first, last.last + last.lf);
             }
           }
           else if (d.role == HorizontalRule)
@@ -380,7 +408,7 @@ namespace smirkdown
             {
               slot.family = d.family;
               slot.count = 0;
-              slot.id = ListIdentity(i);
+              slot.id = ListIdentity(l.first - input.begin() + 1);
               ++cost.blocks;
             }
             ++slot.count;
@@ -389,9 +417,9 @@ namespace smirkdown
             b.list = slot.id;
             b.kind = d.family == '.' ? Number : Bullet;
             fields.add(l.field(), fieldPrefix(l.field()).literalField());
-            while (i < lines.size() && lines[i].decision.role == ListField)
+            while (!lines.empty() && lines.front().decision.role == ListField)
             {
-              Source s = lines[i++].field();
+              Source s = lines.take().field();
               fields.add(s, fieldPrefix(s).literalField());
             }
           }
@@ -400,9 +428,10 @@ namespace smirkdown
             ++cost.blocks;
             b.kind = Quote;
             fields.add(l.field(), fieldPrefix(l.field()).literalField());
-            while (i < lines.size() && lines[i].decision.role == Quoted && !fieldPrefix(lines[i].field()).isBlank())
+            while (!lines.empty() && lines.front().decision.role == Quoted
+                   && !fieldPrefix(lines.front().field()).isBlank())
             {
-              Source s = lines[i++].field();
+              Source s = lines.take().field();
               fields.add(s, fieldPrefix(s).literalField());
             }
           }
@@ -410,20 +439,27 @@ namespace smirkdown
           {
             fields.add(l.field(), d.role == Literal || d.role == IndentedProse);
             if (d.role == Prose || d.role == ReturnProse || d.role == IndentedProse)
-              while (i < lines.size() && (lines[i].decision.role == Prose || lines[i].decision.role == IndentedProse))
+              while (!lines.empty()
+                     && (lines.front().decision.role == Prose || lines.front().decision.role == IndentedProse))
               {
-                const PhysicalLine &next = lines[i++];
+                const PhysicalLine next = lines.take();
                 fields.add(next.field(), next.decision.role == IndentedProse);
               }
           }
           if (b.kind != Grid && b.kind != Fence && b.kind != Rule && !fields.finish(b.runs))
             this->complete_ = false;
+          if (!this->complete_)
+            return false;
           this->blocks_.push_back(b);
+          if (!cost.fits(blocks, cells))
+          {
+            // A direct item and its entire subtree form a single deciding unit.
+            if (d.role == ListHead && !lines.empty() && lines.front().nestedItem())
+              continue;
+            this->recoverOverflow(input, units, blocks, cells);
+            break;
+          }
         }
-        if (!this->complete_)
-          return false;
-        if (!cost.fits(blocks, cells))
-          this->recoverOverflow(input, units, blocks, cells);
         return this->complete_;
       }
     };
