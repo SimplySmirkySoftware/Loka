@@ -1002,6 +1002,55 @@ static void testUnicodeEditorCaretRequest()
   LOKA_VERIFY(count("set-selection") == 1 && count("show-selection") == 1);
 }
 
+// A request the app posts while the editor stays mounted dirties the node without
+// a props apply; the render of that pass delivers it, after placement is known.
+static void testUnicodeEditorCaretRequestAtRender()
+{
+  loka::app::testing::SettleTrace<LineCursor> &settles = loka::app::testing::SettleTrace<LineCursor>::instance();
+  TextensionFake::reset();
+  {
+    Fixture f;
+    {
+      StateTrackerGuard guard(f.tracker());
+      f.request.set(LineCursor(f.lines.at(0).id, 1));
+    }
+    settles.clear();
+    f.render(); // The native object is new: the attach settle delivers.
+    LOKA_VERIFY(settles.size() == 1 && settles.at(0).stimulus == SETTLE_ATTACH);
+    {
+      StateTrackerGuard guard(f.tracker());
+      f.request.set(LineCursor(f.lines.at(0).id, 3));
+    }
+    TextensionFake::clearCalls();
+    f.layout();
+    LOKA_VERIFY(!f.request.state()->get().isNone() && count("set-selection") == 0);
+    settles.clear();
+    f.render();
+    LOKA_VERIFY(settles.size() == 1 && settles.at(0).stimulus == SETTLE_PROPS);
+    LOKA_VERIFY(f.cursor.state()->get().column == 3 && f.request.state()->get().isNone());
+    LOKA_VERIFY(count("set-selection") == 1 && count("show-selection") == 1 && count("set-data") == 0);
+    TextensionFake::clearCalls();
+    f.render();
+    LOKA_VERIFY(count("set-selection") == 0 && count("show-selection") == 0);
+  }
+  TextensionFake::reset();
+  {
+    // A placement this render refuses also refuses the request; the fact stays.
+    Fixture f;
+    f.layout(300, 230, 60, 30);
+    f.render();
+    const LineCursor before = f.cursor.state()->get();
+    {
+      StateTrackerGuard guard(f.tracker());
+      f.request.set(LineCursor(f.lines.at(0).id, 3));
+    }
+    TextensionFake::clearCalls();
+    f.layout(300, 242, 60, 18);
+    f.render();
+    LOKA_VERIFY(!f.context->hasNativeHandle() && f.request.state()->get().isNone());
+    LOKA_VERIFY(f.cursor.state()->get() == before && count("set-selection") == 0);
+  }
+}
 static void testUnicodeEditorCopySelectAllKeepCommitted()
 {
   TextensionFake::reset();
@@ -2076,6 +2125,7 @@ int main(int argc, char **argv)
   RUN(testUnicodeEditorBufferLifetime);
   RUN(testUnicodeEditorStaleRevision);
   RUN(testUnicodeEditorCaretRequest);
+  RUN(testUnicodeEditorCaretRequestAtRender);
   RUN(testUnicodeEditorCopySelectAllKeepCommitted);
   RUN(testUnicodeEditorUndo);
   RUN(testUnicodeEditorUndoStopsAtProjection);
