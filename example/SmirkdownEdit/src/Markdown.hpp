@@ -148,17 +148,22 @@ namespace smirkdown
     struct PhysicalLine
     {
       LineDecision decision;
-      Source bytes;
+      Source::const_iterator first, last;
       bool lf;
-      PhysicalLine(LineDecision d, const Source &s, bool newline)
+      PhysicalLine(LineDecision d, Source::const_iterator start, Source::const_iterator end, bool newline)
           : decision(d),
-            bytes(s),
+            first(start),
+            last(end),
             lf(newline)
       {
       }
+      Source bytes() const
+      {
+        return Source(this->first, this->last);
+      }
       Source field() const
       {
-        return this->bytes.substr(this->decision.skip);
+        return Source(this->first + this->decision.skip, this->last);
       }
     };
     /** Pass-local list family and sibling count at one projected depth. */
@@ -179,6 +184,50 @@ namespace smirkdown
       std::vector<Block> blocks_;
       bool complete_;
       Markdown &operator=(const Markdown &);
+
+      /** Published containers, leaves and table cells up to a draft boundary. */
+      struct ForestCost
+      {
+        size_t blocks, cells;
+        explicit ForestCost(size_t fixed)
+            : blocks(fixed),
+              cells(0)
+        {
+        }
+        bool fits(size_t blockLimit, size_t cellLimit) const
+        {
+          return this->blocks <= blockLimit && this->cells <= cellLimit;
+        }
+      };
+      /** Source and forest boundary immediately before one indivisible unit. */
+      struct UnitStart
+      {
+        Source::const_iterator anchor;
+        ForestCost cost;
+        size_t blockIndex, rows;
+        UnitStart(Source::const_iterator start, const ForestCost &before, size_t index, size_t keptRows = 0)
+            : anchor(start),
+              cost(before),
+              blockIndex(index),
+              rows(keptRows)
+        {
+        }
+      };
+      void recoverOverflow(const Source &input, const std::vector<UnitStart> &units, size_t blocks, size_t cells)
+      {
+        size_t first = 0;
+        while (first + 1 < units.size() && units[first + 1].cost.fits(blocks - 2, cells))
+          ++first;
+        const UnitStart &cut = units[first];
+        this->blocks_.resize(cut.blockIndex + (cut.rows != 0));
+        if (cut.rows)
+          this->blocks_.back().rows.resize(cut.rows);
+        this->notice("Too many blocks or table cells. The rest is shown as source.");
+        Block raw;
+        raw.kind = Fence;
+        raw.text.assign(cut.anchor, input.end());
+        this->blocks_.push_back(raw);
+      }
 
     public:
       Markdown()
@@ -205,7 +254,7 @@ namespace smirkdown
       {
         return this->blocks_.at(i);
       }
-      /** Consumes a bounded interval and returns whether its complete forest fits. */
+      /** Parses the selected bytes once, then admits whole units of the completed draft. */
       bool parse(const Source &input, size_t blocks, size_t cells, LineReader context, bool completeEnd)
       {
         std::vector<PhysicalLine> lines;
@@ -217,20 +266,20 @@ namespace smirkdown
           if (!lf)
             b = input.size();
           const bool fragment = !context.atStart(), code = context.inCode();
-          Source s = input.substr(a, b - a);
           for (size_t j = a; j < b; ++j)
             context.consume(input[j]);
           LineDecision d = context.finish();
           if (fragment || (!lf && !completeEnd))
-            d = LineDecision(fragment ? (s.empty() ? Blank : Literal) : code ? CodeLine : Literal);
+            d = LineDecision(fragment ? (b == a ? Blank : Literal) : code ? CodeLine : Literal);
           if (d.role == ListHead && d.level == 1)
             lost = false;
           if (lost && (d.role == ListHead || d.role == ListField))
             d = LineDecision(Literal);
-          lines.push_back(PhysicalLine(d, s, lf));
+          lines.push_back(PhysicalLine(d, input.begin() + a, input.begin() + b, lf));
           a = b + lf;
         }
-        size_t cost = this->size(), usedCells = 0;
+        ForestCost cost(this->size());
+        std::vector<UnitStart> units;
         ListLevel levels[16];
         unsigned depth = 0;
         for (size_t i = 0; i < lines.size();)
@@ -241,8 +290,11 @@ namespace smirkdown
           JoinedFields fields;
           if (d.role != ListHead)
             depth = 0;
-          if (d.role == Blank)
+          if (d.role == Blank || (d.role == Quoted && fieldPrefix(l.field()).isBlank()))
             continue;
+          if (d.role != ListHead || d.level == 1)
+            units.push_back(UnitStart(l.first, cost, this->size()));
+          ++cost.blocks;
           if (d.role == OpenFence || d.role == CodeLine || d.role == CloseFence)
           {
             b.kind = Fence;
@@ -252,7 +304,7 @@ namespace smirkdown
             {
               while (i < lines.size() && lines[i].decision.role == CodeLine)
               {
-                b.text += lines[i].bytes;
+                b.text += lines[i].bytes();
                 if (lines[i++].lf)
                   b.text += '\n';
               }
@@ -262,10 +314,10 @@ namespace smirkdown
           }
           else if (d.role == PipeRow)
           {
-            Fields header = splitRow(l.bytes);
+            Fields header = splitRow(l.bytes());
             if (i == lines.size() || lines[i].decision.role != PipeRow
-                || !divider(splitRow(lines[i].bytes), header.size()))
-              fields.add(l.bytes, true);
+                || !divider(splitRow(lines[i].bytes()), header.size()))
+              fields.add(l.bytes(), true);
             else
             {
               bool wide = header.size() > 8;
@@ -277,9 +329,9 @@ namespace smirkdown
               {
                 if (!wide)
                 {
-                  usedCells += width;
-                  if (usedCells > cells)
-                    return false;
+                  if (!b.rows.empty())
+                    units.push_back(UnitStart(lines[i - 1].first, cost, this->size(), b.rows.size()));
+                  cost.cells += width;
                   Cells values;
                   for (size_t k = 0; k < width; ++k)
                   {
@@ -294,7 +346,7 @@ namespace smirkdown
                 }
                 if (i == lines.size() || lines[i].decision.role != PipeRow)
                   break;
-                row = splitRow(lines[i].bytes);
+                row = splitRow(lines[i].bytes());
                 if (row.size() != width)
                 {
                   lines[i].decision = LineDecision(Literal);
@@ -305,7 +357,7 @@ namespace smirkdown
               if (wide)
                 for (size_t k = start; k < i; ++k)
                 {
-                  b.text += lines[k].bytes;
+                  b.text += lines[k].bytes();
                   if (lines[k].lf)
                     b.text += '\n';
                 }
@@ -329,7 +381,7 @@ namespace smirkdown
               slot.family = d.family;
               slot.count = 0;
               slot.id = ListIdentity(i);
-              ++cost;
+              ++cost.blocks;
             }
             ++slot.count;
             depth = level;
@@ -345,9 +397,7 @@ namespace smirkdown
           }
           else if (d.role == Quoted)
           {
-            if (fieldPrefix(l.field()).isBlank())
-              continue;
-            ++cost;
+            ++cost.blocks;
             b.kind = Quote;
             fields.add(l.field(), fieldPrefix(l.field()).literalField());
             while (i < lines.size() && lines[i].decision.role == Quoted && !fieldPrefix(lines[i].field()).isBlank())
@@ -366,13 +416,15 @@ namespace smirkdown
                 fields.add(next.field(), next.decision.role == IndentedProse);
               }
           }
-          if (++cost > blocks)
-            return false;
           if (b.kind != Grid && b.kind != Fence && b.kind != Rule && !fields.finish(b.runs))
             this->complete_ = false;
           this->blocks_.push_back(b);
         }
-        return true;
+        if (!this->complete_)
+          return false;
+        if (!cost.fits(blocks, cells))
+          this->recoverOverflow(input, units, blocks, cells);
+        return this->complete_;
       }
     };
   } // namespace markup

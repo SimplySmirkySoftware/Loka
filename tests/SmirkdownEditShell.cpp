@@ -1376,7 +1376,7 @@ namespace
     unsigned cellCount = 0;
     for (unsigned i = 0; doc::RowNode *projected = nth<doc::RowProps>(root, i); ++i)
       cellCount += projected->props.width();
-    LOKA_VERIFY(bounded->cut && cellCount > 0 && cellCount <= 256);
+    LOKA_VERIFY(!bounded->cut && cellCount == 256);
 
     std::string dense;
     for (int i = 0; i < 1400; ++i)
@@ -1389,7 +1389,7 @@ namespace
         && bounded->at(bounded->size() - 1).runs.segment(0).text.equals(loka::core::String("preview cut here")));
     ScrollViewNode *scroll = nth<ScrollViewProps>(root);
     NullScenePlatformController &rail = *app.window(0).scenePlatformController();
-    LOKA_VERIFY(scroll && nth<doc::ParagraphProps>(root, bounded->size() - 1));
+    LOKA_VERIFY(scroll && nth<doc::ParagraphProps>(root, bounded->size() - 2));
     const unsigned refusals = rail.scrollViewShortRangeRefusalCount();
     scene::LayoutState window;
     window.width = 240;
@@ -2139,7 +2139,7 @@ namespace
       Store::selection(doc, 0, 0);
       app.settle();
       TextPosition first, end;
-      LOKA_VERIFY(doc.queryPositionAtUtf8(0, first) && doc.queryPositionAtUtf8(kind ? 254 : 1024, end));
+      LOKA_VERIFY(doc.queryPositionAtUtf8(0, first) && doc.queryPositionAtUtf8(kind ? 2048 : 1024, end));
       const PageHandle page = Shell::capture(app.root());
       LOKA_VERIFY(page.isValid() && page->cut && page->interval.first == first && page->interval.end == end);
     }
@@ -2313,6 +2313,118 @@ namespace
     }
   }
 
+  std::string repeated(const std::string &unit, size_t n)
+  {
+    std::string result;
+    for (size_t i = 0; i < n; ++i)
+      result += unit;
+    return result;
+  }
+  const std::string recovery = "P(Too many blocks or table cells. The rest is shown as source.)";
+  struct AdmissionCase
+  {
+    std::string omitted, prefix, suffix;
+    size_t blocks, cells;
+  };
+  std::string nestedChain(unsigned depth)
+  {
+    std::string source;
+    for (unsigned k = 0; k < depth; ++k)
+      source += std::string(k * 2, ' ') + "- x\n";
+    return source;
+  }
+  const std::string wideGrid = "||||||||||\n|" + repeated("---|", 9) + "\n" + repeated("||||||||||\n", 600);
+  const AdmissionCase admissionCases[] = {
+      {"", "", "- p\n  - c\n- q\n", 3, 256},
+      {"", "- p\n  - c\n", "- q\n", 4, 256},
+      {"", "- p\n  - c\n", "  # t\n- q\n", 4, 256},
+      {"", "- p\n  - c\n  # t\n", "- q\n", 6, 256},
+      {"", "- p\n\n", "- q\n", 3, 256},
+      {"", "> a\n> b\n> \n", "> c\n", 3, 256},
+      {"", "|x|\n|---|\n", "|y|\n", 1, 1},
+      {"", "", "|x|\n|---|\n|y|\n", 0, 0},
+      {"", "|x|\n|---|\n", "|y|z|\n", 1, 256},
+      {"~~~\n", "", "abc\n~~~\n", 0, 256},
+      {"abc", "\n", "next\n", 0, 256},
+      {"- p\n", "  - c\n", "    d\n- q\n", 1, 256},
+      {"", wideGrid, "", 1, 0},
+      {"", "", nestedChain(17), 32, 256},
+      {"", repeated("1. x\n", 99), "1. x\n", 101, 256},
+      {"", "", "- root\n" + repeated("  1. x\n", 100), 103, 256},
+      {"~~~\nabc\n", "", "~~~\n", 0, 256},
+      {"~~~\na", "", "b", 1, 256},
+      {"", "# a\n \n", "  # b\n", 1, 256},
+      {"", "- p\n  - c\n- q\n", "", 5, 256},
+      {"", "- p\n  - c\n  # t\n- q\n", "", 7, 256},
+      {"", "", "> a\n> b\n> \n> c\n", 1, 256},
+      {"", "> a\n> b\n> \n> c\n", "", 4, 256},
+      {"- p\n", "", "  - c\n    d\n- q\n", 0, 256},
+      {"- p\n", "  - c\n    d\n", "- q\n", 3, 256},
+      {"- p\n", "  - c\n    d\n- q\n", "", 4, 256},
+      {"", "", wideGrid, 0, 0},
+      {"", nestedChain(17), "", 33, 256},
+      {"", repeated("1. x\n", 100), "", 102, 256},
+      {"", "- root\n" + repeated("  1. x\n", 100), "", 104, 256},
+      {"", "", "|a\\|b|\n|---|\n|[x](y)|\n\n  # next\n", 0, 0},
+  };
+  // Four trailing rules force overflow, exposing the first rejected unit at the given prefix budget.
+  void admissionBoundary(unsigned pin)
+  {
+    const AdmissionCase &test = admissionCases[pin];
+    const std::string tail = repeated("---\n", 4);
+    LineReader context;
+    for (size_t j = 0; j < test.omitted.size(); ++j)
+      context.consume(test.omitted[j]);
+    SectionPage page((Target()));
+    // The clipped field ends mid-line. Its positive control is the forced [5,6) grammar pin.
+    if (pin == 17)
+    {
+      LOKA_VERIFY(page.parse(test.suffix, 256, 256, context, false) && capturedForest(page) == "P(b)");
+      return;
+    }
+    LOKA_VERIFY(page.parse(test.prefix + test.suffix + tail, test.blocks + 2, test.cells, context, true));
+    LOKA_VERIFY(page.size() >= 2 && page.at(page.size() - 1).kind == markup::Fence
+                && page.at(page.size() - 1).text == test.suffix + tail);
+    if (pin == 6)
+      LOKA_VERIFY(page.at(0).kind == markup::Grid && page.at(0).rows.size() == 1);
+    if (pin == 12)
+      LOKA_VERIFY(page.at(0).kind == markup::Fence && page.at(0).text == test.prefix);
+  }
+  void soleInterval(bool letters)
+  {
+    const size_t length = letters ? 8193 : 1025;
+    DialectContext context(length);
+    SmirkdownEditAppConfig config(&context);
+    AppFixture app(&config);
+    app.run();
+    app.settle();
+    TextDocument &doc = Shell::document(app.root());
+    context.transport.body = &Store::committedText(doc);
+    Store::body(doc, std::string(length, letters ? 'a' : '\n'));
+    app.settle();
+    const Snapshot snapshot = Shell::snapshot(app.root());
+    const SectionIndex &index = snapshot.index();
+    const Target target(doc.fact()->get().textRevision(), 0);
+    TextPosition caret, after;
+    LOKA_VERIFY(doc.queryPositionAtUtf8(letters ? 1 : 0, caret) && doc.queryPositionAtUtf8(letters ? 2 : 1, after));
+    SectionWindow window(index.start(0));
+    OrdinaryInterval interval;
+    interval.start = SourceEdge(index.start(0));
+    std::vector<char> buffer(length);
+    {
+      TextReader reader(doc, index.start(0), index.end());
+      unsigned long n;
+      LOKA_VERIFY(reader.read(&buffer[0], length, n, interval.chunk) == TEXT_READ_MORE && n == length);
+      interval.payload.assign(&buffer[0], n);
+      LOKA_VERIFY(reader.read(&buffer[0], length, n) == TEXT_READ_END);
+    }
+    LOKA_VERIFY(window.append(doc, caret, interval, SourceEdge(index.end(), length, letters ? 0 : length), true)
+                == SectionWindow::Drain);
+    PageHandle result = window.build(doc, index, target, index.end(), caret);
+    LOKA_VERIFY(result.isValid() && result->cut && result->interval.first == caret && result->interval.end == after);
+    LOKA_VERIFY(capturedForest(*result)
+                == std::string(letters ? "P(more above)P(a)" : "") + "P(more below)P(preview cut here)");
+  }
   void dialectBounds(unsigned pin, unsigned width)
   {
     DialectContext context(width, pin == 3 ? 2 : 0);
@@ -2348,23 +2460,9 @@ namespace
         s += "z";
       else
         caret = s.size();
-      clipped = true;
-      if (pin == 2)
-      {
-        end = width == 256 ? 1 : (254 / width) * width;
-        // A one-byte interval can end on a partial marker: it still costs a paragraph.
-
-        if (width == 256)
-          expected = "P(-)P(more below)P(preview cut here)";
-      }
-      else
-      {
-        end = s.size();
-        // Align this stream's transport grid two bytes after its initial z/LF.
-        first = width == 256 ? 257 : 2 + width;
-        if (width == 256)
-          expected = "P(more above)P(preview cut here)";
-      }
+      end = s.size();
+      expected = (pin == 3 ? "P(z)" : "") + repeated("U[i()]", pin == 2 ? 127 : 126) + recovery
+                 + (pin == 2 ? "C(*\nz)" : "C(-\n*\n)");
     }
     if (pin >= 4 && pin <= 6)
     {
@@ -2383,24 +2481,38 @@ namespace
     if (pin >= 10 && pin <= 12)
     {
       size_t n = 255 + pin - 10;
-      for (size_t k = 0; k < n; ++k)
-        s += "x\n\n";
+      s = repeated("---\n", n);
       end = s.size();
-      clipped = n > 256;
-      if (clipped)
-        end = (254 * 3 / width) * width;
+      expected = repeated("rule", n == 257 ? 254 : n);
+      if (n == 257)
+        expected += recovery + "C(---\n---\n---\n)";
     }
-    // Page question Q-Forest: cells consume the cell budget; a table is one forest block.
     if (pin >= 13 && pin <= 15)
     {
       size_t n = 255 + pin - 13;
-      s = "|x|\n|---|\n";
-      for (size_t k = 1; k < n; ++k)
-        s += "|x|\n";
+      s = "||\n|---|\n" + repeated("||\n", n - 1);
       end = s.size();
-      clipped = n > 256;
-      if (clipped)
-        end = ((s.size() - 1) / width) * width;
+      expected = "T[h()" + repeated("r()", (std::min)(n - 1, size_t(255))) + "]";
+      if (n == 257)
+        expected += recovery + "C(||\n)";
+    }
+    if (pin == 43)
+    {
+      s = repeated("- x\n", 300);
+      end = s.size();
+      expected = "U[" + repeated("i(x)", 253) + "]" + recovery + "C(" + repeated("- x\n", 47) + ")";
+    }
+    if (pin == 44)
+    {
+      s = "|a|b|c|\n|---|---|---|\n" + repeated("|x|y|z|\n", 100);
+      end = s.size();
+      expected = "T[h(a)(b)(c)" + repeated("r(x)(y)(z)", 84) + "]" + recovery + "C(" + repeated("|x|y|z|\n", 16) + ")";
+    }
+    if (pin == 45)
+    {
+      s = "- root\n" + repeated("  - x\n", 255);
+      end = s.size();
+      expected = recovery + "C(" + s + ")";
     }
     if (pin == 16)
     {
@@ -2519,7 +2631,9 @@ namespace
     TextPosition a, b;
     LOKA_VERIFY(d.queryPositionAtUtf8(first, a) && d.queryPositionAtUtf8(end, b));
     LOKA_VERIFY(page->interval.first == a && page->interval.end == b);
-    if (!expected.empty())
+    if (pin == 2 || pin == 3 || (pin >= 10 && pin <= 15) || pin >= 43)
+      LOKA_VERIFY(page->interval.includesEOF && capturedForest(*page) == expected);
+    else if (!expected.empty())
       LOKA_VERIFY(grammarForest(*nth<PageProps>(app.root())) == expected);
     if (pin >= 39 && pin <= 41)
     {
@@ -3121,6 +3235,10 @@ namespace
 
 int main()
 {
+  for (unsigned pin = 0; pin < sizeof admissionCases / sizeof *admissionCases; ++pin)
+    admissionBoundary(pin);
+  soleInterval(false);
+  soleInterval(true);
   oneByteTrimBounds();
   scalarQueryOffsets();
   indexReplayCost(1);
@@ -3130,7 +3248,7 @@ int main()
   for (size_t i = 0; i < sizeof dialectCases / sizeof *dialectCases; ++i)
     for (unsigned width = 1; width <= 256; width *= 2)
       dialectCase(i, width);
-  for (unsigned i = 0; i < 43; ++i)
+  for (unsigned i = 0; i < 46; ++i)
     for (unsigned width = 1; width <= 256; width *= 2)
       dialectBounds(i, width);
   for (unsigned i = 0; i < 7; ++i)

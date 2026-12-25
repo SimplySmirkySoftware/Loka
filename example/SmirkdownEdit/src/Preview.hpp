@@ -80,6 +80,21 @@ namespace smirkdown
     size_t newlines_;
   };
 
+  /** One ordinary interval. Only its opening chunk contains scalar starts.
+      Trailing continuation bytes may arrive with later reads. */
+  struct OrdinaryInterval
+  {
+    SourceEdge start;
+    loka::app::TextChunk chunk;
+    std::string payload;
+    size_t firstByte() const
+    {
+      size_t at = 0;
+      while (at < this->payload.size() && !ChunkLocation::scalarStart(this->payload.data(), this->payload.size(), at))
+        ++at;
+      return at;
+    }
+  };
   /** Streaming byte window. All saved offsets are relative to the section traversal. */
   class SectionWindow
   {
@@ -96,104 +111,11 @@ namespace smirkdown
   private:
     typedef loka::app::TextPosition Position;
     typedef std::deque<SourceEdge> Edges;
-    std::string bytes_;
+    std::deque<char> bytes_;
     Edges starts_;
     LineReader context_;
-    SourceEdge end_, scalarStart_, scalarEnd_;
+    SourceEdge end_;
 
-    /** Defer one possible caret lookup until the next scalar edge or confirmed section end.
-        A shorter interval cannot exhaust the structural budgets even at two blocks per byte plus notices. */
-    class CaretProbe
-    {
-      SourceEdge first_;
-      loka::app::TextChunk chunk_;
-      unsigned long size_, lead_;
-      char bytes_[chunkSize];
-      bool at(const loka::app::TextDocument &doc, unsigned long byte, SourceEdge &out) const
-      {
-        if (byte == this->lead_)
-        {
-          out = this->first_;
-          return true;
-        }
-        Position p;
-        if (!ChunkLocation::start(this->chunk_, this->bytes_, this->size_, byte).resolve(doc, p))
-          return false;
-        out = this->first_.advanced(p, this->bytes_ + this->lead_, byte - this->lead_);
-        return true;
-      }
-
-    public:
-      CaretProbe()
-          : size_(0),
-            lead_(0)
-      {
-      }
-      void keep(const loka::app::TextChunk &chunk,
-                const char *bytes,
-                unsigned long n,
-                unsigned long lead,
-                const SourceEdge &first)
-      {
-        this->size_ = n >= 64 ? n : 0;
-        if (!this->size_)
-          return;
-        this->chunk_ = chunk;
-        this->lead_ = lead;
-        this->first_ = first;
-        std::memcpy(this->bytes_, bytes, n);
-      }
-      bool locate(const loka::app::TextDocument &doc,
-                  const Position &caret,
-                  const SourceEdge &end,
-                  bool final,
-                  SourceEdge &first,
-                  SourceEdge &next) const
-      {
-        if (!this->size_)
-          return true;
-        if (caret.isNone())
-        {
-          if (this->first_.offset)
-            return true;
-        }
-        else
-        {
-          int order;
-          if (!doc.queryOrder(caret, this->first_.position, order))
-            return false;
-          if (order < 0)
-            return true;
-          if (!doc.queryOrder(caret, end.position, order))
-            return false;
-          if (order > 0 || (order == 0 && !final))
-            return true;
-        }
-        unsigned offsets[chunkSize];
-        offsets[0] = static_cast<unsigned>(this->lead_);
-        unsigned count = 1;
-        for (unsigned long i = this->lead_ + 1; i < this->size_; ++i)
-          if (ChunkLocation::scalarStart(this->bytes_, this->size_, i))
-            offsets[count++] = static_cast<unsigned>(i);
-        unsigned lo = 0, hi = count;
-        if (!caret.isNone())
-          while (lo + 1 < hi)
-          {
-            unsigned mid = lo + (hi - lo) / 2;
-            Position p;
-            int order;
-            if (!ChunkLocation::start(this->chunk_, this->bytes_, this->size_, offsets[mid]).resolve(doc, p)
-                || !doc.queryOrder(caret, p, order))
-              return false;
-            if (order < 0)
-              hi = mid;
-            else
-              lo = mid;
-          }
-        next = end;
-        return this->at(doc, offsets[lo], first) && (lo + 1 == count || this->at(doc, offsets[lo + 1], next));
-      }
-    };
     static bool before(const loka::app::TextDocument &doc, const Position &caret, const Position &edge, bool &result)
     {
       if (caret.isNone())
@@ -207,80 +129,185 @@ namespace smirkdown
       result = order < 0;
       return true;
     }
-    const SourceEdge &edge(size_t i) const
+
+    void discardFront(size_t count)
     {
-      return i == this->starts_.size() ? this->end_ : this->starts_[i];
-    }
-    /** A rank in the removal chain: drop right intervals first, then left intervals. */
-    struct Range
-    {
-      size_t left, right;
-      Range(size_t count, size_t caret, size_t rank)
+      while (count--)
       {
-        size_t fromRight = (std::min)(rank, count - 1 - caret);
-        this->left = rank - fromRight;
-        this->right = count - fromRight;
+        this->context_.consume(this->bytes_.front());
+        this->bytes_.pop_front();
       }
-    };
-    size_t lengthInLines(const Range &range) const
-    {
-      const SourceEdge &a = this->edge(range.left), &b = this->edge(range.right);
-      return a.linesTo(b, a.offset != b.offset && this->bytes_[b.offset - this->starts_.front().offset - 1] != '\n');
     }
-    enum Fit
+
+    bool selectScalar(const loka::app::TextDocument &doc,
+                      const Position &caret,
+                      const OrdinaryInterval &interval,
+                      const SourceEdge &end)
     {
-      Fits,
-      TooLarge,
-      Refused
+      const size_t lead = interval.firstByte();
+      size_t selected = lead, next = interval.payload.size();
+      Position first = interval.start.position, last = end.position;
+      const char *bytes = interval.payload.data();
+      while (selected + 1 < next)
+      {
+        size_t mid = selected + (next - selected) / 2;
+        while (mid > selected && !ChunkLocation::scalarStart(bytes, interval.payload.size(), mid))
+          --mid;
+        if (mid == selected)
+        {
+          ++mid;
+          while (mid < next && !ChunkLocation::scalarStart(bytes, interval.payload.size(), mid))
+            ++mid;
+          if (mid == next)
+            break;
+        }
+        Position p;
+        bool earlier;
+        if (!ChunkLocation::start(interval.chunk, bytes, interval.payload.size(), mid).resolve(doc, p)
+            || !before(doc, caret, p, earlier))
+          return false;
+        if (earlier)
+        {
+          next = mid;
+          last = p;
+        }
+        else
+        {
+          selected = mid;
+          first = p;
+        }
+      }
+      for (size_t i = lead; i < selected; ++i)
+        this->context_.consume(bytes[i]);
+      const SourceEdge a = interval.start.advanced(first, bytes + lead, selected - lead);
+      this->starts_.push_back(a);
+      this->end_ = a.advanced(last, bytes + selected, next - selected);
+      this->bytes_.insert(this->bytes_.end(), bytes + selected, bytes + next);
+      return true;
+    }
+
+  public:
+    explicit SectionWindow(const Position &start)
+        : end_(start)
+    {
+    }
+    enum Selection
+    {
+      Collect,
+      Drain,
+      Failed
     };
+    Selection append(const loka::app::TextDocument &doc,
+                     const Position &caret,
+                     const OrdinaryInterval &interval,
+                     const SourceEdge &end,
+                     bool final)
+    {
+      const size_t lead = interval.firstByte(), count = end.offset - interval.start.offset;
+      if (this->bytes_.size() + count > sourceLimit)
+      {
+        bool earlier;
+        if (!before(doc, caret, interval.start.position, earlier))
+          return Failed;
+        if (earlier && !this->starts_.empty())
+          return Drain;
+        while (!this->starts_.empty() && this->bytes_.size() + count > sourceLimit)
+        {
+          const size_t next = this->starts_.size() == 1 ? interval.start.offset : this->starts_[1].offset;
+          this->discardFront(next - this->starts_.front().offset);
+          this->starts_.pop_front();
+        }
+      }
+      if (count > sourceLimit
+          || interval.start.linesTo(end, interval.payload[interval.payload.size() - 1] != '\n') > lineLimit)
+      {
+        bool owns;
+        if (!before(doc, caret, end.position, owns))
+          return Failed;
+        if (owns || (final && caret == end.position))
+        {
+          // A line-heavy interval can fit the byte budget to the right of the caret.
+          bool earlier;
+          if (!before(doc, caret, interval.start.position, earlier))
+            return Failed;
+          if (!earlier || (caret.isNone() && interval.start.offset == 0))
+          {
+            this->discardFront(this->bytes_.size());
+            this->starts_.clear();
+            return this->selectScalar(doc, caret, interval, end) ? Drain : Failed;
+          }
+        }
+        if (count > sourceLimit)
+        {
+          for (size_t i = lead; i < interval.payload.size(); ++i)
+            this->context_.consume(interval.payload[i]);
+          this->end_ = end;
+          return Collect;
+        }
+      }
+      this->starts_.push_back(interval.start);
+      this->bytes_.insert(this->bytes_.end(), interval.payload.begin() + lead, interval.payload.end());
+      this->end_ = end;
+      return Collect;
+    }
+
+  private:
     typedef loka::core::ScopedPtr<SectionPage> Draft;
     static bool needsOverflowNotice(const SectionIndex &index, const Target &target)
     {
       return target.ordinal == index.count() && index.overflow();
     }
-    Fit render(const SectionIndex &index,
-               const Target &target,
-               const Position &sectionEnd,
-               const SourceEdge &a,
-               const SourceEdge &b,
-               Draft &out) const
+
+  public:
+    PageHandle build(const loka::app::TextDocument &doc,
+                     const SectionIndex &index,
+                     const Target &target,
+                     const Position &sectionEnd,
+                     const Position &caret)
     {
-      const bool above = a.position != index.start(0), below = b.position != index.end();
-      const bool cut = a.position != index.start(target.ordinal) || b.position != sectionEnd;
+      while (this->starts_.size() > 1
+             && this->starts_.front().linesTo(this->end_, this->bytes_.back() != '\n') > lineLimit)
+      {
+        const SourceEdge &last = this->starts_.back();
+        bool left;
+        if (!before(doc, caret, last.position, left))
+          return PageHandle();
+        if (left)
+        {
+          this->bytes_.resize(last.offset - this->starts_.front().offset);
+          this->end_ = last;
+          this->starts_.pop_back();
+        }
+        else
+        {
+          this->discardFront(this->starts_[1].offset - this->starts_.front().offset);
+          this->starts_.pop_front();
+        }
+      }
+      const SourceEdge &a = this->starts_.empty() ? this->end_ : this->starts_.front();
+      const bool above = a.position != index.start(0), below = this->end_.position != index.end();
+      const bool cut = a.position != index.start(target.ordinal) || this->end_.position != sectionEnd;
       const bool overflow = needsOverflowNotice(index, target);
       Draft page(new (std::nothrow) SectionPage(target));
       if (!page.get())
-        return Refused;
+        return PageHandle();
       page->interval.first = a.position;
-      page->interval.end = b.position;
+      page->interval.end = this->end_.position;
       page->interval.includesEOF = !below;
       page->cut = cut;
       if (above)
         page->notice("more above");
-      size_t skip = this->starts_.empty() ? 0 : a.offset - this->starts_.front().offset;
-      LineReader context = this->context_;
-      for (size_t i = 0; i < skip; ++i)
-        context.consume(this->bytes_[i]);
-      if (!page->parse(this->bytes_.substr(skip, b.offset - a.offset),
+      if (!page->parse(std::string(this->bytes_.begin(), this->bytes_.end()),
                        blockLimit - below - cut - overflow,
                        cellLimit,
-                       context,
-                       b.position == sectionEnd))
-        return page->complete() ? TooLarge : Refused;
-      if (!page->complete())
-        return Refused;
-      out.reset(page.release());
-      return Fits;
-    }
-    static PageHandle finish(Draft &page, const SectionIndex &index)
-    {
-      if (!page.get())
+                       this->context_,
+                       this->end_.position == sectionEnd))
         return PageHandle();
-      if (needsOverflowNotice(index, page->target))
+      if (overflow)
         page->notice("Heading index full. Remaining headings share the last section.");
-      if (!page->interval.includesEOF)
+      if (below)
         page->notice("more below");
-      if (page->cut)
+      if (cut)
         page->notice("preview cut here");
       if (!page->complete())
         return PageHandle();
@@ -288,138 +315,6 @@ namespace smirkdown
       if (result.isValid())
         page.release();
       return result;
-    }
-
-  public:
-    bool read(const loka::app::TextDocument &doc, const Position &start, const Position &end, const Position &caret)
-    {
-      using namespace loka::app;
-      TextReader reader(doc, start, end);
-      CaretProbe probe;
-      size_t total = 0, newlines = 0;
-      bool draining = false;
-      for (;;)
-      {
-        char buf[chunkSize];
-        TextChunk chunk;
-        unsigned long n;
-        TextReadResult result = reader.read(buf, sizeof buf, n, chunk);
-        if (result == TEXT_READ_REFUSED)
-          return false;
-        if (result == TEXT_READ_END)
-        {
-          if (draining)
-            return true;
-          this->end_ = SourceEdge(end, total, newlines);
-          return probe.locate(doc, caret, this->end_, true, this->scalarStart_, this->scalarEnd_);
-        }
-        if (draining)
-          continue;
-        unsigned long first = 0;
-        while (first < n && !ChunkLocation::scalarStart(buf, n, first))
-          ++first;
-        if (first < n)
-        {
-          Position p;
-          if (!ChunkLocation::start(chunk, buf, n, first).resolve(doc, p))
-            return false;
-          SourceEdge edge(p, total + first, newlines);
-          if (!probe.locate(doc, caret, edge, false, this->scalarStart_, this->scalarEnd_))
-            return false;
-          probe.keep(chunk, buf, n, first, edge);
-          this->starts_.push_back(edge);
-        }
-        total += n;
-        newlines += std::count(buf, buf + n, '\n');
-        this->bytes_.append(buf, n);
-        while (this->bytes_.size() > sourceLimit)
-        {
-          size_t split = this->starts_.size() - 1;
-          while (this->starts_[split].offset - this->starts_.front().offset > sourceLimit)
-            --split;
-          bool left;
-          if (!before(doc, caret, this->starts_[split].position, left))
-            return false;
-          if (left)
-          {
-            this->end_ = this->starts_[split];
-            this->bytes_.resize(this->end_.offset - this->starts_.front().offset);
-            this->starts_.erase(this->starts_.begin() + split, this->starts_.end());
-            draining = true;
-            break;
-          }
-          size_t skip = this->starts_[1].offset - this->starts_.front().offset;
-          for (size_t i = 0; i < skip; ++i)
-            this->context_.consume(this->bytes_[i]);
-          this->bytes_.erase(0, skip);
-          this->starts_.pop_front();
-        }
-      }
-    }
-    PageHandle build(const loka::app::TextDocument &doc,
-                     const SectionIndex &index,
-                     const Target &target,
-                     const Position &sectionEnd,
-                     const Position &caret) const
-    {
-      Draft best;
-      const size_t count = this->starts_.size();
-      if (!count)
-      {
-        this->render(index, target, sectionEnd, this->end_, this->end_, best);
-        return finish(best, index);
-      }
-      size_t owner = 0, upper = count;
-      while (owner + 1 < upper)
-      {
-        size_t mid = owner + (upper - owner) / 2;
-        bool left;
-        if (!before(doc, caret, this->edge(mid).position, left))
-          return PageHandle();
-        if (left)
-          upper = mid;
-        else
-          owner = mid;
-      }
-      // Physical line count is monotone under either removal. Find its first fit without parsing.
-      size_t low = 0, high = count - 1;
-      while (low < high)
-      {
-        size_t mid = low + (high - low) / 2;
-        if (this->lengthInLines(Range(count, owner, mid)) <= lineLimit)
-          high = mid;
-        else
-          low = mid + 1;
-      }
-      high = count - 1;
-      Range first(count, owner, low);
-      Fit fit = this->render(index, target, sectionEnd, this->edge(first.left), this->edge(first.right), best);
-      if (fit != TooLarge)
-        return finish(best, index);
-      if (low != high)
-        fit = this->render(index, target, sectionEnd, this->edge(owner), this->edge(owner + 1), best);
-      if (fit == Refused)
-        return PageHandle();
-      if (fit == TooLarge)
-      {
-        if (!this->scalarStart_.position.isNone())
-          this->render(index, target, sectionEnd, this->scalarStart_, this->scalarEnd_, best);
-        return finish(best, index);
-      }
-      // Low failed, high fit. Keep the completed high page so publication never reparses it.
-      while (high - low > 1)
-      {
-        size_t mid = low + (high - low) / 2;
-        Range range(count, owner, mid);
-        fit = this->render(index, target, sectionEnd, this->edge(range.left), this->edge(range.right), best);
-        if (fit == Refused)
-          return PageHandle();
-        if (fit == Fits)
-          high = mid;
-        else
-          low = mid;
-      }
-      return finish(best, index);
     }
 
   private:
@@ -433,10 +328,54 @@ namespace smirkdown
                                    const Target &target,
                                    const loka::app::TextPosition &caret)
   {
-    SectionWindow window;
-    const SectionIndex::Position &end = index.extentEnd(target.ordinal);
-    if (!window.read(doc, index.start(target.ordinal), end, caret))
-      return PageHandle();
+    const SectionIndex::Position &start = index.start(target.ordinal), &end = index.extentEnd(target.ordinal);
+    SectionWindow window(start);
+    char buffer[SectionWindow::chunkSize];
+    {
+      using namespace loka::app;
+      TextReader reader(doc, start, end);
+      OrdinaryInterval pending;
+      SectionWindow::Selection state = SectionWindow::Collect;
+      size_t total = 0, newlines = 0;
+
+      for (;;)
+      {
+        TextChunk chunk;
+        unsigned long n;
+        TextReadResult result = reader.read(buffer, sizeof buffer, n, chunk);
+        if (result == TEXT_READ_REFUSED)
+          return PageHandle();
+        if (result == TEXT_READ_END)
+        {
+          if (state != SectionWindow::Drain && !pending.payload.empty()
+              && window.append(doc, caret, pending, SourceEdge(end, total, newlines), true) == SectionWindow::Failed)
+            return PageHandle();
+          break;
+        }
+        if (state == SectionWindow::Drain)
+          continue;
+        unsigned long first = 0;
+        while (first < n && !ChunkLocation::scalarStart(buffer, n, first))
+          ++first;
+        pending.payload.append(buffer, first);
+        if (first < n)
+        {
+          TextPosition p;
+          if (!ChunkLocation::start(chunk, buffer, n, first).resolve(doc, p))
+            return PageHandle();
+          SourceEdge edge(p, total + first, newlines);
+          if (!pending.payload.empty())
+            state = window.append(doc, caret, pending, edge, false);
+          if (state == SectionWindow::Failed)
+            return PageHandle();
+          pending.start = edge;
+          pending.chunk = chunk;
+          pending.payload.assign(buffer, n);
+        }
+        total += n;
+        newlines += std::count(buffer, buffer + n, '\n');
+      }
+    }
     return window.build(doc, index, target, end, caret);
   }
 
