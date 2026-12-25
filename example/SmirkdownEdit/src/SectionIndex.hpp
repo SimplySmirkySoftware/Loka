@@ -7,8 +7,7 @@ namespace smirkdown
   /** Transient prefix state for one whole-document read. */
   struct IndexPass
   {
-    LinePrefix prefix;
-    FenceMarker fence;
+    LineReader reader;
     loka::app::TextPosition pending;
   };
 
@@ -86,8 +85,10 @@ namespace smirkdown
       return true;
     }
 
-    bool finish(const loka::app::TextDocument &doc)
+    bool finish(const loka::app::TextDocument &doc, IndexPass &pass)
     {
+      if (!pass.reader.atStart())
+        this->finishLine(pass);
       if (!this->end_.isNone())
         return true;
       if (!doc.queryPositionAtUtf8(0, this->end_))
@@ -105,39 +106,36 @@ namespace smirkdown
         return false;
       if (!doc.queryPosition(chunk, n, this->end_))
         return false;
-      unsigned long start = 0;
       for (unsigned long i = 0; i < n; ++i)
       {
+        if (pass.reader.atStart() && (bytes[i] == ' ' || bytes[i] == '#') && !doc.queryPosition(chunk, i, pass.pending))
+          return false;
         if (bytes[i] == '\n')
-        {
-          pass.prefix.finishLine(pass.fence);
-          pass.prefix = LinePrefix();
-          pass.pending = SectionIndex::Position();
-          start = i + 1;
-          continue;
-        }
-        unsigned level = pass.prefix.consume(bytes[i]);
-        if (level && !pass.fence.valid() && (this->count_ < SectionIndex::capacity || this->tailEnd_[level].isNone()))
-        {
-          SectionIndex::Position pos = pass.pending;
-          if (pos.isNone() && !doc.queryPosition(chunk, start, pos))
-            return false;
-          if (this->count_ < SectionIndex::capacity)
-          {
-            SectionIndex::Row &row = this->rows_[++this->count_];
-            row.start = pos;
-            row.level = level;
-          }
-          else
-            for (; level <= 6 && this->tailEnd_[level].isNone(); ++level)
-              this->tailEnd_[level] = pos;
-        }
+          this->finishLine(pass);
+        else
+          pass.reader.consume(bytes[i]);
       }
-      return start >= n || pass.fence.valid() || !pass.prefix.possibleHeading() || !pass.pending.isNone()
-             || !this->tailEnd_[1].isNone() || doc.queryPosition(chunk, start, pass.pending);
+      return true;
     }
 
   private:
+    void finishLine(IndexPass &pass)
+    {
+      LineDecision decision = pass.reader.finish();
+      if (decision.role == Heading)
+      {
+        if (this->count_ < capacity)
+        {
+          Row &r = this->rows_[++this->count_];
+          r.level = static_cast<unsigned>(decision.level);
+          r.start = pass.pending;
+        }
+        else
+          for (size_t n = decision.level; n <= 6 && this->tailEnd_[n].isNone(); ++n)
+            this->tailEnd_[n] = pass.pending;
+      }
+      pass.pending = Position();
+    }
     Row rows_[capacity + 1];
     unsigned count_;
     Position end_, tailEnd_[7];

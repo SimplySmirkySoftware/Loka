@@ -1,5 +1,7 @@
 #pragma once
 #include "Capture.hpp"
+#include <deque>
+#include <algorithm>
 #include "Projection.hpp"
 #include "app/scene/boundary/LazyScopeDefinition.hpp"
 #include "app/nodes/nestable/ScrollView.hpp"
@@ -54,89 +56,131 @@ namespace smirkdown
   };
   typedef loka::core::Managed<const SectionPage> PageHandle;
 
-  /** Prefix context at the left edge of a run of source bytes. */
-  struct FenceContext
+  /** Scalar-aligned source position and byte offset within the section traversal. */
+  struct SourceEdge
   {
-    LinePrefix prefix;
-    FenceMarker open;
-    bool lineStart;
-    FenceContext()
-        : lineStart(true)
+    loka::app::TextPosition position;
+    size_t offset;
+    SourceEdge(const loka::app::TextPosition &p = loka::app::TextPosition(), size_t n = 0)
+        : position(p),
+          offset(n)
     {
-    }
-    void consume(char c)
-    {
-      this->lineStart = c == '\n';
-      if (this->lineStart)
-      {
-        this->prefix.finishLine(this->open);
-        this->prefix = LinePrefix();
-      }
-      else
-        this->prefix.consume(c);
     }
   };
-
-  /** The reader drains to END. Only the candidate byte window owns source text. */
+  /** Streaming byte window. All saved offsets are relative to the section start. */
   class SectionWindow
   {
     typedef loka::app::TextPosition Position;
-    struct Edge
-    {
-      Position first;
-      size_t offset;
-      Edge(const Position &p, size_t n)
-          : first(p),
-            offset(n)
-      {
-      }
-    };
+    typedef std::deque<SourceEdge> Edges;
     std::string bytes_;
-    std::vector<Edge> starts_;
-    FenceContext context_;
-    Position end_;
-
-    /** Keep one side of a scalar boundary and carry the discarded fence prefix forward. */
-    void trim(size_t edge, bool keepSuffix)
+    Edges starts_;
+    LineReader context_;
+    SourceEdge end_, scalarStart_, scalarEnd_;
+    static bool lead(char c)
     {
-      size_t n = this->starts_[edge].offset;
-      if (!keepSuffix)
-      {
-        this->end_ = this->starts_[edge].first;
-        this->bytes_.resize(n);
-        this->starts_.erase(this->starts_.begin() + edge, this->starts_.end());
-        return;
-      }
+      return (static_cast<unsigned char>(c) & 0xc0) != 0x80;
+    }
+    void discardLeft(const SourceEdge &next)
+    {
+      size_t n = next.offset - this->starts_.front().offset;
       for (size_t i = 0; i < n; ++i)
         this->context_.consume(this->bytes_[i]);
       this->bytes_.erase(0, n);
-      this->starts_.erase(this->starts_.begin(), this->starts_.begin() + edge);
-      for (size_t i = 0; i < this->starts_.size(); ++i)
-        this->starts_[i].offset -= n;
+      this->starts_.pop_front();
     }
-    size_t parse(SectionPage &page, size_t length) const
+    void discardRight()
     {
-      size_t lines = 0;
-      for (size_t i = 0; i < length; ++i)
-        if (this->bytes_[i] == '\n' && ++lines == lineLimit)
-        {
-          length = i + 1;
-          break;
-        }
-      FenceContext context = this->context_;
-      size_t i = 0;
-      if (!context.lineStart)
+      this->end_ = this->starts_.back();
+      this->starts_.pop_back();
+      this->bytes_.resize(this->end_.offset - this->starts_.front().offset);
+    }
+    // Only a large ordinary interval can exceed the structural budgets by itself.
+    // Below 64 bytes even two forest nodes per byte plus four notices fit.
+    bool rememberScalar(const loka::app::TextDocument &doc,
+                        const loka::app::TextChunk &chunk,
+                        const char *buf,
+                        unsigned long n,
+                        unsigned long first,
+                        const SourceEdge &edge,
+                        const Position &caret,
+                        const Position &sectionEnd)
+    {
+      if (!this->scalarStart_.position.isNone() && this->scalarEnd_.position.isNone())
+        this->scalarEnd_ = edge;
+      if (n < 64 || first == n)
+        return true;
+      int order;
+      if (!caret.isNone())
       {
-        while (i < length && this->bytes_[i] != '\n')
-          context.consume(this->bytes_[i++]);
-        if (i)
-          page.notice(this->bytes_.substr(0, i));
-        if (i < length)
-          context.consume(this->bytes_[i++]);
+        if (!doc.queryOrder(caret, edge.position, order))
+          return false;
+        if (order < 0)
+          return true;
       }
-      // Reserve slots for the overflow, below and cut notices. The above
-      // notice and any literal clipped line already occupy their slots.
-      return i + page.parse(this->bytes_.substr(i, length - i), blockLimit - 3, cellLimit, context.open);
+      if (caret.isNone() && edge.offset)
+        return true;
+      if (!caret.isNone())
+      {
+        if (!doc.queryOrder(caret, this->end_.position, order))
+          return false;
+        if (order >= 0 && caret != sectionEnd)
+          return true;
+        if (order > 0)
+        {
+          // At EOF the preceding scalar can begin in this chunk and finish in a continuation-only chunk.
+          size_t last = n - 1;
+          while (last > first && !lead(buf[last]))
+            --last;
+          unsigned char c = static_cast<unsigned char>(buf[last]);
+          size_t width = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+          if (n - last >= width)
+            return true;
+        }
+      }
+      unsigned long offsets[chunkSize];
+      unsigned count = 0;
+      for (unsigned long k = first; k < n; ++k)
+        if (lead(buf[k]))
+          offsets[count++] = k;
+      unsigned lo = 0, hi = count;
+      if (!caret.isNone())
+        while (lo + 1 < hi)
+        {
+          unsigned mid = lo + (hi - lo) / 2;
+          Position pos;
+          if (!doc.queryPosition(chunk, offsets[mid], pos) || !doc.queryOrder(caret, pos, order))
+            return false;
+          if (order < 0)
+            hi = mid;
+          else
+            lo = mid;
+        }
+      unsigned long byte = offsets[lo];
+      Position p = edge.position;
+      if (lo && !doc.queryPosition(chunk, byte, p))
+        return false;
+      this->scalarStart_ = SourceEdge(p, edge.offset + byte - first);
+      this->scalarEnd_ = SourceEdge();
+      if (lo + 1 < count)
+      {
+        if (!doc.queryPosition(chunk, offsets[lo + 1], p))
+          return false;
+        this->scalarEnd_ = SourceEdge(p, edge.offset + offsets[lo + 1] - first);
+      }
+      return true;
+    }
+    static bool before(const loka::app::TextDocument &doc, const Position &caret, const Position &edge, bool &result)
+    {
+      if (caret.isNone())
+      {
+        result = true;
+        return true;
+      }
+      int order;
+      if (!doc.queryOrder(caret, edge, order))
+        return false;
+      result = order < 0;
+      return true;
     }
 
   public:
@@ -152,6 +196,8 @@ namespace smirkdown
     {
       using namespace loka::app;
       TextReader reader(doc, start, end);
+      this->end_ = SourceEdge(start, 0);
+      size_t total = 0;
       bool draining = false;
       for (;;)
       {
@@ -159,79 +205,90 @@ namespace smirkdown
         TextChunk chunk;
         unsigned long n;
         TextReadResult result = reader.read(buf, sizeof buf, n, chunk);
-        if (result == TEXT_READ_END)
-          return true;
         if (result == TEXT_READ_REFUSED)
           return false;
+        if (result == TEXT_READ_END)
+        {
+          if (!this->scalarStart_.position.isNone() && this->scalarEnd_.position.isNone())
+            this->scalarEnd_ = this->end_;
+          return true;
+        }
         if (draining)
           continue;
-        // Save one safe cut per chunk while its position is queryable. A
-        // byte-oriented store may begin *every* later chunk on a continuation.
-        unsigned long lead = 0;
-        while (lead < n && (static_cast<unsigned char>(buf[lead]) & 0xc0) == 0x80)
-          ++lead;
-        if (lead < n)
-        {
-          Position first;
-          if (!doc.queryPosition(chunk, lead, first))
-            return false;
-          this->starts_.push_back(Edge(first, this->bytes_.size() + lead));
-        }
-        if (!doc.queryPosition(chunk, n, this->end_))
+        Position p;
+        if (!doc.queryPosition(chunk, n, p))
           return false;
-        this->bytes_.append(buf, n);
-        if (this->bytes_.size() > sourceLimit)
+        this->end_ = SourceEdge(p, total + n);
+        unsigned long first = 0;
+        while (first < n && !lead(buf[first]))
+          ++first;
+        if (first < n)
         {
-          size_t split = this->starts_.size();
-          while (split && this->starts_[split - 1].offset > sourceLimit)
+          if (!doc.queryPosition(chunk, first, p))
+            return false;
+          SourceEdge edge(p, total + first);
+          this->starts_.push_back(edge);
+          if (!this->rememberScalar(doc, chunk, buf, n, first, edge, caret, end))
+            return false;
+        }
+        total += n;
+        this->bytes_.append(buf, n);
+        while (this->bytes_.size() > sourceLimit)
+        {
+          // Any future ordinary edge is already beyond the current left edge's budget.
+          size_t split = this->starts_.size() - 1;
+          while (this->starts_[split].offset - this->starts_.front().offset > sourceLimit)
             --split;
-          if (split < 2)
+          bool left;
+          if (!before(doc, caret, this->starts_[split].position, left))
             return false;
-          --split;
-          int order = -1;
-          if (!caret.isNone() && !doc.queryOrder(caret, this->starts_[split].first, order))
-            return false;
-          draining = order < 0;
-          this->trim(split, !draining);
+          if (left)
+          {
+            while (this->starts_.size() > split)
+              this->discardRight();
+            draining = true;
+            break;
+          }
+          this->discardLeft(this->starts_[1]);
         }
       }
     }
-
     PageHandle build(const loka::app::TextDocument &doc,
                      const SectionIndex &index,
                      const Target &target,
                      const Position &sectionEnd,
                      const Position &caret)
     {
-      // The byte window can still contain too many paragraphs or table cells.
-      // Reduce it at a scalar edge and keep the side containing the entry caret.
-
       for (;;)
       {
+        const Position first = this->starts_.empty() ? sectionEnd : this->starts_.front().position;
+        bool above = first != index.start(0), below = this->end_.position != index.end();
+        bool cut = first != index.start(target.ordinal) || this->end_.position != sectionEnd;
+        bool overflow = target.ordinal == index.count() && index.overflow();
         loka::core::ScopedPtr<SectionPage> page(new (std::nothrow) SectionPage(target));
         if (!page.get())
           return PageHandle();
-        const size_t last = this->starts_.size();
-        const Position first = last ? this->starts_.front().first : index.start(target.ordinal);
-        const Position end = last ? this->end_ : first;
-        bool before = first != index.start(target.ordinal), after = end != sectionEnd;
         page->interval.first = first;
-        page->interval.end = end;
-        page->interval.includesEOF = end == index.end();
-        page->cut = before || after;
-        if (first != index.start(0))
+        page->interval.end = this->end_.position;
+        page->interval.includesEOF = !below;
+        page->cut = cut;
+        if (above)
           page->notice("more above");
         size_t length = this->bytes_.size();
-        size_t accepted = this->parse(*page, length);
-        if (!page->complete())
-          return PageHandle();
-        if (accepted == length)
+        size_t lines =
+            std::count(this->bytes_.begin(), this->bytes_.end(), '\n') + (length && this->bytes_[length - 1] != '\n');
+        if (lines <= lineLimit
+            && page->parse(this->bytes_,
+                           blockLimit - below - cut - overflow,
+                           cellLimit,
+                           this->context_,
+                           this->end_.position == sectionEnd))
         {
-          if (target.ordinal == index.count() && index.overflow())
+          if (overflow)
             page->notice("Heading index full. Remaining headings share the last section.");
-          if (end != index.end())
+          if (below)
             page->notice("more below");
-          if (page->cut)
+          if (cut)
             page->notice("preview cut here");
           if (!page->complete())
             return PageHandle();
@@ -240,15 +297,27 @@ namespace smirkdown
             page.release();
           return handle;
         }
-        size_t split = last;
-        while (split && (split == last || this->starts_[split].offset > accepted))
-          --split;
-        if (!split)
+        if (!page->complete())
           return PageHandle();
-        int order = -1;
-        if (!caret.isNone() && !doc.queryOrder(caret, this->starts_[split].first, order))
-          return PageHandle();
-        this->trim(split, order >= 0);
+        if (this->starts_.size() == 1)
+        {
+          if (this->scalarStart_.position.isNone() || this->scalarEnd_.position.isNone())
+            return PageHandle();
+          this->discardLeft(this->scalarStart_);
+          this->starts_.push_back(this->scalarStart_);
+          this->end_ = this->scalarEnd_;
+          this->bytes_.resize(this->end_.offset - this->scalarStart_.offset);
+        }
+        else
+        {
+          bool left;
+          if (!before(doc, caret, this->starts_.back().position, left))
+            return PageHandle();
+          if (left)
+            this->discardRight();
+          else
+            this->discardLeft(this->starts_[1]);
+        }
       }
     }
 
@@ -258,7 +327,6 @@ namespace smirkdown
       delete page;
     }
   };
-
   inline PageHandle captureSection(const loka::app::TextDocument &doc,
                                    const SectionIndex &index,
                                    const Target &target,

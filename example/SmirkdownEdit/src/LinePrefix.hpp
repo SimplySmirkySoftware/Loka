@@ -1,116 +1,232 @@
 #pragma once
-#include <string>
+#include <cstddef>
 
 namespace smirkdown
 {
-  /** The character and full run length of an opening or closing delimiter. */
-  class FenceMarker
+  enum LineRole
   {
-    char character_;
-    size_t length_;
+    Blank,
+    Prose,
+    IndentedProse,
+    Literal,
+    ReturnProse,
+    Heading,
+    OpenFence,
+    CodeLine,
+    CloseFence,
+    ListHead,
+    ListField,
+    Quoted,
+    PipeRow,
+    HorizontalRule
+  };
 
-  public:
-    FenceMarker(char c = 0, size_t length = 0)
-        : character_(c),
-          length_(length)
+  /** A completed physical line's source role and field boundary. */
+  struct LineDecision
+  {
+    LineRole role;
+    size_t skip, level;
+    char family;
+    LineDecision(LineRole r = Prose, size_t s = 0, size_t n = 0, char f = 0)
+        : role(r),
+          skip(s),
+          level(n),
+          family(f)
     {
-    }
-    bool valid() const
-    {
-      return this->length_ >= 3;
-    }
-    bool closes(const FenceMarker &open) const
-    {
-      return open.valid() && this->character_ == open.character_ && this->length_ >= open.length_;
     }
   };
 
-  /** Incremental Markdown line prefix, shared by the index and the parser. */
-  class LinePrefix
+  /** Finite prefix and suffix observations; a physical line never has to be buffered by the index. */
+  class PhysicalPrefix
   {
-    enum Phase
+    size_t indent, length, run;
+    enum OrdinalPhase
     {
-      Indent,
-      Hashes,
-      Backticks,
-      Tildes,
-      BacktickSuffix,
-      TildeSuffix,
-      Heading,
-      Done
+      Other,
+      One,
+      Two,
+      DotOne,
+      DotTwo,
+      MarkerOne,
+      MarkerTwo
     };
-    Phase phase_;
-    size_t count_;
+    OrdinalPhase ordinal;
+    char first;
+    bool spaceAfter, whiteSuffix, tickInInfo;
 
   public:
-    LinePrefix()
-        : phase_(Indent),
-          count_(0)
+    PhysicalPrefix()
+        : indent(0),
+          length(0),
+          run(0),
+          ordinal(Other),
+          first(0),
+          spaceAfter(false),
+          whiteSuffix(true),
+          tickInInfo(false)
     {
     }
-    bool possibleHeading() const
+    void consume(char c)
     {
-      return this->phase_ == Indent || this->phase_ == Hashes;
-    }
-    unsigned heading() const
-    {
-      return this->phase_ == Heading ? static_cast<unsigned>(this->count_) : 0;
-    }
-    FenceMarker marker() const
-    {
-      if (this->phase_ == Backticks || this->phase_ == BacktickSuffix)
-        return FenceMarker('`', this->count_);
-      if (this->phase_ == Tildes || this->phase_ == TildeSuffix)
-        return FenceMarker('~', this->count_);
-      return FenceMarker();
-    }
-    unsigned consume(char c)
-    {
-      if (this->phase_ == Indent)
+      if (c == ' ' && !this->length)
       {
-        if (c == ' ')
+        ++this->indent;
+        return;
+      }
+      if (!this->length)
+      {
+        this->first = c;
+        this->ordinal = c >= '1' && c <= '9' ? One : Other;
+      }
+      else
+        switch (this->ordinal)
         {
-          if (++this->count_ > 3)
-            this->phase_ = Done;
-          return 0;
-        }
-        this->count_ = 0;
-        this->phase_ = c == '#' ? Hashes : c == '`' ? Backticks : c == '~' ? Tildes : Done;
-      }
-      if (this->phase_ == Hashes)
-      {
-        if (c == '#' && ++this->count_ <= 6)
-          return 0;
-        this->phase_ = c == ' ' ? Heading : Done;
-        return this->heading();
-      }
-      if (this->phase_ == Backticks || this->phase_ == Tildes)
-      {
-        if (c == (this->phase_ == Backticks ? '`' : '~'))
-          ++this->count_;
-        else
-          this->phase_ = this->phase_ == Backticks ? BacktickSuffix : TildeSuffix;
-      }
-      return 0;
-    }
-    static LinePrefix classify(const std::string &line)
-    {
-      LinePrefix prefix;
-      for (size_t i = 0; i < line.size(); ++i)
-      {
-        prefix.consume(line[i]);
-        if (prefix.phase_ != Indent && prefix.phase_ != Hashes && prefix.phase_ != Backticks && prefix.phase_ != Tildes)
+        case One:
+          this->ordinal = c == '.' ? DotOne : c >= '0' && c <= '9' ? Two : Other;
           break;
+        case Two:
+          this->ordinal = c == '.' ? DotTwo : Other;
+          break;
+        case DotOne:
+          this->ordinal = c == ' ' ? MarkerOne : Other;
+          break;
+        case DotTwo:
+          this->ordinal = c == ' ' ? MarkerTwo : Other;
+          break;
+        case Other:
+        case MarkerOne:
+        case MarkerTwo:
+          break;
+        }
+      if (this->run == this->length && c == this->first)
+        ++this->run;
+      else
+      {
+        if (this->run == this->length)
+          this->spaceAfter = c == ' ';
+        if (c != ' ' && c != '\t')
+          this->whiteSuffix = false;
+        if (c == '`')
+          this->tickInInfo = true;
       }
-      return prefix;
+      ++this->length;
     }
-    void finishLine(FenceMarker &open) const
+    size_t marker() const
     {
-      const FenceMarker mark = this->marker();
-      if (!open.valid())
-        open = mark;
-      else if (mark.closes(open))
-        open = FenceMarker();
+      if (this->first == '-' || this->first == '*')
+        return this->length == 1 ? 1 : this->run == 1 && this->spaceAfter ? 2 : 0;
+      return this->ordinal == MarkerOne ? 3 : this->ordinal == MarkerTwo ? 4 : 0;
+    }
+    bool fence() const
+    {
+      return this->run >= 3 && (this->first == '~' || this->first == '`');
+    }
+    bool rule() const
+    {
+      return this->run == 3 && this->length == 3 && (this->first == '-' || this->first == '*');
+    }
+    bool atStart() const
+    {
+      return !this->indent && !this->length;
+    }
+    bool isBlank() const
+    {
+      return !this->length || (this->first == '\t' && this->whiteSuffix);
+    }
+    LineDecision decide(size_t &depth, char &fenceChar, size_t &fenceWidth) const
+    {
+      const char c = this->first;
+      if (fenceWidth != 0)
+      {
+        if (this->indent <= 3 && c == fenceChar && this->run >= fenceWidth && this->whiteSuffix)
+        {
+          fenceWidth = 0;
+          return LineDecision(CloseFence);
+        }
+        return LineDecision(CodeLine);
+      }
+      if (this->isBlank())
+      {
+        depth = 0;
+        return LineDecision(Blank);
+      }
+      const size_t marker = this->marker(), owner = this->indent / 2;
+      if (marker && this->indent % 2 == 0 && owner <= depth)
+      {
+        depth = owner + 1;
+        return LineDecision(ListHead, this->indent + marker, depth, c == '-' || c == '*' ? c : '.');
+      }
+      if (owner && depth)
+      {
+        if (owner >= depth)
+          return LineDecision(ListField, 2 * depth, depth);
+        depth = 0;
+        return LineDecision(marker ? Literal : ReturnProse, this->indent);
+      }
+      depth = 0;
+      if (marker)
+        return LineDecision(Literal);
+      if (!this->indent && c == '>' && (this->length == 1 || (this->run == 1 && this->spaceAfter)))
+        return LineDecision(Quoted, this->length == 1 ? 1 : 2);
+      if (this->indent <= 3 && c == '#')
+      {
+        if (this->run <= 6 && (this->length == this->run || this->spaceAfter))
+          return LineDecision(Heading, this->indent + this->run + (this->length != this->run), this->run);
+        return LineDecision(Literal);
+      }
+      if (this->indent <= 3 && this->fence() && (c != '`' || !this->tickInInfo))
+      {
+        fenceChar = c;
+        fenceWidth = this->run;
+        return LineDecision(OpenFence);
+      }
+      if (!this->indent && this->rule())
+        return LineDecision(HorizontalRule);
+      if (!this->indent && c == '|')
+        return LineDecision(PipeRow);
+      return LineDecision(this->indent >= 4 || (!this->indent && c == '\t') ? IndentedProse : Prose);
+    }
+    bool literalField() const
+    {
+      return this->indent || this->first == '\t' || this->first == '#' || this->first == '>' || this->first == '|'
+             || this->marker() || this->rule() || this->fence();
+    }
+  };
+
+  /** Streaming root/list/fence context at a source position, including its unfinished prefix. */
+  class LineReader
+  {
+    PhysicalPrefix line_;
+    size_t depth_, fenceWidth_;
+    char fenceChar_;
+
+  public:
+    LineReader()
+        : depth_(0),
+          fenceWidth_(0),
+          fenceChar_(0)
+    {
+    }
+    bool atStart() const
+    {
+      return this->line_.atStart();
+    }
+    bool inCode() const
+    {
+      return this->fenceWidth_ != 0;
+    }
+    void consume(char c)
+    {
+      if (c == '\n')
+        this->finish();
+      else
+        this->line_.consume(c);
+    }
+    LineDecision finish()
+    {
+      const PhysicalPrefix p = this->line_;
+      this->line_ = PhysicalPrefix();
+      return p.decide(this->depth_, this->fenceChar_, this->fenceWidth_);
     }
   };
 } // namespace smirkdown

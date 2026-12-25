@@ -1,16 +1,12 @@
 #pragma once
-#include "app/doc/Inline.hpp"
+#include "Inline.hpp"
+#include "app/doc/List.hpp"
 #include "LinePrefix.hpp"
-#include <string>
-#include <vector>
 namespace smirkdown
 {
   namespace markup
   {
-    using namespace loka::app;
-    using loka::core::String;
-    typedef std::string Source;
-    typedef std::vector<Source> Cells;
+    typedef std::vector<AttributedString> Cells;
     enum Kind
     {
       Para,
@@ -22,10 +18,27 @@ namespace smirkdown
       Grid,
       Rule
     };
+    /** The source opening of one projected list, including ordinal restarts. */
+    class ListIdentity
+    {
+      size_t start_;
+
+    public:
+      explicit ListIdentity(size_t start = 0)
+          : start_(start)
+      {
+      }
+      bool operator==(const ListIdentity &other) const
+      {
+        return this->start_ == other.start_;
+      }
+    };
+    /** One semantic block of an immutable capture, with authored runs or table rows. */
     struct Block
     {
       Kind kind;
       unsigned level;
+      ListIdentity list;
       Source text;
       AttributedString runs;
       std::vector<Cells> rows;
@@ -35,112 +48,132 @@ namespace smirkdown
       {
       }
     };
-    inline String utf(const Source &s)
+    inline PhysicalPrefix fieldPrefix(const Source &field)
     {
-      return String::Utf8(s.data(), s.size());
+      PhysicalPrefix p;
+      for (size_t i = 0; i < field.size(); ++i)
+        p.consume(field[i]);
+      return p;
     }
-    inline bool inlineRuns(const Source &s, AttributedString &runs)
+    typedef std::vector<Source> Fields;
+    inline Fields splitRow(const Source &s)
     {
-      AttributedString::Builder result(4);
-      size_t plain = 0, i = 0;
-      while (i < s.size())
-      {
-        Source mark = s.compare(i, 2, "**") == 0 ? "**" : s.substr(i, 1);
-        if (mark != "**" && mark != "*" && mark != "`" && mark != "[")
-        {
-          ++i;
-          continue;
-        }
-        size_t begin = i + mark.size(), end = s.find(mark == "[" ? "](" : mark, begin);
-        if (end == Source::npos || end == begin)
-        {
-          ++i;
-          continue;
-        }
-        size_t next = end + mark.size();
-        if (mark == "[")
-        {
-          next = s.find(')', end + 2);
-          if (next == Source::npos)
-          {
-            ++i;
-            continue;
-          }
-          ++next;
-        }
-        if (i > plain && !result.append(utf(s.substr(plain, i - plain)), TextStyle()))
-          return false;
-        String value = utf(s.substr(begin, end - begin));
-        if (mark == "[")
-        {
-          if (!result.appendLink(value, Link, LinkTarget(utf(s.substr(end + 2, next - end - 3)))))
-            return false;
-        }
-        else if (!result.append(value, mark == "**" ? Bold : mark == "*" ? Italic : Monospace))
-          return false;
-        plain = i = next;
-      }
-      if (plain < s.size() && !result.append(utf(s.substr(plain)), TextStyle()))
-        return false;
-      runs = result.build();
-      return runs.valid();
-    }
-    inline Cells cells(const Source &s)
-    {
-      Cells result;
+      Fields row;
       if (s.size() < 2 || s[0] != '|' || s[s.size() - 1] != '|')
-        return result;
-      for (size_t i = 1, j; i < s.size(); i = j + 1)
+        return row;
+      Source cell;
+      size_t slashes = 0;
+      for (size_t i = 1; i < s.size(); ++i)
       {
-        j = s.find('|', i);
-        result.push_back(s.substr(i, j - i));
+        if (s[i] == '|')
+        {
+          if (slashes > 1 || (slashes && i + 1 == s.size()))
+            return Fields();
+          if (slashes)
+          {
+            cell[cell.size() - 1] = '|';
+          }
+          else
+          {
+            size_t a = !cell.empty() && cell[0] == ' ' ? 1 : 0, b = cell.size();
+            if (b > a && cell[b - 1] == ' ')
+              --b;
+            row.push_back(cell.substr(a, b - a));
+            cell.clear();
+          }
+        }
+        else
+          cell += s[i];
+        slashes = s[i] == '\\' ? slashes + 1 : 0;
       }
-      return result;
+      return row;
     }
-    inline bool blank(const Source &line)
+    inline bool divider(const Fields &row, size_t width)
     {
-      return line.find_first_not_of(" \t") == Source::npos;
+      if (!width || row.size() != width)
+        return false;
+      for (size_t i = 0; i < width; ++i)
+      {
+        const Source &s = row[i];
+        size_t a = !s.empty() && s[0] == ':', b = s.size();
+        if (b > a && s[b - 1] == ':')
+          --b;
+        if (b - a < 3 || s.find_first_not_of('-', a) < b)
+          return false;
+      }
+      return true;
     }
-    inline Block classify(const Source &line)
+    /** Joins complete fields only after both neighbors' scan modes are known. */
+    class JoinedFields
     {
-      Block b;
-      b.text = line;
-      size_t i = line.find_first_not_of(' ');
-      if (i == Source::npos)
-        return b;
-      Source s = line.substr(i);
-      const LinePrefix prefix = LinePrefix::classify(line);
-      size_t d = s.find_first_not_of("0123456789");
-      if (prefix.marker().valid())
-        b.kind = Fence;
-      else if (s == "---" || s == "***")
-        b.kind = Rule;
-      else if (prefix.heading())
+      Runs runs_;
+      enum Join
       {
-        b.kind = Head;
-        b.level = prefix.heading();
-        b.text = s.substr(b.level + 1);
-      }
-      else if (!s.compare(0, 2, "- ") || !s.compare(0, 2, "* "))
+        First,
+        Soft,
+        Slash
+      };
+      Join join_;
+
+    public:
+      JoinedFields()
+          : join_(First)
       {
-        b.kind = Bullet;
-        b.level = i / 2 < 16 ? i / 2 : 15;
-        b.text = s.substr(2);
       }
-      else if (d != Source::npos && d && !s.compare(d, 2, ". "))
+      void add(const Source &field, bool literal)
       {
-        b.kind = Number;
-        b.level = i / 2 < 16 ? i / 2 : 15;
-        b.text = s.substr(d + 2);
+        if (this->join_ != First)
+        {
+          if (this->join_ == Slash)
+            this->runs_.put(literal ? "\\ " : "\n");
+          else
+            this->runs_.put(" ");
+        }
+        if (literal)
+        {
+          this->runs_.put(field);
+          this->join_ = Soft;
+        }
+        else
+          this->join_ = scanField(field, this->runs_) ? Slash : Soft;
       }
-      else if (s[0] == '>')
+      bool finish(AttributedString &runs)
       {
-        b.kind = Quote;
-        b.text = s.substr(s.size() > 1 && s[1] == ' ' ? 2 : 1);
+        if (this->join_ == Slash)
+          this->runs_.put("\\");
+        return this->runs_.build(runs);
       }
-      return b;
-    }
-    /** Parsed blocks of one capture, including its boundary notices. */
+    };
+    /** One bounded field and its completed source decision, preserving the presence of LF. */
+    struct PhysicalLine
+    {
+      LineDecision decision;
+      Source bytes;
+      bool lf;
+      PhysicalLine(LineDecision d, const Source &s, bool newline)
+          : decision(d),
+            bytes(s),
+            lf(newline)
+      {
+      }
+      Source field() const
+      {
+        return this->bytes.substr(this->decision.skip);
+      }
+    };
+    /** Pass-local list family and sibling count at one projected depth. */
+    struct ListLevel
+    {
+      char family;
+      size_t count;
+      ListIdentity id;
+      ListLevel()
+          : family(0),
+            count(0)
+      {
+      }
+    };
+    /** Parsed blocks of one bounded capture, including its boundary notices. */
     class Markdown
     {
       std::vector<Block> blocks_;
@@ -148,19 +181,6 @@ namespace smirkdown
       Markdown &operator=(const Markdown &);
 
     public:
-      void notice(const Source &text)
-      {
-        Block b;
-        AttributedString::Builder builder(1);
-        if (!builder.append(utf(text), TextStyle()))
-        {
-          this->complete_ = false;
-          return;
-        }
-        b.runs = builder.build();
-        this->complete_ = this->complete_ && b.runs.valid();
-        this->blocks_.push_back(b);
-      }
       Markdown()
           : complete_(true)
       {
@@ -169,104 +189,13 @@ namespace smirkdown
       {
         return this->complete_;
       }
-      /** Returns the first source byte excluded by a structural bound. */
-      size_t parse(const Source &input, size_t blockLimit, size_t cellLimit, FenceMarker open)
+      void notice(const Source &s)
       {
-        size_t cellCount = 0;
-        Cells lines;
-        std::vector<size_t> offsets;
-        for (size_t i = 0, j; i < input.size(); i = j + 1)
-        {
-          j = input.find('\n', i);
-          offsets.push_back(i);
-          lines.push_back(input.substr(i, j - i));
-          if (j == Source::npos)
-            break;
-        }
-        for (size_t i = 0; i < lines.size();)
-        {
-          Source line = lines[i++];
-          if (!open.valid() && blank(line))
-            continue;
-          if (this->size() >= blockLimit)
-            return offsets[i - 1];
-          Block b = classify(line);
-          if (open.valid())
-          {
-            b.kind = Fence;
-            --i;
-          }
-          Cells header = cells(line);
-          Cells divider = i < lines.size() ? cells(lines[i]) : Cells();
-          bool table = !open.valid() && !header.empty() && divider.size() == header.size();
-          for (size_t k = 0; table && k < divider.size(); ++k)
-            table = divider[k].find("---") != Source::npos && divider[k].find_first_not_of("-: ") == Source::npos;
-          if (table)
-          {
-            b.kind = header.size() <= 8 ? Grid : Fence;
-            if (b.kind == Grid)
-            {
-              if (cellCount + header.size() > cellLimit)
-                return offsets[i - 1];
-              b.rows.push_back(header);
-            }
-            else
-              b.text += "\n" + lines[i];
-            ++i;
-            while (i < lines.size())
-            {
-              Cells row = cells(lines[i]);
-              if (row.size() != header.size())
-                break;
-              if (b.kind == Grid)
-              {
-                if (cellCount + (b.rows.size() + 1) * header.size() > cellLimit)
-                  return offsets[i];
-                b.rows.push_back(row);
-              }
-              else
-                b.text += "\n" + lines[i];
-              ++i;
-            }
-          }
-          else if (b.kind == Fence)
-          {
-            if (!open.valid())
-              open = LinePrefix::classify(line).marker();
-            size_t start = i;
-            while (i < lines.size())
-            {
-              if (LinePrefix::classify(lines[i]).marker().closes(open))
-                break;
-              ++i;
-            }
-            b.text.clear();
-            for (size_t k = start; k < i; ++k)
-            {
-              if (k != start)
-                b.text += '\n';
-              b.text += lines[k];
-            }
-            open = FenceMarker();
-            if (i < lines.size())
-              ++i;
-          }
-          else if (b.kind == Para)
-          {
-            while (i < lines.size() && !blank(lines[i]) && classify(lines[i]).kind == Para && cells(lines[i]).empty())
-              b.text += " " + lines[i++];
-          }
-          if (b.kind != Grid && b.kind != Fence && b.kind != Rule && !inlineRuns(b.text, b.runs))
-          {
-            this->complete_ = false;
-            return input.size();
-          }
-          cellCount += b.rows.empty() ? 0 : b.rows.size() * b.rows.front().size();
-          if (b.kind != Fence)
-            Source().swap(b.text);
-          this->blocks_.push_back(b);
-        }
-        return input.size();
+        Block b;
+        Runs runs;
+        runs.put(s);
+        this->complete_ = runs.build(b.runs) && this->complete_;
+        this->blocks_.push_back(b);
       }
       size_t size() const
       {
@@ -275,6 +204,175 @@ namespace smirkdown
       const Block &at(size_t i) const
       {
         return this->blocks_.at(i);
+      }
+      /** Consumes a bounded interval and returns whether its complete forest fits. */
+      bool parse(const Source &input, size_t blocks, size_t cells, LineReader context, bool completeEnd)
+      {
+        std::vector<PhysicalLine> lines;
+        bool lost = true;
+        for (size_t a = 0; a < input.size();)
+        {
+          size_t b = input.find('\n', a);
+          bool lf = b != Source::npos;
+          if (!lf)
+            b = input.size();
+          const bool fragment = !context.atStart(), code = context.inCode();
+          Source s = input.substr(a, b - a);
+          for (size_t j = a; j < b; ++j)
+            context.consume(input[j]);
+          LineDecision d = context.finish();
+          if (fragment || (!lf && !completeEnd))
+            d = LineDecision(fragment ? (s.empty() ? Blank : Literal) : code ? CodeLine : Literal);
+          if (d.role == ListHead && d.level == 1)
+            lost = false;
+          if (lost && (d.role == ListHead || d.role == ListField))
+            d = LineDecision(Literal);
+          lines.push_back(PhysicalLine(d, s, lf));
+          a = b + lf;
+        }
+        size_t cost = this->size(), usedCells = 0;
+        ListLevel levels[16];
+        unsigned depth = 0;
+        for (size_t i = 0; i < lines.size();)
+        {
+          const PhysicalLine &l = lines[i++];
+          const LineDecision &d = l.decision;
+          Block b;
+          JoinedFields fields;
+          if (d.role != ListHead)
+            depth = 0;
+          if (d.role == Blank)
+            continue;
+          if (d.role == OpenFence || d.role == CodeLine || d.role == CloseFence)
+          {
+            b.kind = Fence;
+            if (d.role == CodeLine)
+              --i;
+            if (d.role != CloseFence)
+            {
+              while (i < lines.size() && lines[i].decision.role == CodeLine)
+              {
+                b.text += lines[i].bytes;
+                if (lines[i++].lf)
+                  b.text += '\n';
+              }
+              if (i < lines.size() && lines[i].decision.role == CloseFence)
+                ++i;
+            }
+          }
+          else if (d.role == PipeRow)
+          {
+            Fields header = splitRow(l.bytes);
+            if (i == lines.size() || lines[i].decision.role != PipeRow
+                || !divider(splitRow(lines[i].bytes), header.size()))
+              fields.add(l.bytes, true);
+            else
+            {
+              bool wide = header.size() > 8;
+              b.kind = wide ? Fence : Grid;
+              size_t start = i - 1, width = header.size();
+              ++i;
+              Fields row = header;
+              for (;;)
+              {
+                if (!wide)
+                {
+                  usedCells += width;
+                  if (usedCells > cells)
+                    return false;
+                  Cells values;
+                  for (size_t k = 0; k < width; ++k)
+                  {
+                    JoinedFields cell;
+                    cell.add(row[k], false);
+                    AttributedString value;
+                    if (!cell.finish(value))
+                      this->complete_ = false;
+                    values.push_back(value);
+                  }
+                  b.rows.push_back(values);
+                }
+                if (i == lines.size() || lines[i].decision.role != PipeRow)
+                  break;
+                row = splitRow(lines[i].bytes);
+                if (row.size() != width)
+                {
+                  lines[i].decision = LineDecision(Literal);
+                  break;
+                }
+                ++i;
+              }
+              if (wide)
+                for (size_t k = start; k < i; ++k)
+                {
+                  b.text += lines[k].bytes;
+                  if (lines[k].lf)
+                    b.text += '\n';
+                }
+            }
+          }
+          else if (d.role == HorizontalRule)
+            b.kind = Rule;
+          else if (d.role == Heading)
+          {
+            b.kind = Head;
+            b.level = d.level;
+            fields.add(l.field(), false);
+          }
+          else if (d.role == ListHead)
+          {
+            unsigned level = static_cast<unsigned>((std::min)(d.level, size_t(16)));
+            ListLevel &slot = levels[level - 1];
+            if (level > depth || slot.family != d.family
+                || (d.family == '.' && slot.count == doc::NumberedItemProps::MaximumOrdinal))
+            {
+              slot.family = d.family;
+              slot.count = 0;
+              slot.id = ListIdentity(i);
+              ++cost;
+            }
+            ++slot.count;
+            depth = level;
+            b.level = level - 1;
+            b.list = slot.id;
+            b.kind = d.family == '.' ? Number : Bullet;
+            fields.add(l.field(), fieldPrefix(l.field()).literalField());
+            while (i < lines.size() && lines[i].decision.role == ListField)
+            {
+              Source s = lines[i++].field();
+              fields.add(s, fieldPrefix(s).literalField());
+            }
+          }
+          else if (d.role == Quoted)
+          {
+            if (fieldPrefix(l.field()).isBlank())
+              continue;
+            ++cost;
+            b.kind = Quote;
+            fields.add(l.field(), fieldPrefix(l.field()).literalField());
+            while (i < lines.size() && lines[i].decision.role == Quoted && !fieldPrefix(lines[i].field()).isBlank())
+            {
+              Source s = lines[i++].field();
+              fields.add(s, fieldPrefix(s).literalField());
+            }
+          }
+          else
+          {
+            fields.add(l.field(), d.role == Literal || d.role == IndentedProse);
+            if (d.role == Prose || d.role == ReturnProse || d.role == IndentedProse)
+              while (i < lines.size() && (lines[i].decision.role == Prose || lines[i].decision.role == IndentedProse))
+              {
+                const PhysicalLine &next = lines[i++];
+                fields.add(next.field(), next.decision.role == IndentedProse);
+              }
+          }
+          if (++cost > blocks)
+            return false;
+          if (b.kind != Grid && b.kind != Fence && b.kind != Rule && !fields.finish(b.runs))
+            this->complete_ = false;
+          this->blocks_.push_back(b);
+        }
+        return true;
       }
     };
   } // namespace markup

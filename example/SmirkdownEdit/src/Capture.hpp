@@ -50,7 +50,7 @@ namespace smirkdown
           return Snapshot();
         if (result == TEXT_READ_END)
         {
-          if (carry || !index->finish(document))
+          if (carry || !index->finish(document, pass))
             return Snapshot();
           next.index_ = Index::TryWrap(index.get(), &releaseIndex, 0);
           if (!next.index_.isValid())

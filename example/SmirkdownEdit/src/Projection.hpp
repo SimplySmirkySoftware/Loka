@@ -17,7 +17,7 @@ namespace smirkdown
       template <unsigned W>
       static doc::table_detail::Stage<W, N> fill(const doc::table_detail::Stage<W, 0> &start, const Cells &values)
       {
-        return TableCells<N - 1>::fill(start, values) | utf(values[N - 1]);
+        return TableCells<N - 1>::fill(start, values) | values[N - 1];
       }
     };
     template <> struct TableCells<0>
@@ -76,11 +76,9 @@ namespace smirkdown
     {
       unsigned depth = m.at(i).level;
       Kind kind = m.at(i).kind;
-      unsigned count = 0;
-      while (i < end && m.at(i).level == depth && m.at(i).kind == kind
-             && (kind != Number || count < doc::NumberedItemProps::MaximumOrdinal))
+      const ListIdentity listId = m.at(i).list;
+      while (i < end && m.at(i).level == depth && m.at(i).kind == kind && m.at(i).list == listId)
       {
-        ++count;
         const Block &head = m.at(i++);
         if (!nestedAt(m, i, end, depth))
           list << doc::Item(head.runs);
