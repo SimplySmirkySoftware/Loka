@@ -259,6 +259,15 @@ does not reclaim its block, so repeated replacements would otherwise accumulate
 storage for the Boundary's lifetime. Heap state storage is reclaimed with the
 generation through the existing retirement clock.
 
+Applications may use the two-argument LazyScope with unreserved, fallible storage.
+On a successful warm replacement, the installed generation stays linked and
+attached while the replacement is declared and materialized. The parent
+exchanges the child, the old generation detaches synchronously in that update,
+and the new generation receives ordinary ATTACH in the ensuing walk. The old
+storage is reclaimed on the existing retirement clock. The API sets no limit on
+the number of simultaneously live generation roots. A refusal inside the
+candidate's children need not reject the candidate (#2034).
+
 Constructor state declarations queue registrations; the candidate window
 connects them to the root's concrete inner owner before bindings and declareScope.
 A refusal of those root-owned registrations records LAZY_SCOPE_STATES_REFUSED
@@ -346,10 +355,10 @@ return. Parked arms remain occupied residents until actually retired.
 A Keyed re-declaration refused for memory after the mount (or a For batch
 inside one) leaves its seat vacant, because `RETIRE_BEFORE_BUILD` has already
 retired the outgoing generation, and retries at the next admission once memory
-returns. A LazyScope refusal keeps its installed generation linked
-(`PRESERVE_INSTALLED`, see "LazyView reserved generations") and settles until
-the key changes. No rail reports either case; only a launch mount refused for memory
-is reported (the Toolbox Stop alert, #1186); a runtime document whose window
+returns. A terminal warm refusal at LazyView's reserved seat keeps its installed
+generation linked and settles until the key changes (`PRESERVE_INSTALLED`, see
+"LazyView reserved generations"). For the unreserved seat, see "LazyScope".
+No rail reports either case; only a launch mount refused for memory is reported (the Toolbox Stop alert, #1186); a runtime document whose window
 is refused is dropped from its roster, see [Document-driven window set](#document-driven-window-set). Ruling of 2026-10-10, Window
 rally page 1 topic 2: a per-seat "refused and still vacant" fact is deferred
 until an application needs to show it. The Keyed retry cadence is tracked in

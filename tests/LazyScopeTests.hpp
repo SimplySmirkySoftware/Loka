@@ -4,6 +4,7 @@ void testLazyScopeMaterializesOwnedDeclaration();
 void testLazyScopeOwnTrackerAppliesShow();
 void testLazyScopeCrossesTrackersInOneUpdate();
 void testLazyScopeKeyReplacementRetiresOwner();
+void testLazyScopeWarmHandoverOrder();
 void testLazyScopeStateRefusalPreservesArm();
 void testLazyScopeUnmountCancelsWatch();
 void testLazyScopeOuterDestroyRecreatesOwner();
