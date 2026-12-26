@@ -1,7 +1,10 @@
 #ifndef LOKA_SMIRKDOWN_EDIT_CAPTURE_HPP
 #define LOKA_SMIRKDOWN_EDIT_CAPTURE_HPP
 
-#include "app/text/TextReader.hpp"
+#include "SectionIndex.hpp"
+#include "core/Managed.hpp"
+#include "core/util/ScopedPtr.hpp"
+#include <new>
 #include "core/Utf8Decode.hpp"
 #include <cstring>
 #include <climits>
@@ -23,7 +26,11 @@ namespace smirkdown
     Snapshot readNext(const loka::app::TextDocument &document) const
     {
       using namespace loka::app;
+      loka::core::ScopedPtr<SectionIndex> index(new (std::nothrow) SectionIndex);
+      if (!index.get())
+        return Snapshot();
       Snapshot next;
+      IndexPass pass;
       next.lines_ = 1;
       TextReader reader(document);
       enum
@@ -37,17 +44,24 @@ namespace smirkdown
       for (;;)
       {
         unsigned long n;
-        const TextReadResult result = reader.read(bytes + carry, chunkSize, n);
+        TextChunk chunk;
+        const TextReadResult result = reader.read(bytes + carry, chunkSize, n, chunk);
         if (result == TEXT_READ_REFUSED)
           return Snapshot();
         if (result == TEXT_READ_END)
         {
-          if (carry)
+          if (carry || !index->finish(document, pass))
             return Snapshot();
+          next.index_ = Index::TryWrap(index.get(), &releaseIndex, 0);
+          if (!next.index_.isValid())
+            return Snapshot();
+          index.release();
           next.serial_ = this->serial_ == ULONG_MAX ? 1 : this->serial_ + 1;
           next.revision_ = document.fact()->get().textRevision();
           return next;
         }
+        if (!index->consume(document, pass, chunk, bytes + carry, n))
+          return Snapshot();
         const std::size_t length = carry + n;
         std::size_t offset = 0;
         unsigned int scalar;
@@ -66,6 +80,10 @@ namespace smirkdown
         if (carry)
           std::memmove(bytes, bytes + offset, carry);
       }
+    }
+    const SectionIndex &index() const
+    {
+      return *this->index_;
     }
     bool at(unsigned long revision) const
     {
@@ -89,6 +107,12 @@ namespace smirkdown
     }
 
   private:
+    typedef loka::core::Managed<const SectionIndex> Index;
+    Index index_;
+    static void releaseIndex(const SectionIndex *index, void *)
+    {
+      delete index;
+    }
     static bool isWhitespace(unsigned int scalar)
     {
       return (scalar >= '\t' && scalar <= '\r') || scalar == ' ' || scalar == 0x85 || scalar == 0xa0 || scalar == 0x1680
@@ -102,9 +126,7 @@ namespace smirkdown
   class Capture
   {
   public:
-    void update(const loka::app::TextDocument &document,
-                loka::app::scene::NodeState<Snapshot> &snapshot,
-                loka::app::scene::NodeState<bool> &stale)
+    void update(const loka::app::TextDocument &document, loka::app::scene::NodeState<Snapshot> &snapshot)
     {
       using namespace loka::app;
       const TextDocumentFact fact = document.fact()->get();
@@ -112,21 +134,14 @@ namespace smirkdown
         return;
       this->previous_ = fact;
       if (fact.state() != TEXT_DOCUMENT_READY)
-      {
-        stale.set(true);
         return;
-      }
       if (!snapshot.get().at(fact.textRevision()))
       {
         const Snapshot next = snapshot.get().readNext(document);
         if (!next.at(fact.textRevision()))
-        {
-          stale.set(true);
           return;
-        }
         snapshot.set(next);
       }
-      stale.set(false);
     }
 
   private:

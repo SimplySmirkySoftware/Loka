@@ -1,7 +1,7 @@
 #ifndef LOKA_SMIRKDOWN_EDIT_MAIN_NODE_HPP
 #define LOKA_SMIRKDOWN_EDIT_MAIN_NODE_HPP
 
-#include "Capture.hpp"
+#include "Preview.hpp"
 #include <cstdio>
 #include "app/scene/BorrowedKeys.hpp"
 #include "app/scene/KeySnapshot.hpp"
@@ -289,8 +289,10 @@ namespace smirkdown
       this->state(this->confirmResult_, loka::app::ConfirmResult::none());
       this->document(this->text_);
       this->state(this->attachment_, loka::app::TextViewAttachment());
+      this->state(this->blocks_, PageHandle());
+      this->state(this->viewport_, loka::core::Frame());
+      this->state(this->previewStatus_, loka::core::String::Literal("No preview yet."));
       this->state(this->snapshot_, Snapshot());
-      this->state(this->stale_, true);
       this->state(this->status_, loka::core::String());
     }
 
@@ -363,14 +365,16 @@ namespace smirkdown
                              1,
                              reservation::Nodes<OpenFileDialogNode, 1, reservation::Nodes<FragmentNode, 1> > > >
           DialogNodes;
-      // Keep Keyed outside Match: a previously detached inner Keyed can stay vacant (#2027).
-      c.declare(
-          VStack()
-          << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
-          << Match(*this->phase_.state())
-                 .arm(Phase::editing(),
-                      TextDocumentEditor(this->text_).attachment(this->attachment_).TEST_ID("SmirkdownEdit.Editor"))
-          << Keyed(*this->dialog_.state(), this, &MainNode::declareDialog, DialogNodes()));
+      loka::core::State<PageHandle> &preview = *this->blocks_.state();
+      // Keep the dialog Keyed outside Match: a previously detached inner Keyed can stay vacant (#2027).
+      c.declare(VStack() << Text(this->status_.state()).TEST_ID("SmirkdownEdit.Status")
+                         << (HStack() << Match(*this->phase_.state())
+                                             .arm(Phase::editing(),
+                                                  TextDocumentEditor(this->text_)
+                                                      .attachment(this->attachment_)
+                                                      .TEST_ID("SmirkdownEdit.Editor"))
+                                      << (ScrollView(this->viewport_) << scene::LazyScope(preview, PageProps(preview))))
+                         << Keyed(*this->dialog_.state(), this, &MainNode::declareDialog, DialogNodes()));
     }
 
   private:
@@ -789,8 +793,63 @@ namespace smirkdown
         row.edited = edited;
         this->props.documents()->update(this->props.document(), row);
       }
-      this->capture_.update(this->text_, this->snapshot_, this->stale_);
+      this->capture_.update(this->text_, this->snapshot_);
+      this->previewStatus_.set(this->enterSection(fact));
       this->projectStatus();
+    }
+    loka::core::String enterSection(const loka::app::TextDocumentFact &fact)
+    {
+      using loka::core::String;
+      if (fact.state() != loka::app::TEXT_DOCUMENT_READY)
+        return String();
+      const Snapshot &body = this->snapshot_.state()->getRef();
+      if (!body.at(fact.textRevision()))
+      {
+        if (!this->blocks_.get().isValid())
+          return String::Literal("No preview yet.");
+        return String::Literal("Preview behind.");
+      }
+      const SectionIndex &index = body.index();
+      unsigned ordinal = this->attempt_.target.ordinal;
+      if (!index.resolve(this->text_, fact.caret(), ordinal))
+        return String::Literal("Preview target unknown.");
+      const Target target(fact.textRevision(), ordinal);
+      if (this->attempt_.outcome == EntryAttempt::None || !(this->attempt_.target == target))
+      {
+        const PageHandle page = captureSection(this->text_, index, target, fact.caret());
+        this->attempt_ = EntryAttempt(target, page);
+        if (page.isValid())
+          this->blocks_.set(page);
+      }
+      const PageHandle retained = this->blocks_.get();
+      if (this->attempt_.outcome == EntryAttempt::Refused)
+        return this->refusedSection();
+      if (!retained.isValid() || this->attempt_.captured != retained)
+        return String::Literal("No preview yet.");
+      if (retained->cut && !fact.caret().isNone())
+      {
+        bool outside;
+        if (!retained->interval.queryOutside(this->text_, fact.caret(), outside))
+          return String::Literal("Preview target unknown.");
+        if (outside)
+          return String::Literal("Caret is outside the captured excerpt.");
+      }
+      return String();
+    }
+    loka::core::String refusedSection() const
+    {
+      const PageHandle retained = this->blocks_.get();
+      const unsigned ordinal = this->attempt_.target.ordinal;
+      char message[96];
+      if (retained.isValid())
+        ::snprintf(message,
+                   sizeof message,
+                   "Section %u unavailable. Last capture: section %u.",
+                   ordinal,
+                   retained->target.ordinal);
+      else
+        ::snprintf(message, sizeof message, "Section %u unavailable.", ordinal);
+      return loka::core::String(message);
     }
     void updateStatus()
     {
@@ -810,7 +869,7 @@ namespace smirkdown
         this->status_.set(message);
         return;
       }
-      const Snapshot &body = this->snapshot_.get();
+      const Snapshot &body = this->snapshot_.state()->getRef();
       char counts[96];
       ::snprintf(counts, sizeof counts, "Characters %lu, words %lu", body.characters(), body.words());
       String message;
@@ -821,16 +880,28 @@ namespace smirkdown
         message = String::Literal("Editor unavailable on this system.");
       if (!this->notice_.get().empty())
         message += message.empty() ? this->notice_.get() : String::Literal("   ") + this->notice_.get();
-      if (this->stale_.get())
+      if (state != TEXT_DOCUMENT_READY)
+      {
+        if (!message.empty())
+          message += "   ";
+        this->status_.set(message + String::Literal("Counts and preview unavailable."));
+        return;
+      }
+      if (!body.at(this->text_.fact()->get().textRevision()))
         message += message.empty() ? String::Literal("Counts pending.") : String::Literal("   Counts pending.");
       if (!message.empty())
         message += "   ";
+      if (!this->previewStatus_.get().empty())
+        message += this->previewStatus_.get() + String::Literal("   ");
       this->status_.set(message + counts);
     }
     loka::app::TextDocument text_;
     Capture capture_;
+    EntryAttempt attempt_;
+    loka::app::scene::NodeState<PageHandle> blocks_;
+    loka::app::scene::NodeState<loka::core::Frame> viewport_;
+    loka::app::scene::NodeState<loka::core::String> previewStatus_;
     loka::app::scene::NodeState<Snapshot> snapshot_;
-    loka::app::scene::NodeState<bool> stale_;
     loka::app::scene::NodeState<loka::app::TextViewAttachment> attachment_;
     loka::app::CommandSet<FileCommand, FILE_COMMAND_COUNT> commands_;
     loka::app::scene::KeySnapshot<loka::app::CloseAsk> answered_;
