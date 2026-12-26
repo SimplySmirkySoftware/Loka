@@ -671,7 +671,10 @@ backs tick pins; the real platform override needs a separate runtime probe.
 Null: attach, props sync, input completion. Toolbox: `onPropsApplied`,
 `finishInput`, native creation in `render`, `retryProjection`; layout settles
 only when the TextEdit record exists, and before it render's attach settle
-delivers (#1141). The Toolbox editor bar's `scrollInput` uses the existing
+delivers (#1141). The Unicode-flavor editor's sites are
+`onPropsApplied`, `finishInput` and every `render` (attach when the native
+object is new or refused, props otherwise); its layout and `retryProjection`
+take no requests. The Toolbox editor bar's `scrollInput` uses the existing
 `finishInput` completion; `idleTick` and `syncPresentation` never take requests
 ([Toolbox editor bar](ToolboxTextEditorScrollBar.md)). Win32:
 `syncFromNode`, outside-input `handleCommand`, the outer `WindowProc` after a

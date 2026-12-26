@@ -848,8 +848,9 @@ void ToolboxUnicodeTextEditorContext::render(scene::IPlatformController *)
       this->repair(Selection());
     this->phase_ = IDLE;
   }
-  if (changed || !resource)
-    this->settle(scene::SETTLE_ATTACH, operation);
+  // A request posted while the editor stays mounted dirties the node without a
+  // props apply; this render is that pass's completion, after placement is known.
+  this->settle(changed || !resource ? scene::SETTLE_ATTACH : scene::SETTLE_PROPS, operation);
   if (operation.hasSameContext())
     this->repaintNative();
 }
