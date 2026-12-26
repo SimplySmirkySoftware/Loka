@@ -16,7 +16,7 @@ jobs:
   linux-headless:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       # Deliberate twins across platform workflows; ci_paths.py owns the policy.
@@ -69,7 +69,7 @@ jobs:
     env:
       ASAN_OPTIONS: detect_leaks=1
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       # Deliberate twins across platform workflows; ci_paths.py owns the policy.
@@ -93,7 +93,7 @@ jobs:
   linux-release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       # Deliberate twins across platform workflows; ci_paths.py owns the policy.
@@ -117,7 +117,7 @@ jobs:
   linux-web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       # Deliberate twins across platform workflows; ci_paths.py owns the policy.
@@ -131,7 +131,7 @@ jobs:
           git diff --name-only --no-renames "origin/$BASE...HEAD" -- > "$RUNNER_TEMP/ci-paths.txt"
           python3 tools/ci/ci_paths.py --job linux-web --summary "$GITHUB_STEP_SUMMARY" \
             < "$RUNNER_TEMP/ci-paths.txt" | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         with:
           node-version: '24.19.0'
@@ -149,7 +149,7 @@ jobs:
           echo "chromium_sha256=$chromium_sha256" >> "$GITHUB_OUTPUT"
       - name: Cache emsdk
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/emsdk
           key: emsdk-${{ steps.pins.outputs.emsdk_commit }}-${{ steps.pins.outputs.emsdk_version }}-${{ runner.os }}
@@ -170,7 +170,7 @@ jobs:
       - name: Cache Chromium
         if: ${{ github.event_name != 'pull_request' || steps.changes.outputs.run == 'true' }}
         id: chromium
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/chromium
           key: chromium-${{ steps.pins.outputs.chromium_sha256 }}

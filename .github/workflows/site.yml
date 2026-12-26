@@ -18,7 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cmake --preset testing
       - run: cmake --build --preset testing --target LokaSite
       - name: Generate the site
@@ -45,7 +45,7 @@ jobs:
               if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size == 0:
                   raise SystemExit(f"{entry}: expected a nonempty regular file with one link")
 
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
 
   deploy:
     needs: build
