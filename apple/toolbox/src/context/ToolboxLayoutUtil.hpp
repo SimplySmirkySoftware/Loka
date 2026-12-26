@@ -10,7 +10,8 @@
 class ToolboxScenePlatformController;
 
 /** Text style projected onto the owning port, or the role's family and size.
-    Unset fields inherit the port; explicit face fields replace only their bit. */
+    Unset fields inherit the port; explicit face fields replace only their bit.
+    A monospace family is Monaco, at 9 unless the style declares points. */
 class ToolboxTextFontDescriptor
 {
 public:
@@ -47,6 +48,12 @@ public:
 private:
   void resolve(short &font, short &size) const
   {
+    const bool monospace = this->style_.family() == loka::app::TEXT_FAMILY_MONOSPACE;
+    if (monospace)
+    {
+      font = kFontIDMonaco;
+      size = 9;
+    }
     int points = 0;
     if (this->style_.size_.queryPoints(points))
     {
@@ -59,7 +66,8 @@ private:
       switch (role)
       {
       case loka::app::TEXT_SIZE_ROLE_SMALL_LABEL:
-        font = kFontIDGeneva;
+        if (!monospace)
+          font = kFontIDGeneva;
         size = 9;
         return;
       case loka::app::TEXT_SIZE_ROLE_COUNT:

@@ -276,6 +276,23 @@ namespace
     GetPort(&selected);
     LOKA_VERIFY(selected == other.window());
 
+    Pin("ToolboxSelectionMonospace");
+    window.port.txFont = 3;
+    {
+      ToolboxTextMeasureScope scope(controller, ToolboxTextFontDescriptor(Monospace + Bold));
+      LOKA_VERIFY(window.port.txFont == 4 && window.port.txSize == 9 && window.port.txFace == (inherited | bold));
+      scope.select(ToolboxTextFontDescriptor(Monospace + FontSize<12>()));
+      LOKA_VERIFY(window.port.txFont == 4 && window.port.txSize == 12 && window.port.txFace == inherited);
+      scope.select(empty);
+      LOKA_VERIFY(window.port.txFont == 3 && window.port.txSize == 17);
+      LOKA_VERIFY(!scope.sameFont(empty, ToolboxTextFontDescriptor(Monospace)));
+      LOKA_VERIFY(!scope.sameFont(ToolboxTextFontDescriptor(SmallLabel), ToolboxTextFontDescriptor(Monospace)));
+      LOKA_VERIFY(
+          scope.sameFont(ToolboxTextFontDescriptor(Monospace), ToolboxTextFontDescriptor(Monospace + FontSize<9>())));
+    }
+    LOKA_VERIFY(window.port.txFont == 3 && window.port.txSize == 17 && window.port.txFace == inherited);
+    window.port.txFont = 4;
+
     Pin("ToolboxSelectionExplicitFaceOff");
     window.port.txFace = inherited | bold | italic | underline;
     {
@@ -857,6 +874,21 @@ int main(int argc, char **argv)
   LOKA_VERIFY(ToolboxTextFontDescriptor().size(17) == 17);
   LOKA_VERIFY(ToolboxTextFontDescriptor().font(4) == 4);
   LOKA_VERIFY(ToolboxTextFontDescriptor(SmallLabel + FontSize<12>()).font(4) == 4);
+  Pin("ToolboxMonospaceIsMonaco");
+  // The family decides the font; the size comes from the style, or 9 when it declares none.
+  const ToolboxTextFontDescriptor monospace(Monospace);
+  LOKA_VERIFY(monospace.font(0) == 4 && monospace.font(3) == 4);
+  LOKA_VERIFY(monospace.size(12) == 9 && monospace.size(0) == 9);
+  LOKA_VERIFY(monospace.face(bold | italic) == (bold | italic));
+  LOKA_VERIFY(ToolboxTextFontDescriptor(Monospace + Bold).face(italic) == (bold | italic));
+  const ToolboxTextFontDescriptor sized(Monospace + FontSize<12>());
+  LOKA_VERIFY(sized.font(3) == 4 && sized.size(9) == 12);
+  const ToolboxTextFontDescriptor smallMonospace(SmallLabel + Monospace);
+  LOKA_VERIFY(smallMonospace.font(0) == 4 && smallMonospace.size(12) == 9);
+  LOKA_VERIFY(ToolboxTextFontDescriptor(Monospace + SmallLabel).font(0) == 4);
+  const ToolboxTextFontDescriptor system(Monospace + TextStyle().family(TEXT_FAMILY_SYSTEM));
+  LOKA_VERIFY(system.font(7) == 7 && system.size(17) == 17);
+  LOKA_VERIFY(ToolboxTextFontDescriptor(SmallLabel + TextStyle().family(TEXT_FAMILY_SYSTEM)).font(7) == 3);
   if (argc == 1 || (argc > 1 && std::string(argv[1]) == "ink"))
   {
     InkPins();
