@@ -4499,7 +4499,8 @@ namespace
             "font-monospace-monaco-9", port->txFont == kFontIDMonaco && port->txSize == 9, TEXT_WIDTH_WRITE);
         const short narrow = scope.measure(loka::core::String::Literal("iiii"));
         this->recordArm("font-monospace-fixed-pitch",
-                        narrow > 0 && narrow == scope.measure(loka::core::String::Literal("WWWW")), TEXT_WIDTH_WRITE);
+                        narrow > 0 && narrow == scope.measure(loka::core::String::Literal("WWWW")),
+                        TEXT_WIDTH_WRITE);
       }
       this->recordArm("font-monospace-restores-port",
                       port->txFont == portFont && port->txSize == portSize && port->txFace == portFace,

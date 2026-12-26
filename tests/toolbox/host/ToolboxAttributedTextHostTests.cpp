@@ -287,7 +287,8 @@ namespace
       LOKA_VERIFY(window.port.txFont == 3 && window.port.txSize == 17);
       LOKA_VERIFY(!scope.sameFont(empty, ToolboxTextFontDescriptor(Monospace)));
       LOKA_VERIFY(!scope.sameFont(ToolboxTextFontDescriptor(SmallLabel), ToolboxTextFontDescriptor(Monospace)));
-      LOKA_VERIFY(scope.sameFont(ToolboxTextFontDescriptor(Monospace), ToolboxTextFontDescriptor(Monospace + FontSize<9>())));
+      LOKA_VERIFY(
+          scope.sameFont(ToolboxTextFontDescriptor(Monospace), ToolboxTextFontDescriptor(Monospace + FontSize<9>())));
     }
     LOKA_VERIFY(window.port.txFont == 3 && window.port.txSize == 17 && window.port.txFace == inherited);
     window.port.txFont = 4;
