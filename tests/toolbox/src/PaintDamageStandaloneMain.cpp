@@ -4493,6 +4493,17 @@ namespace
       this->recordArm("font-small-label-restores-port",
                       port->txFont == portFont && port->txSize == portSize && port->txFace == portFace,
                       TEXT_WIDTH_WRITE);
+      {
+        ToolboxTextMeasureScope scope(controller, ToolboxTextFontDescriptor(loka::app::Monospace));
+        this->recordArm(
+            "font-monospace-monaco-9", port->txFont == kFontIDMonaco && port->txSize == 9, TEXT_WIDTH_WRITE);
+        const short narrow = scope.measure(loka::core::String::Literal("iiii"));
+        this->recordArm("font-monospace-fixed-pitch",
+                        narrow > 0 && narrow == scope.measure(loka::core::String::Literal("WWWW")), TEXT_WIDTH_WRITE);
+      }
+      this->recordArm("font-monospace-restores-port",
+                      port->txFont == portFont && port->txSize == portSize && port->txFace == portFace,
+                      TEXT_WIDTH_WRITE);
       const ToolboxTextFontDescriptor inherited;
       this->recordArm("font-unset-inherits-port",
                       inherited.font(portFont) == portFont && inherited.size(17) == 17

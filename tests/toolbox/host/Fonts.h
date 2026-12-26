@@ -4,6 +4,7 @@
 
 enum
 {
-  kFontIDGeneva = 3
+  kFontIDGeneva = 3,
+  kFontIDMonaco = 4
 };
 #endif
