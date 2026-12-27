@@ -14,6 +14,9 @@ arms: 171 PASS / 0 FAIL on the same rig, byte-identical to the tracked log.
 The stencil painter (decoration rally 1, P2-2) adds the card matrix, ALPHA,
 ground, seam, scroll and timing arms: 408 PASS / 0 FAIL on the same rig, every
 `card-v1` line at zero differences, and identical normal and profile logs.
+Monospace (text vocabulary rally 1, PR 4) adds three arms after the SmallLabel
+pair: the descriptor selects Monaco 9, four `i` measure as wide as four `W`,
+and the port is restored; the run passes byte-identical to the tracked log.
 Owns: Toolbox native paint-damage pins that need real QuickDraw and the
 Control Manager: exact versus whole-window delivery, presentation history,
 control and popup geometry, and busy-cursor borrows.
