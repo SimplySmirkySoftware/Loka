@@ -65,6 +65,7 @@
       "generator": "Ninja",
       "binaryDir": "build/win32/Debug",
       "cacheVariables": {
+        "LOKA_SMIRKDOWN_EDIT": "ON",
         "LOKA_FIELD_GUIDE": "ON",
         "LOKA_PICTURE_PINS": "ON",
         "CMAKE_BUILD_TYPE": "Debug",
@@ -83,6 +84,7 @@
       "inherits": "win32-debug",
       "binaryDir": "build/win32/Standalone/Debug",
       "cacheVariables": {
+        "LOKA_SMIRKDOWN_EDIT": "OFF",
         "LOKA_ENABLE_STANDALONE_TARGETS": "ON"
       }
     },
