@@ -1525,9 +1525,9 @@ Text("let x = 1;") + Monospace
 ```
 
 `Monospace` asks for a fixed-pitch family and is independent of the size, so
-`Monospace + FontSize<12>()` keeps both. The rails that honor it are listed in
-the platform support notes; a rail without a fixed-pitch face draws the text in
-its default family.
+`Monospace + FontSize<12>()` keeps both. On Classic Mac OS the family is Monaco,
+drawn at 9 when the style declares no size. A rail without a fixed-pitch face
+draws the text in its default family.
 
 The supported compile-time sizes are 9, 10, 12, 14, 18, and 24 logical units
 (one unit is one pixel on a classic Mac screen; other platforms scale up).
