@@ -52,6 +52,11 @@ namespace smirkdown
     kMaxDocuments = 8
   };
 
+  enum
+  {
+    kEditorKey = 1
+  };
+
   enum FileCommand
   {
     NEW_DOCUMENT,
@@ -288,6 +293,7 @@ namespace smirkdown
       this->state(this->notice_, loka::core::String());
       this->state(this->confirmResult_, loka::app::ConfirmResult::none());
       this->document(this->text_);
+      this->state<int>(this->focus_, kEditorKey);
       this->state(this->attachment_, loka::app::TextViewAttachment());
       this->state(this->blocks_, PageHandle());
       this->state(this->viewport_, loka::core::Frame());
@@ -371,6 +377,7 @@ namespace smirkdown
                          << (HStack() << Match(*this->phase_.state())
                                              .arm(Phase::editing(),
                                                   TextDocumentEditor(this->text_)
+                                                      .focusedAs<int>(this->focus_, kEditorKey)
                                                       .attachment(this->attachment_)
                                                       .TEST_ID("SmirkdownEdit.Editor"))
                                       << (ScrollView(this->viewport_) << scene::LazyScope(preview, PageProps(preview))))
@@ -896,6 +903,7 @@ namespace smirkdown
       this->status_.set(message + counts);
     }
     loka::app::TextDocument text_;
+    loka::app::Focus<int> focus_;
     Capture capture_;
     EntryAttempt attempt_;
     loka::app::scene::NodeState<PageHandle> blocks_;

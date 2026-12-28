@@ -26,6 +26,10 @@ public:
   {
     return root.text_;
   }
+  static Focused<int> focus(MainNode &root)
+  {
+    return root.focus_.state()->get();
+  }
   static loka::core::State<Dialog> &dialog(MainNode &root)
   {
     return *root.dialog_.state();
@@ -2965,6 +2969,29 @@ namespace
     AppFixture app;
   };
 
+  void checkEditorFocus(AppFixture &app, unsigned index)
+  {
+    MainNode &root = app.root(index);
+    scene::Node *editor = find(&root, "SmirkdownEdit.Editor");
+    scene::NodeContext *native = 0;
+    LOKA_VERIFY(app.window(index).scenePlatformController()->readNativeFocus(native));
+    LOKA_VERIFY(editor && native && native == editor->getContext());
+    LOKA_VERIFY(Shell::focus(root).is(kEditorKey));
+  }
+
+  void openedDocumentFocus()
+  {
+    OpenFixture f;
+    f.mountBeforeReply();
+    MainNode &child = f.app.root(1);
+    scene::NodeContext *native = 0;
+    LOKA_VERIFY(f.app.window(1).scenePlatformController()->readNativeFocus(native) && !native);
+    LOKA_VERIFY(!(Shell::focus(child) != Focused<int>::none()));
+    f.app.settle();
+    LOKA_VERIFY(Shell::document(child).replaceReply()->get().kind() == scene::Reply<TextReplacement>::GRANTED);
+    checkEditorFocus(f.app, 1);
+  }
+
   struct CleanPublications
   {
     Rows &rows;
@@ -3324,6 +3351,7 @@ int main()
   indexAndFencePins();
   previewPins();
   childReadsAtAttach();
+  openedDocumentFocus();
   openedDocument();
   failedSaveToAlias();
   markedOpen();
@@ -3359,6 +3387,7 @@ int main()
   loka::core::Operation::Regime regime;
   app.settle();
   LOKA_VERIFY(app.adoptedWindows().size() == 1);
+  checkEditorFocus(app, 0);
   MainNode &root = app.root();
   const DocumentRoster<Document, kMaxDocuments> &documents = *root.props.documents();
   LOKA_VERIFY(documents.count() == 1);
