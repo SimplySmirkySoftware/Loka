@@ -22,14 +22,14 @@ namespace smirkdown
         : byte_(ULONG_MAX)
     {
     }
-    static bool scalarStart(const char *bytes, unsigned long size, unsigned long at)
+    static bool scalarStart(const char *bytes, size_t size, size_t at)
     {
       return at < size && (static_cast<unsigned char>(bytes[at]) & 0xc0) != 0x80;
     }
-    static ChunkLocation
-    start(const loka::app::TextChunk &chunk, const char *bytes, unsigned long size, unsigned long at)
+    static ChunkLocation start(const loka::app::TextChunk &chunk, const char *bytes, size_t size, size_t at)
     {
-      return scalarStart(bytes, size, at) ? ChunkLocation(chunk, at) : ChunkLocation();
+      // A chunk payload is a bounded reader buffer, so its byte offsets fit the reader's unsigned long.
+      return scalarStart(bytes, size, at) ? ChunkLocation(chunk, static_cast<unsigned long>(at)) : ChunkLocation();
     }
     static ChunkLocation pendingEnd(const loka::app::TextChunk &chunk, unsigned long size)
     {

@@ -1088,6 +1088,7 @@ class StandaloneDebugEntryPointTest(unittest.TestCase):
                 "Run (Windows Tutorial)",
                 "Run (Windows FieldGuide)",
                 "Run (Windows SmirkyCard)",
+                "Run (Windows SmirkdownEdit)",
             },
         )
         self.assertEqual(len(names), len(set(names)))

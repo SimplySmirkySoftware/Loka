@@ -223,6 +223,15 @@
       "preLaunchTask": "Build: Win32 Tutorial"
     },
     {
+      "name": "Run (Windows SmirkdownEdit)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/win32/Debug/example/SmirkdownEdit/LokaSmirkdownEditWin32.exe",
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "preLaunchTask": "Build: Win32 SmirkdownEdit"
+    },
+    {
       "name": "Run (Windows FieldGuide)",
       "type": "cppvsdbg",
       "request": "launch",

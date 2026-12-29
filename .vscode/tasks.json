@@ -535,6 +535,21 @@
       "problemMatcher": "$msCompile"
     },
     {
+      "label": "Build: Win32 SmirkdownEdit",
+      "hide": true,
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "win32-debug",
+        "--target",
+        "LokaSmirkdownEditWin32"
+      ],
+      "group": "build",
+      "problemMatcher": "$msCompile"
+    },
+    {
       "label": "Build: Win32 FieldGuide",
       "hide": true,
       "type": "shell",

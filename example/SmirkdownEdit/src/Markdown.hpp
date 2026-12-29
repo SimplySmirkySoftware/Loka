@@ -396,7 +396,7 @@ namespace smirkdown
           else if (d.role == Heading)
           {
             b.kind = Head;
-            b.level = d.level;
+            b.level = static_cast<unsigned>(d.level);
             fields.add(l.field(), false);
           }
           else if (d.role == ListHead)
