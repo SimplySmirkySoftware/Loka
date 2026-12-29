@@ -252,6 +252,8 @@ jobs:
                 -DLOKA_PICTURE_PINS=ON -DLOKA_TOOLBOX_MULTIVERSAL_INTERFACES=ON
               cmake --build --preset retro68-ppc-release
               cmake --build --preset retro68-ppc-release --target LokaPicturePackPPC_APPL
+              # Named so a lost preset opt-in or CMake guard fails here, not silently.
+              cmake --build --preset retro68-ppc-release --target LokaSmirkdownEditPPC_APPL
 
               # Keep SmirkyCard and Field Guide outside the shipping size inventory.
               # Both trees use the picture tools from build/host-tools.
