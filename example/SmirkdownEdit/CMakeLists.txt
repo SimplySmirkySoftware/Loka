@@ -63,3 +63,32 @@ if(APPLE)
     target_compile_options(LokaSmirkdownEditMacOS PRIVATE "-fno-objc-arc")
   endif()
 endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "RetroPPC")
+  add_application(LokaSmirkdownEditPPC src/main.cpp Size.r)
+  loka_enable_warnings(LokaSmirkdownEditPPC)
+
+  target_include_directories(LokaSmirkdownEditPPC PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../common
+  )
+
+  loka_toolbox_unicode(LokaSmirkdownEditPPC)
+
+  target_compile_definitions(LokaSmirkdownEditPPC PRIVATE LOKA_RETRO68=1)
+
+  set_target_properties(LokaSmirkdownEditPPC PROPERTIES
+    CXX_STANDARD 98
+    CXX_STANDARD_REQUIRED YES
+  )
+
+  target_compile_options(LokaSmirkdownEditPPC PRIVATE
+    -Os
+    -ffunction-sections
+    -fdata-sections
+    -fno-exceptions
+    -fno-rtti
+  )
+  target_link_options(LokaSmirkdownEditPPC PRIVATE
+    -Wl,--gc-sections
+  )
+endif()
