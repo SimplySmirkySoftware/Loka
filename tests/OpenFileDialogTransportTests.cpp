@@ -869,7 +869,7 @@ void testFileDialogOptionsRetarget()
 
 void testDocumentTypeGrammar()
 {
-  typedef FileDialogFilter F;
+  typedef FileDialogFilter Filter;
   const char label[] = "12345678901234567890123456789012";
   const char extension[] = "aB3456789";
   struct Input
@@ -897,16 +897,16 @@ void testDocumentTypeGrammar()
   for (std::size_t i = 0; i != sizeof(malformed) / sizeof(*malformed); ++i)
   {
     const Input &input = malformed[i];
-    const F f = F::DocumentType(input.label, input.labelBytes, input.extension, input.extensionBytes);
-    LOKA_VERIFY(f.kind() == FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE);
-    LOKA_VERIFY(!f.documentLabel() && !f.documentExtension());
+    const Filter filter = Filter::DocumentType(input.label, input.labelBytes, input.extension, input.extensionBytes);
+    LOKA_VERIFY(filter.kind() == FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE);
+    LOKA_VERIFY(!filter.documentLabel() && !filter.documentExtension());
   }
-  const F maximum = F::DocumentType(label, 31, extension, 8);
+  const Filter maximum = Filter::DocumentType(label, 31, extension, 8);
   LOKA_VERIFY(maximum.kind() == FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE);
   LOKA_VERIFY(!std::strcmp(maximum.documentLabel(), "1234567890123456789012345678901"));
   LOKA_VERIFY(!std::strcmp(maximum.documentExtension(), "aB345678"));
-  LOKA_VERIFY(F::DocumentType("\xf0\x9f\x93\x84", 4, "X", 1).kind() == FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE);
-  const F policies[] = {FILE_DIALOG_FILTER_DEFAULT, FILE_DIALOG_FILTER_ALL_FILES_TEXT};
+  LOKA_VERIFY(Filter::DocumentType("\xf0\x9f\x93\x84", 4, "X", 1).kind() == FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE);
+  const Filter policies[] = {FILE_DIALOG_FILTER_DEFAULT, FILE_DIALOG_FILTER_ALL_FILES_TEXT};
   for (unsigned i = 0; i != 2; ++i)
     LOKA_VERIFY(!policies[i].documentLabel() && !policies[i].documentExtension());
   OpenFileDialog definition;
