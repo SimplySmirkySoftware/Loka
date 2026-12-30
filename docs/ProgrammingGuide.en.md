@@ -1168,8 +1168,10 @@ Use `OpenFileDialog().documentType("Markdown", "md")` or
 Either setter replaces the previous filter. The dialog copies the label (1–31
 bytes of UTF-8, excluding ASCII controls and DEL) and extension (1–8 ASCII
 letters or digits, without a dot). A malformed type completes with an error
-and shows no chooser on Win32, macOS, and Toolbox. For now, named types are
-refused on every rail until that rail's projection lands.
+and shows no chooser on Win32, macOS, and Toolbox. On Toolbox, a named type leaves Standard File
+unchanged: Open lists all files, Save uses the supplied name as its seed, and
+the text writer still creates files with Finder type `TEXT` and creator `ttxt`.
+Win32 and macOS currently refuse named types pending their projections.
 
 Where a chooser lists a named type, it also offers all files. The operating
 system determines the filename for a typed extension. Loka returns the path it
