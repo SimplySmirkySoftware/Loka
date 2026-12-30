@@ -176,14 +176,12 @@ void MacOpenFileDialogContext::presentDialog()
   const loka::app::FileDialogOptions options(this->node_->props.options_);
   switch (options.filter().kind())
   {
-  case loka::app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
-    port.seal(loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED));
-    return;
   case loka::app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
     port.seal(loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE));
     return;
   case loka::app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
   case loka::app::FILE_DIALOG_FILTER_KIND_TEXT:
+  case loka::app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
     break;
   }
   if (options.purpose() == loka::app::FILE_DIALOG_SAVE)
@@ -191,7 +189,8 @@ void MacOpenFileDialogContext::presentDialog()
     // All logical inputs are stack-owned before AppKit can run nested events.
     NSSavePanel *panel = [NSSavePanel savePanel]; // Autoreleased; do not release.
     NSString *name = loka::macos::MacSaveFileDialogDefaultName(options);
-    if (!panel || !name)
+    NSArray *types = nil;
+    if (!panel || !name || !loka::macos::MacSaveFileDialogAllowedTypes(options, types))
     {
       port.seal(loka::app::FileChooserResult::Error(1));
       return;
@@ -202,7 +201,7 @@ void MacOpenFileDialogContext::presentDialog()
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 #endif
-    [panel setAllowedFileTypes:loka::macos::MacSaveFileDialogAllowedTypes(options)];
+    [panel setAllowedFileTypes:types];
     [panel setAllowsOtherFileTypes:YES];
     [panel setCanCreateDirectories:YES];
     NSInteger response;
