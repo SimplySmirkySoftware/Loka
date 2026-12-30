@@ -335,7 +335,7 @@ namespace
       LOKA_VERIFY(dialog.lpstrDefExt == 0);
   }
 
-  int unexpectedChoosers = 0;
+  int chooserCount = 0;
 
   BOOL CALLBACK cancelVisibleChooser(HWND window, LPARAM)
   {
@@ -343,15 +343,55 @@ namespace
     if (IsWindowVisible(window) && GetClassNameW(window, className, 32) > 0
         && std::wcscmp(className, L"#32770") == 0)
     {
-      ++unexpectedChoosers;
+      ++chooserCount;
       LOKA_VERIFY(PostMessageW(window, WM_COMMAND, IDCANCEL, 0));
     }
     return TRUE;
   }
 
-  void CALLBACK checkForUnexpectedChooser(HWND, UINT, UINT_PTR, DWORD)
+  void CALLBACK cancelChoosers(HWND, UINT, UINT_PTR, DWORD)
   {
     EnumThreadWindows(GetCurrentThreadId(), &cancelVisibleChooser, 0);
+  }
+
+  void verifyDocumentTypePresentation(loka::app::OpenFileDialogDefinition definition, bool expectChooser)
+  {
+    using namespace loka::app;
+    Win32Window window(0, WindowProps());
+    WindowAdmissionTestApp app(window);
+    app.flush();
+    loka::core::MutableState<FileChooserResult> storage;
+    loka::core::PushStateTracker tracker;
+    tracker.addState(&storage);
+    scene::NodeState<FileChooserResult> state(&storage, &tracker);
+    int writes = 0;
+    storage.bind(&countResult, &writes, false);
+    definition.result(state);
+    OpenFileDialogNode node(definition.props);
+    node.setContext(Win32DialogResultTestAccess::create(window, &node));
+    chooserCount = 0;
+    const UINT_PTR timer = SetTimer(0, 0, 200, &cancelChoosers);
+    LOKA_VERIFY(timer != 0);
+    Win32DialogResultTestAccess::present(*static_cast<Win32OpenFileDialogContext *>(node.getContext()));
+    LOKA_VERIFY(KillTimer(0, timer));
+    if (expectChooser)
+      LOKA_VERIFY(chooserCount >= 1);
+    else
+      LOKA_VERIFY(chooserCount == 0);
+    LOKA_VERIFY(writes == 0);
+    app.flush();
+    LOKA_VERIFY(writes == 1);
+    if (expectChooser)
+      LOKA_VERIFY(storage.get().kind == FileChooserResult::RESULT_CANCELED);
+    else
+    {
+      LOKA_VERIFY(storage.get().kind == FileChooserResult::RESULT_ERROR);
+      LOKA_VERIFY(storage.get().errorCode == FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE);
+    }
+    app.flush();
+    LOKA_VERIFY(writes == 1);
+    storage.unbind(&countResult, &writes);
+    tracker.removeState(&storage);
   }
 } // namespace
 #endif
@@ -390,43 +430,23 @@ void testWin32OpenFileDialogLegacySetup()
 #endif
 }
 
+void testWin32DocumentTypeReachesChooser()
+{
+#ifndef LOKA_A3_BASELINE
+  using namespace loka::app;
+  verifyDocumentTypePresentation(OpenFileDialog().documentType("Markdown", "md"), true);
+  verifyDocumentTypePresentation(SaveFileDialog(loka::core::String::Literal("draft")).documentType("Markdown", "md"), true);
+#else
+  std::fprintf(stderr, "[skip] testWin32DocumentTypeReachesChooser: LOKA_A3_BASELINE has no deferred admission\n");
+#endif
+}
+
 void testWin32DocumentTypeRefusal()
 {
 #ifndef LOKA_A3_BASELINE
   using namespace loka::app;
-  for (unsigned i = 0; i < 2; ++i)
-  {
-    Win32Window window(0, WindowProps());
-    WindowAdmissionTestApp app(window);
-    app.flush();
-    loka::core::MutableState<FileChooserResult> storage;
-    loka::core::PushStateTracker tracker;
-    tracker.addState(&storage);
-    scene::NodeState<FileChooserResult> state(&storage, &tracker);
-    int writes = 0;
-    storage.bind(&countResult, &writes, false);
-    OpenFileDialogDefinition definition =
-        i ? SaveFileDialog(loka::core::String::Literal("draft")) : OpenFileDialog();
-    definition.result(state);
-    definition.documentType("Markdown", ".md");
-    OpenFileDialogNode node(definition.props);
-    node.setContext(Win32DialogResultTestAccess::create(window, &node));
-    // A regressed refusal guard pumps this thread timer in the native modal loop.
-    unexpectedChoosers = 0;
-    const UINT_PTR timer = SetTimer(0, 0, 200, &checkForUnexpectedChooser);
-    LOKA_VERIFY(timer != 0);
-    Win32DialogResultTestAccess::present(*static_cast<Win32OpenFileDialogContext *>(node.getContext()));
-    LOKA_VERIFY(KillTimer(0, timer));
-    LOKA_VERIFY(unexpectedChoosers == 0);
-    LOKA_VERIFY(writes == 0);
-    app.flush();
-    LOKA_VERIFY(writes == 1 && storage.get().kind == FileChooserResult::RESULT_ERROR);
-    LOKA_VERIFY(storage.get().errorCode == FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE);
-    app.flush();
-    LOKA_VERIFY(writes == 1);
-    storage.unbind(&countResult, &writes);
-    tracker.removeState(&storage);
-  }
+  verifyDocumentTypePresentation(OpenFileDialog().documentType("Markdown", ".md"), false);
+  verifyDocumentTypePresentation(SaveFileDialog(loka::core::String::Literal("draft")).documentType("Markdown", ".md"), false);
 #else
   std::fprintf(stderr, "[skip] testWin32DocumentTypeRefusal: LOKA_A3_BASELINE has no deferred admission\n");
 #endif

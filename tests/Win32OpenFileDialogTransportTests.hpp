@@ -7,6 +7,7 @@ void testWin32OpenFileDialogMissingHwndUsesAdmission();
 void testWin32SaveFileDialogInvalidNameUsesAdmission();
 void testWin32DocumentTypeSetup();
 void testWin32OpenFileDialogLegacySetup();
+void testWin32DocumentTypeReachesChooser();
 void testWin32DocumentTypeRefusal();
 void testWin32SaveFileDialogDefaultSetup();
 void testWin32SaveFileDialogTextSetup();

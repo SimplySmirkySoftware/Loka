@@ -140,7 +140,6 @@ bool Win32OpenFileDialogContext::FilterBuffers::configure(const loka::app::FileD
 {
   using namespace loka::app;
   const FileDialogFilter &filter = options.filter();
-  static const wchar_t allFiles[] = L"All Files\0*.*\0";
   const bool saving = options.purpose() == FILE_DIALOG_SAVE;
   dialog.nFilterIndex = 1;
   dialog.lpstrDefExt = 0;
@@ -149,7 +148,7 @@ bool Win32OpenFileDialogContext::FilterBuffers::configure(const loka::app::FileD
   case FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
     return false;
   case FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
-    dialog.lpstrFilter = saving ? allFiles
+    dialog.lpstrFilter = saving ? loka::win32::allFilesFilterPair
         : L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff\0All Files\0*.*\0";
     return true;
   case FILE_DIALOG_FILTER_KIND_TEXT:
@@ -167,9 +166,8 @@ bool Win32OpenFileDialogContext::FilterBuffers::configure(const loka::app::FileD
     return false;
   const int labelUnits = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, label,
       static_cast<int>(std::strlen(label)), this->pairs, FileDialogFilter::MAX_LABEL_BYTES);
-  const std::size_t allFilesUnits = sizeof(allFiles) / sizeof(allFiles[0]);
   // Three units separate label and extension (NUL, '*', '.'). The pattern ends in NUL.
-  const std::size_t pairUnits = static_cast<std::size_t>(labelUnits) + 3 + extLength + 1 + allFilesUnits;
+  const std::size_t pairUnits = static_cast<std::size_t>(labelUnits) + 3 + extLength + 1 + ALL_FILES_UNITS;
   if (labelUnits == 0 || pairUnits > sizeof(this->pairs) / sizeof(this->pairs[0]))
     return false;
 
@@ -181,7 +179,7 @@ bool Win32OpenFileDialogContext::FilterBuffers::configure(const loka::app::FileD
     this->extension[i] = static_cast<wchar_t>(ext[i]);
   this->extension[extLength] = L'\0';
   std::wmemcpy(next, this->extension, extLength + 1);
-  std::wmemcpy(next + extLength + 1, allFiles, allFilesUnits);
+  std::wmemcpy(next + extLength + 1, loka::win32::allFilesFilterPair, ALL_FILES_UNITS);
 
   dialog.lpstrFilter = this->pairs;
   dialog.lpstrDefExt = saving ? this->extension : 0;
