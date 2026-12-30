@@ -20,4 +20,7 @@ void testDialogSeatClockDeadTokenStillSuppresses();
 void testDialogSeatClockWindowCloseStillSuppresses();
 void testFileDialogOptionsIdentityAndNullRefusal();
 void testFileDialogOptionsRetarget();
+void testDocumentTypeGrammar();
+void testDocumentTypeCapture();
+void testDocumentTypeDelivery();
 #endif

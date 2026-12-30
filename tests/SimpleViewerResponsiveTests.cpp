@@ -583,6 +583,8 @@ void testSimpleViewerDisplayModesProjectExpectedNullGeometry()
       static_cast<loka::app::OpenFileDialogNode *>(
           findNode(main, "SimpleViewerOpenFileDialog"));
   LOKA_VERIFY(dialog != 0);
+  LOKA_VERIFY(dialog->props.options_.purpose() == loka::app::FILE_DIALOG_OPEN);
+  LOKA_VERIFY(dialog->props.options_.filter().kind() == loka::app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT);
   root = static_cast<loka::app::StackNode *>(
       findNode(main, "SimpleViewer.Root"));
   LOKA_VERIFY(root != 0);

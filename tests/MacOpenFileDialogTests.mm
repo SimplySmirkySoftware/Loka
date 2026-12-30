@@ -2,6 +2,7 @@
 #include "support/TestVerify.hpp"
 #include "support/DialogResultTestAccess.hpp"
 #include <AppKit/AppKit.h>
+#include <objc/runtime.h>
 #include <cstring>
 #include <new>
 #include "core/LokaAlloc.hpp"
@@ -361,15 +362,22 @@ void testMacSaveFileDialogSetup()
 void testMacSaveFileDialogRetargetBeforePresentation()
 {
   NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-  for (int change = 0; change != 3; ++change)
+  for (int change = 0; change != 5; ++change)
   {
-    Fixture f(false, FileDialogOptions(FILE_DIALOG_SAVE, loka::core::String::Literal("Untitled")));
+    OpenFileDialogDefinition initial = SaveFileDialog(loka::core::String::Literal("Untitled"));
+    if (change >= 3)
+      initial.documentType("Markdown", "md");
+    Fixture f(false, initial.props.options_);
     NSTimer *timer = [MacDialogResultTestAccess::scheduledTimer(f.context()) retain];
     LOKA_VERIFY(timer != nil && [timer isValid]);
     f.dialog()->props.options_ = change == 0 ? FileDialogOptions()
         : FileDialogOptions(FILE_DIALOG_SAVE,
                             loka::core::String::Literal(change == 1 ? "Changed" : "Untitled"),
                             change == 2 ? FILE_DIALOG_FILTER_ALL_FILES_TEXT : FILE_DIALOG_FILTER_DEFAULT);
+    if (change == 3)
+      f.dialog()->props.options_ = initial.documentType("Other", "md").props.options_;
+    if (change == 4)
+      f.dialog()->props.options_ = initial.documentType("Markdown", "mk").props.options_;
     // matches() must refuse even before props notification cancels the timer.
     f.context().presentDeferred();
     f.silent();
@@ -381,5 +389,48 @@ void testMacSaveFileDialogRetargetBeforePresentation()
     LOKA_VERIFY(TransportAccess::census(f.window->dialogResults()) == 0);
     [timer release];
   }
+  [pool drain];
+}
+
+namespace
+{
+  unsigned panelAcquisitions;
+  id CountPanelAcquisition(id, SEL)
+  {
+    ++panelAcquisitions;
+    return nil;
+  }
+} // namespace
+void testMacDocumentTypeRefusal()
+{
+  NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+  Method open = class_getClassMethod([NSOpenPanel class], @selector(openPanel));
+  Method save = class_getClassMethod([NSSavePanel class], @selector(savePanel));
+  LOKA_VERIFY(open && save);
+  IMP oldOpen = method_setImplementation(open, reinterpret_cast<IMP>(&CountPanelAcquisition));
+  IMP oldSave = method_setImplementation(save, reinterpret_cast<IMP>(&CountPanelAcquisition));
+  for (unsigned i = 0; i != 6; ++i)
+  {
+    panelAcquisitions = 0;
+    const FileDialogFilter filter = FileDialogFilter::DocumentType("Markdown", 8, i < 2 ? "md" : ".m", 2);
+    Fixture f(false,
+              FileDialogOptions(i % 2 ? FILE_DIALOG_SAVE : FILE_DIALOG_OPEN,
+                                loka::core::String::Literal("draft"),
+                                i < 4 ? filter : FileDialogFilter()));
+    f.context().presentDeferred();
+    f.silent();
+    f.flush();
+    f.context().presentDeferred();
+    f.flush();
+    LOKA_VERIFY(f.probe.writes == 1 && f.probe.emits == 1);
+    LOKA_VERIFY(f.probe.root->result.get().kind == FileChooserResult::RESULT_ERROR);
+    LOKA_VERIFY(f.probe.root->result.get().errorCode
+                == (i >= 4 ? 1
+                           : (i < 2 ? FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED
+                                    : FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE)));
+    LOKA_VERIFY(panelAcquisitions == (i >= 4 ? 1u : 0u));
+  }
+  method_setImplementation(open, oldOpen);
+  method_setImplementation(save, oldSave);
   [pool drain];
 }

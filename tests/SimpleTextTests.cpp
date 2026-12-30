@@ -767,14 +767,14 @@ void testSimpleTextMenuAndDialogProps()
   h.flush();
   OpenFileDialogNode *open = static_cast<OpenFileDialogNode *>(find(&h.main(), "SimpleText.Open"));
   LOKA_VERIFY(open && open->props.options_.purpose() == FILE_DIALOG_OPEN);
-  LOKA_VERIFY(open->props.options_.filterPolicy() == FILE_DIALOG_FILTER_ALL_FILES_TEXT);
+  LOKA_VERIFY(open->props.options_.filter().kind() == FILE_DIALOG_FILTER_KIND_TEXT);
   h.choose(false, FileChooserResult::Canceled());
   attachment.dispatch(kAppMenuItems + 5);
   h.flush();
   OpenFileDialogNode *save = static_cast<OpenFileDialogNode *>(find(&h.main(), "SimpleText.Save"));
   LOKA_VERIFY(save && save->props.options_.purpose() == FILE_DIALOG_SAVE);
   LOKA_VERIFY(save->props.options_.defaultName().equals(String("untitled.txt")));
-  LOKA_VERIFY(save->props.options_.filterPolicy() == FILE_DIALOG_FILTER_ALL_FILES_TEXT);
+  LOKA_VERIFY(save->props.options_.filter().kind() == FILE_DIALOG_FILTER_KIND_TEXT);
   LOKA_VERIFY(find(&h.main(), "SimpleText.Editor") && !find(&h.main(), "SimpleText.Error"));
   h.choose(true, FileChooserResult::File(h.file("first.txt")));
   LOKA_VERIFY(h.lines().update(h.lines().at(0).id, String("saved through menu")) == EDIT_OK);

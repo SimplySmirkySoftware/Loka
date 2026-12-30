@@ -790,7 +790,7 @@ void testFileDialogOptionsIdentityAndNullRefusal()
   LOKA_VERIFY(cloned.options_.compare(saved.props.options_) == 0);
   LOKA_VERIFY(saved.props.options_.purpose() == FILE_DIALOG_SAVE);
   LOKA_VERIFY(saved.props.options_.defaultName().equals(name));
-  LOKA_VERIFY(saved.props.options_.filterPolicy() == FILE_DIALOG_FILTER_ALL_FILES_TEXT);
+  LOKA_VERIFY(saved.props.options_.filter().kind() == FILE_DIALOG_FILTER_KIND_TEXT);
   OpenFileDialogProps variants[5];
   variants[0].options_ = FileDialogOptions(FILE_DIALOG_OPEN, name);
   variants[1].options_ = FileDialogOptions(FILE_DIALOG_SAVE, name);
@@ -807,8 +807,8 @@ void testFileDialogOptionsIdentityAndNullRefusal()
     LOKA_VERIFY(registration != 0);
     OpenFileDialogProps equal = variants[i];
     equal.options_ = FileDialogOptions(variants[i].options_.purpose(),
-        loka::core::String(std::string(i == 2 ? "Other" : "Untitled")),
-        variants[i].options_.filterPolicy());
+                                       loka::core::String(std::string(i == 2 ? "Other" : "Untitled")),
+                                       variants[i].options_.filter());
     LOKA_VERIFY(registration->matches(equal));
     LOKA_VERIFY(!(equal < variants[i]) && !(variants[i] < equal));
     for (unsigned j = 0; j != 5; ++j)
@@ -822,10 +822,12 @@ void testFileDialogOptionsIdentityAndNullRefusal()
   }
   NullScenePlatformController controller;
   loka::core::EmitterState emitter;
-  for (unsigned i = 0; i != 2; ++i)
+  for (unsigned i = 0; i != 4; ++i)
   {
-    OpenFileDialogDefinition definition = i ? SaveFileDialog(name) : OpenFileDialog();
+    OpenFileDialogDefinition definition = (i % 2) ? SaveFileDialog(name) : OpenFileDialog();
     definition.onResult(&emitter);
+    if (i >= 2)
+      definition.documentType("Markdown", "md");
     OpenFileDialogNode node(definition.props);
     LayoutState layout;
     LOKA_VERIFY(!controller.prepareProjectedLayout(&node, layout));
@@ -862,5 +864,144 @@ void testFileDialogOptionsRetarget()
     g_context->produce();
     fixture.app.flush();
     LOKA_VERIFY(g_owner->result_.get().kind == FileChooserResult::RESULT_FILE);
+  }
+}
+
+void testDocumentTypeGrammar()
+{
+  typedef FileDialogFilter Filter;
+  const char label[] = "12345678901234567890123456789012";
+  const char extension[] = "aB3456789";
+  struct Input
+  {
+    const char *label;
+    std::size_t labelBytes;
+    const char *extension;
+    std::size_t extensionBytes;
+  };
+  const Input malformed[] = {{0, 1, "m", 1},
+                             {"L", 1, 0, 1},
+                             {"", 0, "m", 1},
+                             {"L", 1, "", 0},
+                             {label, 32, "m", 1},
+                             {"L", 1, extension, 9},
+                             {"L", 1, ".md", 3},
+                             {"L", 1, "m-d", 3},
+                             {"L", 1, "\xc3\xa9", 2},
+                             {"L\x1f", 2, "m", 1},
+                             {"L\x7f", 2, "m", 1},
+                             {"\xed\xa0\x80", 3, "m", 1},
+                             {"\xf0\x9f", 2, "m", 1},
+                             {"L\0x", 3, "m", 1},
+                             {"L", 1, "m\0x", 3}};
+  for (std::size_t i = 0; i != sizeof(malformed) / sizeof(*malformed); ++i)
+  {
+    const Input &input = malformed[i];
+    const Filter filter = Filter::DocumentType(input.label, input.labelBytes, input.extension, input.extensionBytes);
+    LOKA_VERIFY(filter.kind() == FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE);
+    LOKA_VERIFY(!filter.documentLabel() && !filter.documentExtension());
+  }
+  const Filter maximum = Filter::DocumentType(label, 31, extension, 8);
+  LOKA_VERIFY(maximum.kind() == FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE);
+  LOKA_VERIFY(!std::strcmp(maximum.documentLabel(), "1234567890123456789012345678901"));
+  LOKA_VERIFY(!std::strcmp(maximum.documentExtension(), "aB345678"));
+  LOKA_VERIFY(Filter::DocumentType("\xf0\x9f\x93\x84", 4, "X", 1).kind() == FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE);
+  const Filter policies[] = {FILE_DIALOG_FILTER_DEFAULT, FILE_DIALOG_FILTER_ALL_FILES_TEXT};
+  for (unsigned i = 0; i != 2; ++i)
+    LOKA_VERIFY(!policies[i].documentLabel() && !policies[i].documentExtension());
+  OpenFileDialog definition;
+  const char unterminated[] = {'a', 'b'};
+  definition.documentType("Markdown", "md\0x");
+  LOKA_VERIFY(definition.props.options_.filter().kind() == FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE);
+  definition.documentType(unterminated, "md");
+  LOKA_VERIFY(definition.props.options_.filter().kind() == FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE);
+  definition.documentType("Markdown", unterminated);
+  LOKA_VERIFY(definition.props.options_.filter().kind() == FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE);
+}
+
+void testDocumentTypeCapture()
+{
+  const loka::core::String name = loka::core::String::Literal("draft");
+  OpenFileDialogDefinition assigned;
+  loka::core::OwnedDef<NodeDefinitionBase> clone;
+  NullWindow window(0, WindowProps());
+  WindowAdmissionTestApp app(window);
+  loka::core::EmitterState emitter;
+  Transport::Registration *registration;
+  OpenFileDialogNode *node;
+  {
+    char label[] = "Markdown", extension[] = "Md";
+    OpenFileDialogDefinition source = SaveFileDialog(name)
+                                          .filterPolicy(FILE_DIALOG_FILTER_ALL_FILES_TEXT)
+                                          .documentType(label, extension)
+                                          .onResult(&emitter);
+    clone.reset(source.clone());
+    LOKA_VERIFY(clone.get());
+    assigned = source;
+    node = new OpenFileDialogNode(source.props);
+    registration = window.dialogResults().reserve(source.props);
+    LOKA_VERIFY(registration);
+    label[0] = extension[0] = 'X';
+    source.filterPolicy(FILE_DIALOG_FILTER_DEFAULT);
+    LOKA_VERIFY(source.props.options_.filter().kind() == FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT);
+    LOKA_VERIFY(!source.props.options_.filter().documentLabel());
+  }
+  const OpenFileDialogProps &cloned = static_cast<const OpenFileDialogProps &>(*clone->propsBase());
+  OpenFileDialogProps expected = SaveFileDialog(name).documentType("Markdown", "Md").onResult(&emitter).props;
+  LOKA_VERIFY(!std::strcmp(assigned.props.options_.filter().documentLabel(), "Markdown"));
+  LOKA_VERIFY(!std::strcmp(assigned.props.options_.filter().documentExtension(), "Md"));
+  LOKA_VERIFY(assigned.props.options_.compare(expected.options_) == 0);
+  LOKA_VERIFY(cloned.options_.compare(expected.options_) == 0);
+  LOKA_VERIFY(node->props.options_.compare(expected.options_) == 0);
+  LOKA_VERIFY(registration->matches(expected));
+  OpenFileDialogDefinition complete(expected);
+  const FileDialogOptions &options = expected.options_;
+  expected.options_ = FileDialogOptions(options.purpose(), options.defaultName(), options.filter());
+  assigned = OpenFileDialog();
+  assigned.set(expected);
+  LOKA_VERIFY(registration->matches(complete.props) && registration->matches(assigned.props));
+  const FileDialogFilter &original = options.filter();
+  const FileDialogFilter later[] = {FileDialogFilter::DocumentType("Z", 1, "Md", 2),
+                                    FileDialogFilter::DocumentType("Markdown", 8, "md", 2)};
+  for (unsigned i = 0; i != 2; ++i)
+  {
+    LOKA_VERIFY(original.compare(later[i]) < 0);
+    LOKA_VERIFY(later[i].compare(original) > 0);
+  }
+  delete node;
+  delete registration;
+  app.flush();
+}
+
+void testDocumentTypeDelivery()
+{
+  const loka::core::String name = loka::core::String::Literal("draft");
+  for (unsigned change = 0; change != 5; ++change)
+  {
+    OpenFileDialogDefinition initial = SaveFileDialog(name);
+    if (change != 4)
+      initial.documentType("Markdown", "md");
+    Fixture fixture(false, initial.props.options_);
+    int writes = 0, emits = 0;
+    g_owner->result_.bind(&countEvent, &writes, false);
+    g_owner->emitter_.bind(&countEvent, &emits, false);
+    g_context->produce();
+    OpenFileDialogDefinition next = SaveFileDialog(name);
+    if (change != 3)
+    {
+      if (change == 1)
+        next.documentType("Other", "md");
+      else if (change == 2)
+        next.documentType("Markdown", "txt");
+      else
+        next.documentType("Markdown", "md");
+    }
+    next.result(g_owner->result_).onResult(&g_owner->emitter_);
+    LOKA_VERIFY(next.applyPropsToNode(g_context->node_));
+    fixture.app.flush();
+    fixture.app.flush();
+    LOKA_VERIFY(writes == (change == 0) && emits == (change == 0));
+    g_owner->result_.unbind(&countEvent, &writes);
+    g_owner->emitter_.unbind(&countEvent, &emits);
   }
 }

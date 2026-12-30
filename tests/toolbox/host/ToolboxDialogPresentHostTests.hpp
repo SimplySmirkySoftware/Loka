@@ -237,6 +237,57 @@ static void PresentPin(const char *name)
 #endif
     return;
   }
+  if (!std::strcmp(name, "document-type-refusal"))
+  {
+    for (unsigned i = 0; i != 4; ++i)
+    {
+      ToolboxWindow window;
+      ToolboxApp app(window);
+      DialogPin pin(window.controller);
+      OpenFileDialogDefinition definition = i % 2 ? SaveFileDialog(String::Literal("first")) : OpenFileDialog();
+      if (i < 2)
+        definition.documentType("Markdown", "md");
+      else
+        definition.documentType("Markdown", ".md");
+      pin.node.props.options_ = definition.props.options_;
+      pin.draw();
+      app.tick();
+      app.tick();
+      LOKA_VERIFY(getCalls == 0 && putCalls == 0);
+      LOKA_VERIFY(pin.writes == 1 && pin.emits == 1);
+      LOKA_VERIFY(pin.storage.get().kind == FileChooserResult::RESULT_ERROR);
+      LOKA_VERIFY(
+          pin.storage.get().errorCode
+          == (i < 2 ? FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED : FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE));
+    }
+    return;
+  }
+  if (!std::strcmp(name, "document-type-retarget"))
+  {
+    ToolboxWindow window;
+    ToolboxApp app(window);
+    DialogPin pin(window.controller, true);
+    pin.draw();
+    OpenFileDialogDefinition named = SaveFileDialog(String::Literal("first")).documentType("Markdown", "md");
+    pin.node.props.options_ = named.props.options_;
+    pin.context()->onPropsApplied();
+    app.tick();
+    LOKA_VERIFY(putCalls == 0 && pin.writes == 1 && pin.emits == 1);
+    LOKA_VERIFY(pin.storage.get().errorCode == FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED);
+    pin.detach();
+    pin.node.props.options_ = named.filterPolicy(FILE_DIALOG_FILTER_DEFAULT).props.options_;
+    pin.reattach();
+    // Produce the Put result, then change its filter before Window admission.
+    ToolboxDialogPresenter *presenter = window.controller.pendingDialogs().take();
+    LOKA_VERIFY(presenter == pin.context());
+    presenter->present(app);
+    LOKA_VERIFY(putCalls == 1);
+    pin.node.props.options_ = named.documentType("Markdown", "md").props.options_;
+    pin.context()->onPropsApplied();
+    app.tick();
+    LOKA_VERIFY(pin.writes == 1 && pin.emits == 1 && putCalls == 1);
+    return;
+  }
   if (!std::strcmp(name, "snapshot"))
   {
     ToolboxWindow *firstWindow = new ToolboxWindow();

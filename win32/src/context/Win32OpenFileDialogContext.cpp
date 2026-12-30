@@ -161,11 +161,14 @@ bool Win32OpenFileDialogContext::configureSaveDialog(const loka::app::FileDialog
   dialog.nFilterIndex = 1;
   dialog.lpstrFilter = L"All Files\0*.*\0";
   dialog.lpstrDefExt = 0;
-  switch (options.filterPolicy())
+  switch (options.filter().kind())
   {
-  case loka::app::FILE_DIALOG_FILTER_DEFAULT:
+  case loka::app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
+  case loka::app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
+    return false;
+  case loka::app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
     break;
-  case loka::app::FILE_DIALOG_FILTER_ALL_FILES_TEXT:
+  case loka::app::FILE_DIALOG_FILTER_KIND_TEXT:
     dialog.lpstrFilter = L"Text\0*.txt\0All Files\0*.*\0";
     dialog.lpstrDefExt = L"txt";
     break;
@@ -195,9 +198,23 @@ void Win32OpenFileDialogContext::presentDialog()
   ofn.hwndOwner = parent;
   ofn.lpstrFile = buffer;
   ofn.nMaxFile = MAX_PATH;
-  ofn.lpstrFilter = L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff\0All Files\0*.*\0";
-  if (options.filterPolicy() == loka::app::FILE_DIALOG_FILTER_ALL_FILES_TEXT)
+  switch (options.filter().kind())
+  {
+  case loka::app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
+    queueDeferredResult(port,
+                        loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED));
+    return;
+  case loka::app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
+    queueDeferredResult(port,
+                        loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE));
+    return;
+  case loka::app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
+    ofn.lpstrFilter = L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff\0All Files\0*.*\0";
+    break;
+  case loka::app::FILE_DIALOG_FILTER_KIND_TEXT:
     ofn.lpstrFilter = L"All Files\0*.*\0Text\0*.txt\0";
+    break;
+  }
   ofn.nFilterIndex = 1;
   ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
 
