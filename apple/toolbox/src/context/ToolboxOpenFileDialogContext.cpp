@@ -38,6 +38,16 @@ namespace
 
 loka::app::FileChooserResult RunToolboxFileDialog(const loka::app::FileDialogOptions &options)
 {
+  switch (options.filter().kind())
+  {
+  case loka::app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
+    return loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED);
+  case loka::app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
+    return loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE);
+  case loka::app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
+  case loka::app::FILE_DIALOG_FILTER_KIND_TEXT:
+    break;
+  }
   StandardFileReply reply;
   reply.sfGood = false;
   loka::app::FileChooserResult result = loka::app::FileChooserResult::Canceled();

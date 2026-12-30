@@ -9,5 +9,6 @@ void testMacOpenFileDialogRetargetDropsResult();
 
 void testMacSaveFileDialogSetup();
 void testMacSaveFileDialogRetargetBeforePresentation();
+void testMacDocumentTypeRefusal();
 
 #endif

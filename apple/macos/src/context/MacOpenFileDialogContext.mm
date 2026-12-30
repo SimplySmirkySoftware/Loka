@@ -174,6 +174,18 @@ void MacOpenFileDialogContext::presentDialog()
   loka::app::DialogResultTransport::ReturnPort port(this->registration_);
   this->presentation_.markPresented();
   const loka::app::FileDialogOptions options(this->node_->props.options_);
+  switch (options.filter().kind())
+  {
+  case loka::app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
+    port.seal(loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED));
+    return;
+  case loka::app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
+    port.seal(loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE));
+    return;
+  case loka::app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
+  case loka::app::FILE_DIALOG_FILTER_KIND_TEXT:
+    break;
+  }
   if (options.purpose() == loka::app::FILE_DIALOG_SAVE)
   {
     // All logical inputs are stack-owned before AppKit can run nested events.

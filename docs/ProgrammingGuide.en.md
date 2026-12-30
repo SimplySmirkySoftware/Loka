@@ -1163,6 +1163,19 @@ showing the dialog. Null refuses both purposes. Changing purpose, default name o
 retained dialog abandons an active operation until reattach. Options changed
 while detached configure the next presentation.
 
+Use `OpenFileDialog().documentType("Markdown", "md")` or
+`SaveFileDialog(name).documentType("Markdown", "md")` to name a document type.
+Either setter replaces the previous filter. The dialog copies the label (1–31
+bytes of UTF-8, excluding ASCII controls and DEL) and extension (1–8 ASCII
+letters or digits, without a dot). A malformed type completes with an error
+and shows no chooser on Win32, macOS, and Toolbox. For now, named types are
+refused on every rail until that rail's projection lands.
+
+Where a chooser lists a named type, it also offers all files. The operating
+system determines the filename for a typed extension. Loka returns the path it
+receives. The document type is a dialog input only. It does not travel with
+the result or select encoding, line endings, or Finder metadata.
+
 The design goal is that memory and lifecycle are visible from the DSL structure.
 
 ### `ScrollView(viewport)`

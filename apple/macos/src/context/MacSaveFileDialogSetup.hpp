@@ -21,11 +21,13 @@ namespace loka
     /** Native SAVE type suggestion; nil means unrestricted (not an empty array). */
     inline NSArray *MacSaveFileDialogAllowedTypes(const app::FileDialogOptions &options)
     {
-      switch (options.filterPolicy())
+      switch (options.filter().kind())
       {
-      case app::FILE_DIALOG_FILTER_DEFAULT:
+      case app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
+      case app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
+      case app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
         return nil;
-      case app::FILE_DIALOG_FILTER_ALL_FILES_TEXT:
+      case app::FILE_DIALOG_FILTER_KIND_TEXT:
         return [NSArray arrayWithObject:@"txt"];
       }
       return nil;

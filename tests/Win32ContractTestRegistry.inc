@@ -169,6 +169,7 @@ LOKA_TEST(testWin32NativeRetirementActiveOperation)
 LOKA_TEST(testWin32NativeRetirementFinalDrain)
 
 LOKA_TEST(testWin32SaveFileDialogInvalidNameUsesAdmission)
+LOKA_TEST(testWin32DocumentTypeRefusal)
 LOKA_TEST(testWin32SaveFileDialogDefaultSetup)
 LOKA_TEST(testWin32SaveFileDialogTextSetup)
 LOKA_TEST(testWin32SaveFileDialogNameBounds)
