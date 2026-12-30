@@ -1168,8 +1168,11 @@ Use `OpenFileDialog().documentType("Markdown", "md")` or
 Either setter replaces the previous filter. The dialog copies the label (1–31
 bytes of UTF-8, excluding ASCII controls and DEL) and extension (1–8 ASCII
 letters or digits, without a dot). A malformed type completes with an error
-and shows no chooser on Win32, macOS, and Toolbox. For now, named types are
-refused on every rail until that rail's projection lands.
+and shows no chooser on Win32, macOS, and Toolbox. Win32 Open and Save list
+Markdown (`*.md`) first and All Files (`*.*`) second for the example above.
+Both select Markdown initially. Save uses `md` as the default extension, and
+Windows decides which filename to return when the user types an extension.
+The other rails still refuse named types.
 
 Where a chooser lists a named type, it also offers all files. The operating
 system determines the filename for a typed extension. Loka returns the path it

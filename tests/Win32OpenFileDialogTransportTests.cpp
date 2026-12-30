@@ -15,10 +15,15 @@ Win32OpenFileDialogContext *Win32DialogResultTestAccess::create(Win32Window &win
 {
   return new Win32OpenFileDialogContext(window.hwnd(), node, &window);
 }
-bool Win32DialogResultTestAccess::configureSave(const loka::app::FileDialogOptions &options,
+bool Win32DialogResultTestAccess::configureOpen(const loka::app::FileDialogOptions &options, FilterBuffers &filters,
                                                wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog)
 {
-  return Win32OpenFileDialogContext::configureSaveDialog(options, buffer, dialog);
+  return Win32OpenFileDialogContext::configureOpenDialog(options, filters, buffer, dialog) == 0;
+}
+bool Win32DialogResultTestAccess::configureSave(const loka::app::FileDialogOptions &options, FilterBuffers &filters,
+                                               wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog)
+{
+  return Win32OpenFileDialogContext::configureSaveDialog(options, filters, buffer, dialog) == 0;
 }
 void Win32DialogResultTestAccess::present(Win32OpenFileDialogContext &context)
 {
@@ -206,13 +211,14 @@ void testWin32SaveFileDialogDefaultSetup()
 {
 #ifndef LOKA_A3_BASELINE
   using namespace loka::app;
+  Win32DialogResultTestAccess::FilterBuffers filters;
   wchar_t buffer[MAX_PATH];
   OPENFILENAMEW dialog;
   ZeroMemory(&dialog, sizeof(dialog));
   const wchar_t name[] = L"\x65E5\x672C\x8A9E.txt";
   const FileDialogOptions options(FILE_DIALOG_SAVE,
       loka::core::String::Literal("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.txt"));
-  LOKA_VERIFY(Win32DialogResultTestAccess::configureSave(options, buffer, dialog));
+  LOKA_VERIFY(Win32DialogResultTestAccess::configureSave(options, filters, buffer, dialog));
   LOKA_VERIFY(std::wcscmp(buffer, name) == 0);
   LOKA_VERIFY(dialog.lpstrFile == buffer && dialog.nMaxFile == MAX_PATH);
   LOKA_VERIFY(dialog.Flags == (OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR));
@@ -229,12 +235,13 @@ void testWin32SaveFileDialogTextSetup()
 {
 #ifndef LOKA_A3_BASELINE
   using namespace loka::app;
+  Win32DialogResultTestAccess::FilterBuffers filters;
   wchar_t buffer[MAX_PATH];
   OPENFILENAMEW dialog;
   ZeroMemory(&dialog, sizeof(dialog));
   const FileDialogOptions options(FILE_DIALOG_SAVE, loka::core::String::Literal("Untitled"),
                                   FILE_DIALOG_FILTER_ALL_FILES_TEXT);
-  LOKA_VERIFY(Win32DialogResultTestAccess::configureSave(options, buffer, dialog));
+  LOKA_VERIFY(Win32DialogResultTestAccess::configureSave(options, filters, buffer, dialog));
   const wchar_t filter[] = L"Text\0*.txt\0All Files\0*.*\0";
   LOKA_VERIFY(std::wmemcmp(dialog.lpstrFilter, filter, sizeof(filter) / sizeof(filter[0])) == 0);
   LOKA_VERIFY(std::wcscmp(dialog.lpstrDefExt, L"txt") == 0 && dialog.nFilterIndex == 1);
@@ -246,20 +253,21 @@ void testWin32SaveFileDialogNameBounds()
 {
 #ifndef LOKA_A3_BASELINE
   using namespace loka::app;
+  Win32DialogResultTestAccess::FilterBuffers filters;
   wchar_t buffer[MAX_PATH];
   OPENFILENAMEW dialog;
   ZeroMemory(&dialog, sizeof(dialog));
   const std::wstring fitting(MAX_PATH - 1, L'x');
   LOKA_VERIFY(Win32DialogResultTestAccess::configureSave(FileDialogOptions(FILE_DIALOG_SAVE,
       loka::core::String(loka::win32::CreateWin32StringFromUtf16(fitting.c_str(), fitting.size()))),
-      buffer, dialog));
+      filters, buffer, dialog));
   LOKA_VERIFY(std::wcslen(buffer) == MAX_PATH - 1 && buffer[MAX_PATH - 1] == L'\0');
   const std::wstring oversized(MAX_PATH, L'x');
   LOKA_VERIFY(!Win32DialogResultTestAccess::configureSave(FileDialogOptions(FILE_DIALOG_SAVE,
       loka::core::String(loka::win32::CreateWin32StringFromUtf16(oversized.c_str(), oversized.size()))),
-      buffer, dialog));
+      filters, buffer, dialog));
   LOKA_VERIFY(buffer[0] == L'\0');
-  LOKA_VERIFY(Win32DialogResultTestAccess::configureSave(FileDialogOptions(FILE_DIALOG_SAVE), buffer, dialog));
+  LOKA_VERIFY(Win32DialogResultTestAccess::configureSave(FileDialogOptions(FILE_DIALOG_SAVE), filters, buffer, dialog));
   LOKA_VERIFY(buffer[0] == L'\0');
 #endif
 }
@@ -268,6 +276,7 @@ void testWin32SaveFileDialogInvalidBasenames()
 {
 #ifndef LOKA_A3_BASELINE
   using namespace loka::app;
+  Win32DialogResultTestAccess::FilterBuffers filters;
   wchar_t buffer[MAX_PATH];
   OPENFILENAMEW dialog;
   ZeroMemory(&dialog, sizeof(dialog));
@@ -277,19 +286,55 @@ void testWin32SaveFileDialogInvalidBasenames()
     const wchar_t name[] = { L'a', invalidUnits[i], L'b' };
     LOKA_VERIFY(!Win32DialogResultTestAccess::configureSave(FileDialogOptions(FILE_DIALOG_SAVE,
         loka::core::String(loka::win32::CreateWin32StringFromUtf16(name, sizeof(name) / sizeof(name[0])))),
-        buffer, dialog));
+        filters, buffer, dialog));
     LOKA_VERIFY(buffer[0] == L'\0');
   }
   LOKA_VERIFY(!Win32DialogResultTestAccess::configureSave(FileDialogOptions(FILE_DIALOG_SAVE,
-      loka::core::String::Literal("name.")), buffer, dialog));
+      loka::core::String::Literal("name.")), filters, buffer, dialog));
   LOKA_VERIFY(!Win32DialogResultTestAccess::configureSave(FileDialogOptions(FILE_DIALOG_SAVE,
-      loka::core::String::Literal("name ")), buffer, dialog));
+      loka::core::String::Literal("name ")), filters, buffer, dialog));
 #endif
 }
 
 #ifndef LOKA_A3_BASELINE
 namespace
 {
+  template <std::size_t Units>
+  void verifyDialogFields(const loka::app::FileDialogOptions &options, const wchar_t (&expectedPairs)[Units],
+                          const wchar_t *expectedExtension)
+  {
+    Win32DialogResultTestAccess::FilterBuffers filters;
+    std::wmemset(filters.pairs, L'!', sizeof(filters.pairs) / sizeof(filters.pairs[0]));
+    std::wmemset(filters.extension, L'!', sizeof(filters.extension) / sizeof(filters.extension[0]));
+    wchar_t buffer[MAX_PATH];
+    buffer[0] = L'!';
+    OPENFILENAMEW dialog;
+    ZeroMemory(&dialog, sizeof(dialog));
+    dialog.lpstrDefExt = L"stale";
+    if (options.purpose() == loka::app::FILE_DIALOG_OPEN)
+    {
+      LOKA_VERIFY(Win32DialogResultTestAccess::configureOpen(options, filters, buffer, dialog));
+      LOKA_VERIFY(dialog.Flags == (OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST));
+      LOKA_VERIFY(buffer[0] == L'\0');
+    }
+    else
+    {
+      LOKA_VERIFY(Win32DialogResultTestAccess::configureSave(options, filters, buffer, dialog));
+      LOKA_VERIFY(dialog.Flags == (OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR));
+      LOKA_VERIFY(std::wcscmp(buffer, L"draft") == 0);
+    }
+    LOKA_VERIFY(dialog.lpstrFile == buffer && dialog.nMaxFile == MAX_PATH);
+    LOKA_VERIFY(dialog.nFilterIndex == 1 && dialog.lpstrFilter != 0);
+    LOKA_VERIFY(std::wmemcmp(dialog.lpstrFilter, expectedPairs, Units) == 0);
+    if (expectedExtension)
+    {
+      LOKA_VERIFY(dialog.lpstrDefExt != 0);
+      LOKA_VERIFY(std::wmemcmp(dialog.lpstrDefExt, expectedExtension, std::wcslen(expectedExtension) + 1) == 0);
+    }
+    else
+      LOKA_VERIFY(dialog.lpstrDefExt == 0);
+  }
+
   int unexpectedChoosers = 0;
 
   BOOL CALLBACK cancelVisibleChooser(HWND window, LPARAM)
@@ -311,11 +356,45 @@ namespace
 } // namespace
 #endif
 
+void testWin32DocumentTypeSetup()
+{
+#ifndef LOKA_A3_BASELINE
+  using namespace loka::app;
+  const loka::core::String seed = loka::core::String::Literal("draft");
+  const FileDialogFilter unicode = OpenFileDialog().documentType("\xE6\x96\x87\xF0\x9F\x93\x84", "Md")
+      .props.options_.filter();
+  const wchar_t unicodePairs[] = L"\x6587\xD83D\xDCC4\0*.Md\0All Files\0*.*\0";
+  verifyDialogFields(FileDialogOptions(FILE_DIALOG_OPEN, seed, unicode), unicodePairs, 0);
+  verifyDialogFields(FileDialogOptions(FILE_DIALOG_SAVE, seed, unicode), unicodePairs, L"Md");
+
+  const FileDialogFilter longest = OpenFileDialog().documentType("1234567890123456789012345678901", "AbCd1234")
+      .props.options_.filter();
+  const wchar_t longestPairs[] = L"1234567890123456789012345678901\0*.AbCd1234\0All Files\0*.*\0";
+  verifyDialogFields(FileDialogOptions(FILE_DIALOG_OPEN, seed, longest), longestPairs, 0);
+  verifyDialogFields(FileDialogOptions(FILE_DIALOG_SAVE, seed, longest), longestPairs, L"AbCd1234");
+#else
+  std::fprintf(stderr, "[skip] testWin32DocumentTypeSetup: LOKA_A3_BASELINE has no setup seam\n");
+#endif
+}
+
+void testWin32OpenFileDialogLegacySetup()
+{
+#ifndef LOKA_A3_BASELINE
+  using namespace loka::app;
+  verifyDialogFields(FileDialogOptions(FILE_DIALOG_OPEN),
+      L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff\0All Files\0*.*\0", 0);
+  verifyDialogFields(FileDialogOptions(FILE_DIALOG_OPEN, loka::core::String(), FILE_DIALOG_FILTER_ALL_FILES_TEXT),
+      L"All Files\0*.*\0Text\0*.txt\0", 0);
+#else
+  std::fprintf(stderr, "[skip] testWin32OpenFileDialogLegacySetup: LOKA_A3_BASELINE has no setup seam\n");
+#endif
+}
+
 void testWin32DocumentTypeRefusal()
 {
 #ifndef LOKA_A3_BASELINE
   using namespace loka::app;
-  for (unsigned i = 0; i < 4; ++i)
+  for (unsigned i = 0; i < 2; ++i)
   {
     Win32Window window(0, WindowProps());
     WindowAdmissionTestApp app(window);
@@ -327,12 +406,9 @@ void testWin32DocumentTypeRefusal()
     int writes = 0;
     storage.bind(&countResult, &writes, false);
     OpenFileDialogDefinition definition =
-        (i % 2) ? SaveFileDialog(loka::core::String::Literal("draft")) : OpenFileDialog();
+        i ? SaveFileDialog(loka::core::String::Literal("draft")) : OpenFileDialog();
     definition.result(state);
-    if (i < 2)
-      definition.documentType("Markdown", "md");
-    else
-      definition.documentType("Markdown", ".md");
+    definition.documentType("Markdown", ".md");
     OpenFileDialogNode node(definition.props);
     node.setContext(Win32DialogResultTestAccess::create(window, &node));
     // A regressed refusal guard pumps this thread timer in the native modal loop.
@@ -345,8 +421,7 @@ void testWin32DocumentTypeRefusal()
     LOKA_VERIFY(writes == 0);
     app.flush();
     LOKA_VERIFY(writes == 1 && storage.get().kind == FileChooserResult::RESULT_ERROR);
-    LOKA_VERIFY(storage.get().errorCode
-                == (i < 2 ? FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED : FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE));
+    LOKA_VERIFY(storage.get().errorCode == FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE);
     app.flush();
     LOKA_VERIFY(writes == 1);
     storage.unbind(&countResult, &writes);

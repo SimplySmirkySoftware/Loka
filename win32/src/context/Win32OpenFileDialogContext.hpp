@@ -40,10 +40,19 @@ private:
   void applyAttachedPresentation();
   void applyDetachedPresentation();
   void presentDialog();
-  /** Prepares a SAVE basename and native policy before entering the modal loop.
-      Refuses invalid default names without opening a dialog or touching a file. */
-  static bool configureSaveDialog(const loka::app::FileDialogOptions &options,
-                                  wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog);
+  /** Caller-owned storage borrowed by OPENFILENAMEW through the modal return. */
+  struct FilterBuffers
+  {
+    wchar_t pairs[loka::app::FileDialogFilter::MAX_LABEL_BYTES + loka::app::FileDialogFilter::MAX_EXTENSION_BYTES
+                  + sizeof(L"\0*.\0All Files\0*.*\0") / sizeof(wchar_t)];
+    wchar_t extension[loka::app::FileDialogFilter::MAX_EXTENSION_BYTES + 1];
+    bool configure(const loka::app::FileDialogOptions &options, OPENFILENAMEW &dialog);
+  };
+  /** Return zero on success or the error to queue before entering a modal loop. */
+  static int configureOpenDialog(const loka::app::FileDialogOptions &options, FilterBuffers &filters,
+                                 wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog);
+  static int configureSaveDialog(const loka::app::FileDialogOptions &options, FilterBuffers &filters,
+                                 wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog);
   static void queueDeferredResult(loka::app::DialogResultTransport::ReturnPort &port,
                                   const loka::app::FileChooserResult &result);
   void detachOwnedDialog();
