@@ -3,6 +3,7 @@
 #include "support/DialogResultTestAccess.hpp"
 #include <AppKit/AppKit.h>
 #include <objc/runtime.h>
+#include <pthread.h>
 #include <cstring>
 #include <new>
 #include "core/LokaAlloc.hpp"
@@ -344,7 +345,9 @@ void testMacSaveFileDialogSetup()
   {
     const FileDialogOptions defaults(FILE_DIALOG_SAVE, loka::core::String::Literal("Untitled"));
     LOKA_VERIFY([loka::macos::MacSaveFileDialogDefaultName(defaults) isEqualToString:@"Untitled"]);
-    LOKA_VERIFY(loka::macos::MacSaveFileDialogAllowedTypes(defaults) == nil);
+    NSArray *types = [NSArray array];
+    LOKA_VERIFY(loka::macos::MacSaveFileDialogAllowedTypes(defaults, types));
+    LOKA_VERIFY(types == nil);
     const FileDialogOptions empty(FILE_DIALOG_SAVE);
     LOKA_VERIFY([loka::macos::MacSaveFileDialogDefaultName(empty) isEqualToString:@""]);
     const char utf8[] = "notes-\xe6\x97\xa5\xe6\x9c\xac.txt";
@@ -352,7 +355,7 @@ void testMacSaveFileDialogSetup()
                                  FILE_DIALOG_FILTER_ALL_FILES_TEXT);
     LOKA_VERIFY([loka::macos::MacSaveFileDialogDefaultName(text)
         isEqualToString:[NSString stringWithUTF8String:utf8]]);
-    NSArray *types = loka::macos::MacSaveFileDialogAllowedTypes(text);
+    LOKA_VERIFY(loka::macos::MacSaveFileDialogAllowedTypes(text, types));
     LOKA_VERIFY([types count] == 1);
     LOKA_VERIFY([[types objectAtIndex:0] isEqualToString:@"txt"]);
   }
@@ -395,42 +398,148 @@ void testMacSaveFileDialogRetargetBeforePresentation()
 namespace
 {
   unsigned panelAcquisitions;
-  id CountPanelAcquisition(id, SEL)
+  unsigned modalCalls;
+  SEL acquiredFactory;
+  id panelStandIn;
+  NSArray *allowedTypes;
+  BOOL allowsOtherTypes;
+  IMP originalStringConstructor;
+  IMP originalArrayConstructor;
+
+  id AcquirePanel(id, SEL selector)
   {
     ++panelAcquisitions;
-    return nil;
+    acquiredFactory = selector;
+    return panelStandIn;
   }
-} // namespace
-void testMacDocumentTypeRefusal()
-{
-  NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-  Method open = class_getClassMethod([NSOpenPanel class], @selector(openPanel));
-  Method save = class_getClassMethod([NSSavePanel class], @selector(savePanel));
-  LOKA_VERIFY(open && save);
-  IMP oldOpen = method_setImplementation(open, reinterpret_cast<IMP>(&CountPanelAcquisition));
-  IMP oldSave = method_setImplementation(save, reinterpret_cast<IMP>(&CountPanelAcquisition));
-  for (unsigned i = 0; i != 6; ++i)
+
+  // Only the named extension fails. Forward setup of the default name and
+  // any unrelated Foundation work to the original implementation.
+  id FailExtensionString(id receiver, SEL selector, const char *bytes)
   {
+    if (bytes && std::strcmp(bytes, "Md") == 0 && pthread_main_np())
+      return nil;
+    typedef id (*Constructor)(id, SEL, const char *);
+    return reinterpret_cast<Constructor>(originalStringConstructor)(receiver, selector, bytes);
+  }
+
+  id FailExtensionArray(id receiver, SEL selector, id object)
+  {
+    if (pthread_main_np() && [@"Md" isEqual:object])
+      return nil;
+    typedef id (*Constructor)(id, SEL, id);
+    return reinterpret_cast<Constructor>(originalArrayConstructor)(receiver, selector, object);
+  }
+}
+
+@interface LokaTestFilePanel : NSObject
+@end
+
+@implementation LokaTestFilePanel
+- (void)setAllowedFileTypes:(NSArray *)types { allowedTypes = types; }
+- (void)setAllowsOtherFileTypes:(BOOL)value { allowsOtherTypes = value; }
+- (void)setCanCreateDirectories:(BOOL)value { LOKA_VERIFY(value); }
+- (void)setNameFieldStringValue:(NSString *)value { LOKA_VERIFY([value isEqualToString:@"draft"]); }
+- (void)setAllowsMultipleSelection:(BOOL)value { LOKA_VERIFY(!value); }
+- (void)setCanChooseDirectories:(BOOL)value { LOKA_VERIFY(!value); }
+- (void)setCanChooseFiles:(BOOL)value { LOKA_VERIFY(value); }
+- (NSInteger)runModal
+{
+  ++modalCalls;
+  if (acquiredFactory == @selector(savePanel))
+  {
+    LOKA_VERIFY([allowedTypes count] == 1);
+    LOKA_VERIFY([[allowedTypes objectAtIndex:0] isEqualToString:@"Md"]);
+    LOKA_VERIFY(allowsOtherTypes);
+  }
+  else
+  {
+    LOKA_VERIFY(allowedTypes == nil);
+  }
+  return 0; // Cancel without entering an AppKit modal loop.
+}
+@end
+
+namespace
+{
+  enum PanelCase { NamedType, MalformedType, MissingPanel, MissingExtension, MissingArray };
+
+  void checkPanel(FileDialogPurpose purpose, PanelCase testCase)
+  {
+    FileDialogFilter filter;
+    if (testCase != MissingPanel)
+      filter = FileDialogFilter::DocumentType("Markdown", 8, testCase == MalformedType ? ".m" : "Md", 2);
+    panelStandIn = testCase == MissingPanel ? nil : [[[LokaTestFilePanel alloc] init] autorelease];
+    acquiredFactory = 0;
     panelAcquisitions = 0;
-    const FileDialogFilter filter = FileDialogFilter::DocumentType("Markdown", 8, i < 2 ? "md" : ".m", 2);
-    Fixture f(false,
-              FileDialogOptions(i % 2 ? FILE_DIALOG_SAVE : FILE_DIALOG_OPEN,
-                                loka::core::String::Literal("draft"),
-                                i < 4 ? filter : FileDialogFilter()));
+    modalCalls = 0;
+    allowedTypes = nil;
+    allowsOtherTypes = NO;
+
+    Method open = class_getClassMethod([NSOpenPanel class], @selector(openPanel));
+    Method save = class_getClassMethod([NSSavePanel class], @selector(savePanel));
+    LOKA_VERIFY(open && save);
+    IMP oldOpen = method_setImplementation(open, reinterpret_cast<IMP>(&AcquirePanel));
+    IMP oldSave = method_setImplementation(save, reinterpret_cast<IMP>(&AcquirePanel));
+    Fixture f(false, FileDialogOptions(purpose, loka::core::String::Literal("draft"), filter));
+    Method constructor = 0;
+    IMP previousConstructor = 0;
+    if (testCase == MissingExtension)
+    {
+      constructor = class_getClassMethod([NSString class], @selector(stringWithUTF8String:));
+      LOKA_VERIFY(constructor);
+      originalStringConstructor = method_getImplementation(constructor);
+      previousConstructor = method_setImplementation(constructor, reinterpret_cast<IMP>(&FailExtensionString));
+    }
+    else if (testCase == MissingArray)
+    {
+      constructor = class_getClassMethod([NSArray class], @selector(arrayWithObject:));
+      LOKA_VERIFY(constructor);
+      originalArrayConstructor = method_getImplementation(constructor);
+      previousConstructor = method_setImplementation(constructor, reinterpret_cast<IMP>(&FailExtensionArray));
+    }
     f.context().presentDeferred();
+    if (constructor)
+      method_setImplementation(constructor, previousConstructor);
     f.silent();
     f.flush();
     f.context().presentDeferred();
     f.flush();
+    method_setImplementation(open, oldOpen);
+    method_setImplementation(save, oldSave);
+
     LOKA_VERIFY(f.probe.writes == 1 && f.probe.emits == 1);
-    LOKA_VERIFY(f.probe.root->result.get().kind == FileChooserResult::RESULT_ERROR);
-    LOKA_VERIFY(f.probe.root->result.get().errorCode
-                == (i >= 4 ? 1
-                           : (i < 2 ? FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED
-                                    : FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE)));
-    LOKA_VERIFY(panelAcquisitions == (i >= 4 ? 1u : 0u));
+    if (testCase == MalformedType)
+      LOKA_VERIFY(panelAcquisitions == 0);
+    if (testCase == NamedType || testCase == MissingPanel)
+    {
+      LOKA_VERIFY(panelAcquisitions == 1);
+      LOKA_VERIFY(acquiredFactory == (purpose == FILE_DIALOG_SAVE ? @selector(savePanel) : @selector(openPanel)));
+    }
+    LOKA_VERIFY(modalCalls == (testCase == NamedType ? 1u : 0u));
+    const FileChooserResult &result = f.probe.root->result.get();
+    if (testCase == NamedType)
+      LOKA_VERIFY(result.kind == FileChooserResult::RESULT_CANCELED);
+    else
+    {
+      LOKA_VERIFY(result.kind == FileChooserResult::RESULT_ERROR);
+      LOKA_VERIFY(result.errorCode == (testCase == MalformedType ? FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE : 1));
+    }
+    panelStandIn = nil;
+    allowedTypes = nil;
   }
-  method_setImplementation(open, oldOpen);
-  method_setImplementation(save, oldSave);
+}
+
+void testMacDocumentTypePresentation()
+{
+  NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+  checkPanel(FILE_DIALOG_OPEN, NamedType);
+  checkPanel(FILE_DIALOG_SAVE, NamedType);
+  checkPanel(FILE_DIALOG_SAVE, MissingExtension);
+  checkPanel(FILE_DIALOG_SAVE, MissingArray);
+  checkPanel(FILE_DIALOG_OPEN, MalformedType);
+  checkPanel(FILE_DIALOG_SAVE, MalformedType);
+  checkPanel(FILE_DIALOG_OPEN, MissingPanel);
+  checkPanel(FILE_DIALOG_SAVE, MissingPanel);
   [pool drain];
 }
