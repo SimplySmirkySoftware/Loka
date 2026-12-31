@@ -30,9 +30,9 @@ static StandardFileReply reply;
 static unsigned getCalls = 0, putCalls = 0;
 static std::string savedPrompt, savedDefault;
 static void (*duringModal)() = 0;
-void StandardGetFile(void *, short count, void *, StandardFileReply *out)
+void StandardGetFile(void *filter, short count, void *types, StandardFileReply *out)
 {
-  LOKA_VERIFY(count == -1);
+  LOKA_VERIFY(!filter && count == -1 && !types);
   ++getCalls;
   if (duringModal) duringModal();
   *out = reply;

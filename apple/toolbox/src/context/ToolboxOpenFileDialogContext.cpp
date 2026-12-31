@@ -40,10 +40,9 @@ loka::app::FileChooserResult RunToolboxFileDialog(const loka::app::FileDialogOpt
 {
   switch (options.filter().kind())
   {
-  case loka::app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
-    return loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED);
   case loka::app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
     return loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE);
+  case loka::app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
   case loka::app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
   case loka::app::FILE_DIALOG_FILTER_KIND_TEXT:
     break;
@@ -54,7 +53,6 @@ loka::app::FileChooserResult RunToolboxFileDialog(const loka::app::FileDialogOpt
   switch (options.purpose())
   {
   case loka::app::FILE_DIALOG_OPEN:
-    // Both policies admit all files on Toolbox, preserving the OPEN behavior.
     StandardGetFile(0, -1, 0, &reply);
     break;
   case loka::app::FILE_DIALOG_SAVE:

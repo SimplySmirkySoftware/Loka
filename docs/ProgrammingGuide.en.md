@@ -1174,7 +1174,9 @@ Both select Markdown initially. Save uses `md` as the default extension, and
 Windows decides which filename to return when the user types an extension.
 On macOS, Save suggests the named
 extension and allows other extensions. Open lists all files. Loka returns the
-path AppKit provides. Toolbox refuses named types until its projection lands.
+path AppKit provides. On Toolbox, a named type leaves Standard File
+unchanged: Open lists all files, Save uses the supplied name as its seed, and
+the text writer still creates files with Finder type `TEXT` and creator `ttxt`.
 
 Where a chooser lists a named type, it also offers all files. The operating
 system determines the filename for a typed extension. Loka returns the path it
