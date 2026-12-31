@@ -10,6 +10,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
   (void)lpCmdLine;
   return loka::platform::RunApp<SmirkdownEditAppConfig>(hInstance, nCmdShow);
 }
+#elif defined(LOKA_RETRO68)
+int main(int, char **)
+{
+  return loka::platform::RunApp<SmirkdownEditAppConfig>();
+}
 #else
 int runSmirkdownEdit()
 {

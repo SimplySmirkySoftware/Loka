@@ -280,7 +280,8 @@
       "binaryDir": "build/retro68/ppc/Release",
       "cacheVariables": {
         "RETRO68_CPU": "ppc",
-        "RETRO68_PPC_FLAVOR": "retroppc"
+        "RETRO68_PPC_FLAVOR": "retroppc",
+        "LOKA_SMIRKDOWN_EDIT": "ON"
       }
     },
     {
@@ -289,6 +290,7 @@
       "inherits": "retro68-ppc-release",
       "binaryDir": "build/retro68/ppc/Standalone/Release",
       "cacheVariables": {
+        "LOKA_SMIRKDOWN_EDIT": "OFF",
         "LOKA_ENABLE_STANDALONE_TARGETS": "ON"
       }
     },
