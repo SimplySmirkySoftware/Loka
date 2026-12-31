@@ -237,18 +237,40 @@ static void PresentPin(const char *name)
 #endif
     return;
   }
+  if (!std::strcmp(name, "document-type-open") || !std::strcmp(name, "document-type-save"))
+  {
+    const bool save = !std::strcmp(name, "document-type-save");
+    ToolboxWindow window;
+    ToolboxApp app(window);
+    DialogPin pin(window.controller);
+    OpenFileDialogDefinition definition = save ? SaveFileDialog(String::Literal("draft")) : OpenFileDialog();
+    pin.node.props.options_ = definition.documentType("Markdown", "md").props.options_;
+    reply.sfGood = true;
+    reply.sfFile = Spec(-7, 123, "chosen.txt");
+    pin.draw();
+    app.tick();
+    LOKA_VERIFY(getCalls == (save ? 0u : 1u) && putCalls == (save ? 1u : 0u));
+    if (save)
+      LOKA_VERIFY(savedPrompt == "Save as:" && savedDefault == "draft");
+    LOKA_VERIFY(pin.writes == 1 && pin.emits == 1);
+    LOKA_VERIFY(pin.storage.get().kind == FileChooserResult::RESULT_FILE);
+    FSSpec chosen;
+    LOKA_VERIFY(QueryToolboxSpec(pin.storage.get().item, chosen));
+    LOKA_VERIFY(chosen.vRefNum == reply.sfFile.vRefNum && chosen.parID == reply.sfFile.parID);
+    LOKA_VERIFY(chosen.name[0] == reply.sfFile.name[0]
+                && !std::memcmp(chosen.name + 1, reply.sfFile.name + 1, chosen.name[0]));
+    LOKA_VERIFY(CreateCalls() == 0);
+    return;
+  }
   if (!std::strcmp(name, "document-type-refusal"))
   {
-    for (unsigned i = 0; i != 4; ++i)
+    for (unsigned i = 0; i != 2; ++i)
     {
       ToolboxWindow window;
       ToolboxApp app(window);
       DialogPin pin(window.controller);
-      OpenFileDialogDefinition definition = i % 2 ? SaveFileDialog(String::Literal("first")) : OpenFileDialog();
-      if (i < 2)
-        definition.documentType("Markdown", "md");
-      else
-        definition.documentType("Markdown", ".md");
+      OpenFileDialogDefinition definition = i ? SaveFileDialog(String::Literal("first")) : OpenFileDialog();
+      definition.documentType("Markdown", ".md");
       pin.node.props.options_ = definition.props.options_;
       pin.draw();
       app.tick();
@@ -256,9 +278,7 @@ static void PresentPin(const char *name)
       LOKA_VERIFY(getCalls == 0 && putCalls == 0);
       LOKA_VERIFY(pin.writes == 1 && pin.emits == 1);
       LOKA_VERIFY(pin.storage.get().kind == FileChooserResult::RESULT_ERROR);
-      LOKA_VERIFY(
-          pin.storage.get().errorCode
-          == (i < 2 ? FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED : FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE));
+      LOKA_VERIFY(pin.storage.get().errorCode == FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE);
     }
     return;
   }
@@ -267,13 +287,15 @@ static void PresentPin(const char *name)
     ToolboxWindow window;
     ToolboxApp app(window);
     DialogPin pin(window.controller, true);
+    OpenFileDialogDefinition named = SaveFileDialog(String::Literal("first"));
+    pin.node.props.options_ = named.documentType("Markdown", ".md").props.options_;
     pin.draw();
-    OpenFileDialogDefinition named = SaveFileDialog(String::Literal("first")).documentType("Markdown", "md");
+    named.documentType("Markdown", "md");
     pin.node.props.options_ = named.props.options_;
     pin.context()->onPropsApplied();
     app.tick();
-    LOKA_VERIFY(putCalls == 0 && pin.writes == 1 && pin.emits == 1);
-    LOKA_VERIFY(pin.storage.get().errorCode == FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED);
+    LOKA_VERIFY(putCalls == 1 && savedDefault == "first");
+    LOKA_VERIFY(pin.writes == 1 && pin.emits == 1 && pin.storage.get().kind == FileChooserResult::RESULT_CANCELED);
     pin.detach();
     pin.node.props.options_ = named.filterPolicy(FILE_DIALOG_FILTER_DEFAULT).props.options_;
     pin.reattach();
@@ -281,11 +303,11 @@ static void PresentPin(const char *name)
     ToolboxDialogPresenter *presenter = window.controller.pendingDialogs().take();
     LOKA_VERIFY(presenter == pin.context());
     presenter->present(app);
-    LOKA_VERIFY(putCalls == 1);
+    LOKA_VERIFY(putCalls == 2);
     pin.node.props.options_ = named.documentType("Markdown", "md").props.options_;
     pin.context()->onPropsApplied();
     app.tick();
-    LOKA_VERIFY(pin.writes == 1 && pin.emits == 1 && putCalls == 1);
+    LOKA_VERIFY(pin.writes == 1 && pin.emits == 1 && putCalls == 2);
     return;
   }
   if (!std::strcmp(name, "snapshot"))
