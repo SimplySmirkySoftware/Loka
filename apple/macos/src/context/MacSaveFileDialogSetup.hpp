@@ -18,19 +18,28 @@ namespace loka
       return CreateNSStringFromUtf8(utf8);
     }
 
-    /** Native SAVE type suggestion; nil means unrestricted (not an empty array). */
-    inline NSArray *MacSaveFileDialogAllowedTypes(const app::FileDialogOptions &options)
+    /** On success, types is autoreleased, or nil for an unrestricted SAVE. */
+    inline bool MacSaveFileDialogAllowedTypes(const app::FileDialogOptions &options, NSArray *&types)
     {
+      types = nil;
+      NSString *extension = nil;
       switch (options.filter().kind())
       {
-      case app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
-      case app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
       case app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
-        return nil;
+        return true;
+      case app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
+        return false;
       case app::FILE_DIALOG_FILTER_KIND_TEXT:
-        return [NSArray arrayWithObject:@"txt"];
+        extension = @"txt";
+        break;
+      case app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
+        extension = [NSString stringWithUTF8String:options.filter().documentExtension()];
+        break;
       }
-      return nil;
+      if (!extension)
+        return false;
+      types = [NSArray arrayWithObject:extension];
+      return types != nil;
     }
   }
 }
