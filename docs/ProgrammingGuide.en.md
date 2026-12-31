@@ -1172,7 +1172,9 @@ and shows no chooser on Win32, macOS, and Toolbox. Win32 Open and Save list
 Markdown (`*.md`) first and All Files (`*.*`) second for the example above.
 Both select Markdown initially. Save uses `md` as the default extension, and
 Windows decides which filename to return when the user types an extension.
-The other rails still refuse named types.
+On macOS, Save suggests the named
+extension and allows other extensions. Open lists all files. Loka returns the
+path AppKit provides. Toolbox refuses named types until its projection lands.
 
 Where a chooser lists a named type, it also offers all files. The operating
 system determines the filename for a typed extension. Loka returns the path it
