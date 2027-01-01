@@ -155,9 +155,7 @@ namespace loka
     enum FileDialogError
     {
       FILE_DIALOG_ERROR_UNSUPPORTED_PURPOSE = -1,
-      FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE = -2,
-      /** Interim; removed when the last rail projects named document types. */
-      FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED = -3
+      FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE = -2
     };
 
     /** RESULT_FILE is a selected address, not a certificate of existence or
