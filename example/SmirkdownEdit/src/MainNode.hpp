@@ -410,10 +410,8 @@ namespace smirkdown
                             .result(this->confirmResult_)
                             .TEST_ID("SmirkdownEdit.ConfirmClose");
       else if (invocation.kind() == Dialog::OPEN)
-        presentation << OpenFileDialog()
-                            .documentType("Markdown", "md")
-                            .result(this->openResult_)
-                            .TEST_ID("SmirkdownEdit.Open");
+        presentation
+            << OpenFileDialog().documentType("Markdown", "md").result(this->openResult_).TEST_ID("SmirkdownEdit.Open");
       else
         presentation << SaveFileDialog(row->hasDestination() ? row->title : String::Literal("Untitled.md"))
                             .documentType("Markdown", "md")
