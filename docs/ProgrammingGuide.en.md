@@ -1168,12 +1168,15 @@ Use `OpenFileDialog().documentType("Markdown", "md")` or
 Either setter replaces the previous filter. The dialog copies the label (1–31
 bytes of UTF-8, excluding ASCII controls and DEL) and extension (1–8 ASCII
 letters or digits, without a dot). A malformed type completes with an error
-and shows no chooser on Win32, macOS, and Toolbox. On macOS, Save suggests the named
+and shows no chooser on Win32, macOS, and Toolbox. Win32 Open and Save list
+Markdown (`*.md`) first and All Files (`*.*`) second for the example above.
+Both select Markdown initially. Save uses `md` as the default extension, and
+Windows decides which filename to return when the user types an extension.
+On macOS, Save suggests the named
 extension and allows other extensions. Open lists all files. Loka returns the
 path AppKit provides. On Toolbox, a named type leaves Standard File
 unchanged: Open lists all files, Save uses the supplied name as its seed, and
 the text writer still creates files with Finder type `TEXT` and creator `ttxt`.
-Win32 refuses named types until its projection lands.
 
 Where a chooser lists a named type, it also offers all files. The operating
 system determines the filename for a typed extension. Loka returns the path it

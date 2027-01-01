@@ -11,6 +11,11 @@ class Win32Window;
 
 namespace loka
 {
+  namespace win32
+  {
+    static const wchar_t allFilesFilterPair[] = L"All Files\0*.*\0";
+  }
+
   namespace app
   {
     namespace scene
@@ -40,10 +45,21 @@ private:
   void applyAttachedPresentation();
   void applyDetachedPresentation();
   void presentDialog();
-  /** Prepares a SAVE basename and native policy before entering the modal loop.
-      Refuses invalid default names without opening a dialog or touching a file. */
-  static bool configureSaveDialog(const loka::app::FileDialogOptions &options,
-                                  wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog);
+  /** Caller-owned storage borrowed by OPENFILENAMEW through the modal return. */
+  struct FilterBuffers
+  {
+    enum { ALL_FILES_UNITS = sizeof(loka::win32::allFilesFilterPair) / sizeof(wchar_t) };
+    // The named pair also needs two terminators and the "*." prefix.
+    wchar_t pairs[loka::app::FileDialogFilter::MAX_LABEL_BYTES + loka::app::FileDialogFilter::MAX_EXTENSION_BYTES
+                  + 4 + ALL_FILES_UNITS];
+    wchar_t extension[loka::app::FileDialogFilter::MAX_EXTENSION_BYTES + 1];
+    bool configure(const loka::app::FileDialogOptions &options, OPENFILENAMEW &dialog);
+  };
+  /** Return zero on success or the error to queue before entering a modal loop. */
+  static int configureOpenDialog(const loka::app::FileDialogOptions &options, FilterBuffers &filters,
+                                 wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog);
+  static int configureSaveDialog(const loka::app::FileDialogOptions &options, FilterBuffers &filters,
+                                 wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog);
   static void queueDeferredResult(loka::app::DialogResultTransport::ReturnPort &port,
                                   const loka::app::FileChooserResult &result);
   void detachOwnedDialog();

@@ -3,6 +3,8 @@
 #include "../Win32Window.hpp"
 #include "app/scene/projection/RetainedNodeHandler.hpp"
 #include <commdlg.h>
+#include <cstring>
+#include <cwchar>
 #include <string>
 #include "Win32ThreadModalDialogScope.hpp"
 #include "Win32DialogResultWake.hpp"
@@ -133,14 +135,77 @@ void Win32OpenFileDialogContext::presentIfNeeded()
   this->presentDialog();
 }
 
-bool Win32OpenFileDialogContext::configureSaveDialog(const loka::app::FileDialogOptions &options,
-                                                     wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog)
+bool Win32OpenFileDialogContext::FilterBuffers::configure(const loka::app::FileDialogOptions &options,
+                                                          OPENFILENAMEW &dialog)
+{
+  using namespace loka::app;
+  const FileDialogFilter &filter = options.filter();
+  const bool saving = options.purpose() == FILE_DIALOG_SAVE;
+  dialog.nFilterIndex = 1;
+  dialog.lpstrDefExt = 0;
+  switch (filter.kind())
+  {
+  case FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
+    return false;
+  case FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
+    dialog.lpstrFilter = saving ? loka::win32::allFilesFilterPair
+        : L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff\0All Files\0*.*\0";
+    return true;
+  case FILE_DIALOG_FILTER_KIND_TEXT:
+    dialog.lpstrFilter = saving ? L"Text\0*.txt\0All Files\0*.*\0" : L"All Files\0*.*\0Text\0*.txt\0";
+    dialog.lpstrDefExt = saving ? L"txt" : 0;
+    return true;
+  case FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
+    break;
+  }
+
+  const char *label = filter.documentLabel();
+  const char *ext = filter.documentExtension();
+  const std::size_t extLength = std::strlen(ext);
+  if (extLength > FileDialogFilter::MAX_EXTENSION_BYTES)
+    return false;
+  const int labelUnits = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, label,
+      static_cast<int>(std::strlen(label)), this->pairs, FileDialogFilter::MAX_LABEL_BYTES);
+  // Three units separate label and extension (NUL, '*', '.'). The pattern ends in NUL.
+  const std::size_t pairUnits = static_cast<std::size_t>(labelUnits) + 3 + extLength + 1 + ALL_FILES_UNITS;
+  if (labelUnits == 0 || pairUnits > sizeof(this->pairs) / sizeof(this->pairs[0]))
+    return false;
+
+  wchar_t *next = this->pairs + labelUnits;
+  *next++ = L'\0';
+  *next++ = L'*';
+  *next++ = L'.';
+  for (std::size_t i = 0; i < extLength; ++i)
+    this->extension[i] = static_cast<wchar_t>(ext[i]);
+  this->extension[extLength] = L'\0';
+  std::wmemcpy(next, this->extension, extLength + 1);
+  std::wmemcpy(next + extLength + 1, loka::win32::allFilesFilterPair, ALL_FILES_UNITS);
+
+  dialog.lpstrFilter = this->pairs;
+  dialog.lpstrDefExt = saving ? this->extension : 0;
+  return true;
+}
+
+int Win32OpenFileDialogContext::configureOpenDialog(const loka::app::FileDialogOptions &options, FilterBuffers &filters,
+                                                    wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog)
+{
+  buffer[0] = L'\0';
+  dialog.lpstrFile = buffer;
+  dialog.nMaxFile = MAX_PATH;
+  dialog.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
+  return filters.configure(options, dialog) ? 0 : loka::app::FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE;
+}
+
+int Win32OpenFileDialogContext::configureSaveDialog(const loka::app::FileDialogOptions &options, FilterBuffers &filters,
+                                                    wchar_t (&buffer)[MAX_PATH], OPENFILENAMEW &dialog)
 {
   ZeroMemory(buffer, sizeof(buffer));
+  if (!filters.configure(options, dialog))
+    return loka::app::FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE;
   std::wstring defaultName;
   if (!loka::win32::MaterializeWideString(options.defaultName(), defaultName)
       || defaultName.size() >= MAX_PATH)
-    return false;
+    return FNERR_INVALIDFILENAME;
 
   // A default is a basename, never a path. Empty lets the user supply a name.
   // Native validation still owns reserved device names and destination validity.
@@ -149,32 +214,17 @@ bool Win32OpenFileDialogContext::configureSaveDialog(const loka::app::FileDialog
     const wchar_t unit = defaultName[i];
     if (unit < L' ' || unit == L'<' || unit == L'>' || unit == L':' || unit == L'"'
         || unit == L'/' || unit == L'\\' || unit == L'|' || unit == L'?' || unit == L'*')
-      return false;
+      return FNERR_INVALIDFILENAME;
   }
   if (!defaultName.empty()
       && (defaultName[defaultName.size() - 1] == L'.' || defaultName[defaultName.size() - 1] == L' '))
-    return false;
+    return FNERR_INVALIDFILENAME;
 
   defaultName.copy(buffer, defaultName.size());
   dialog.lpstrFile = buffer;
   dialog.nMaxFile = MAX_PATH;
-  dialog.nFilterIndex = 1;
-  dialog.lpstrFilter = L"All Files\0*.*\0";
-  dialog.lpstrDefExt = 0;
-  switch (options.filter().kind())
-  {
-  case loka::app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
-  case loka::app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
-    return false;
-  case loka::app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
-    break;
-  case loka::app::FILE_DIALOG_FILTER_KIND_TEXT:
-    dialog.lpstrFilter = L"Text\0*.txt\0All Files\0*.*\0";
-    dialog.lpstrDefExt = L"txt";
-    break;
-  }
   dialog.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
-  return true;
+  return 0;
 }
 
 void Win32OpenFileDialogContext::presentDialog()
@@ -190,38 +240,17 @@ void Win32OpenFileDialogContext::presentDialog()
   // tries to open it (#15). Same failure family as the ANSI EDIT control in
   // #160: the logical String must be built from UTF-16, never from ANSI bytes.
   wchar_t buffer[MAX_PATH];
-  buffer[0] = L'\0';
+  FilterBuffers filters;
 
   OPENFILENAMEW ofn;
   ZeroMemory(&ofn, sizeof(ofn));
   ofn.lStructSize = sizeof(ofn);
   ofn.hwndOwner = parent;
-  ofn.lpstrFile = buffer;
-  ofn.nMaxFile = MAX_PATH;
-  switch (options.filter().kind())
+  const int setupError = options.purpose() == loka::app::FILE_DIALOG_SAVE
+      ? configureSaveDialog(options, filters, buffer, ofn) : configureOpenDialog(options, filters, buffer, ofn);
+  if (setupError)
   {
-  case loka::app::FILE_DIALOG_FILTER_KIND_DOCUMENT_TYPE:
-    queueDeferredResult(port,
-                        loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_DOCUMENT_TYPE_NOT_PROJECTED));
-    return;
-  case loka::app::FILE_DIALOG_FILTER_KIND_MALFORMED_DOCUMENT_TYPE:
-    queueDeferredResult(port,
-                        loka::app::FileChooserResult::Error(loka::app::FILE_DIALOG_ERROR_MALFORMED_DOCUMENT_TYPE));
-    return;
-  case loka::app::FILE_DIALOG_FILTER_KIND_RAIL_DEFAULT:
-    ofn.lpstrFilter = L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff\0All Files\0*.*\0";
-    break;
-  case loka::app::FILE_DIALOG_FILTER_KIND_TEXT:
-    ofn.lpstrFilter = L"All Files\0*.*\0Text\0*.txt\0";
-    break;
-  }
-  ofn.nFilterIndex = 1;
-  ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-
-  if (options.purpose() == loka::app::FILE_DIALOG_SAVE
-      && !configureSaveDialog(options, buffer, ofn))
-  {
-    queueDeferredResult(port, loka::app::FileChooserResult::Error(FNERR_INVALIDFILENAME));
+    queueDeferredResult(port, loka::app::FileChooserResult::Error(setupError));
     return;
   }
 
