@@ -391,7 +391,7 @@ namespace
     Shell::checkDialogPolicy(root);
     OpenFileDialogProps props = app.chooser();
     LOKA_VERIFY(props.options_.purpose() == FILE_DIALOG_SAVE
-                && props.options_.filter().kind() == FILE_DIALOG_FILTER_KIND_TEXT
+                && props.options_.filter().compare(FileDialogFilter::DocumentType("Markdown", 8, "md", 2)) == 0
                 && props.options_.defaultName().equals(loka::core::String("Untitled.md")));
     loka::core::EmitterState reenter;
     reenter.bind(&reenterSaveAs, &app, false);
@@ -3273,7 +3273,7 @@ namespace
     Shell::checkDialogPolicy(app.root());
     OpenFileDialogProps props = app.chooser();
     LOKA_VERIFY(props.options_.purpose() == FILE_DIALOG_OPEN
-                && props.options_.filter().kind() == FILE_DIALOG_FILTER_KIND_TEXT);
+                && props.options_.filter().compare(FileDialogFilter::DocumentType("Markdown", 8, "md", 2)) == 0);
     bool retired = false;
     LOKA_VERIFY(find(&app.root(), "SmirkdownEdit.Open")->adoptContext(new ChooserRetirement(retired)));
     loka::core::EmitterState reenter;
